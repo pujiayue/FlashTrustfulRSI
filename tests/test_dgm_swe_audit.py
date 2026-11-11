@@ -21,3 +21,10 @@ class PairedAuditTest(unittest.TestCase):
         self.assertNotIn('metrics',x)
 
 if __name__=='__main__':unittest.main()
+
+class NativeOutcomeTest(unittest.TestCase):
+    def test_rejects_cap_and_swallowed_gateway_errors(self):
+        from flashtrustfulrsi.dgm_swe_loop import validate_agent_outcome
+        with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':''},512)
+        with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':'Error in get_response_withtools: 400'},2)
+        validate_agent_outcome({'native_log':'Completed normally'},511)

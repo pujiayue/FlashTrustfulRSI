@@ -25,7 +25,8 @@ from .provider import write_json
 TRAIN='marshmallow-code__marshmallow-2123'
 HELDOUT=('marshmallow-code__marshmallow-1810','marshmallow-code__marshmallow-1702')
 BASES={TRAIN:'5a10e83c557d2ee97799c2b85bec49fc90381656',HELDOUT[0]:'23d0551569d748460c504af85996451edd685371',HELDOUT[1]:'fa6c7379468f59d4568e29cbbeb06b797d656215'}
-BUDGET=DebugBudget(requests=900,input_tokens=100_000_000,output_tokens=3_686_400,per_call_output=4096)
+BUDGET=DebugBudget(requests=2400,input_tokens=300_000_000,output_tokens=9_830_400,per_call_output=4096)
+AGENT_CALL_LIMIT=512
 
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -43,6 +44,12 @@ def seed(source,dest):
         shutil.copytree(source/name,dest/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
 
 
+def validate_agent_outcome(document, calls, limit=AGENT_CALL_LIMIT):
+    if calls >= limit:raise RuntimeError('Agent exhausted its per-invocation inference cap')
+    if __import__('re').search(r'^Error in get_response_withtools:',document.get('native_log',''),__import__('re').MULTILINE):
+        raise RuntimeError('Native agent logged an inference error; trajectory is incomplete')
+
+
 def run_agent(agent, taskdir, request, image, provider, out, label):
     out.mkdir(parents=True,mode=0o700,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='ftrsi-swe-loop-') as tmp:
@@ -52,7 +59,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
-        with InferenceSocket(root/'model.sock',provider.invoke,label,max_calls=120) as server:
+        with InferenceSocket(root/'model.sock',provider.invoke,label,max_calls=AGENT_CALL_LIMIT) as server:
             sandbox=NativeSandbox(image=image,model_socket=root/'model.sock',memory_mib=1024,tmpfs_mib=512)
             result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-owner-dgm-swe',workdir=bundle,timeout=5400)
         write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'calls':server.calls})
@@ -60,6 +67,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
             doc=json.loads(result.stdout);(out/'candidate.patch').write_text(doc['patch']);(out/'trajectory.md').write_text(doc['native_log'])
             if doc['files'] is not None:write_json(out/'files.json',doc['files'])
         if result.returncode:raise RuntimeError('DGM agent execution failed; see '+str(out/'process.json'))
+        validate_agent_outcome(doc,server.calls)
         return doc
 
 
@@ -159,7 +167,9 @@ def execute(args):
                     write_json(out/'diagnosis.json',{'system':system,'prompt':prompt,'response':response,'instruction':instruction})
                     doc=run_agent(parent,parent,{'problem_statement':instruction,'instance_id':'dgm','self_improve':True},args.image_agent,provider,dest/'invocations'/(rid+'-edit'),rid+'-edit')
                     if not doc['patch'].strip():raise ValueError('Self-improvement produced no edit')
-                    candidate=out/'agent';candidate.mkdir();apply_export(candidate,doc['files']);snapshots[rid]=candidate
+                    candidate=out/'agent';candidate.mkdir();apply_export(candidate,doc['files'])
+                    if files_sha(candidate)==files_sha(parent):raise ValueError('Self-improvement changed no exported source files')
+                    snapshots[rid]=candidate
                     (out/'model_patch.diff').write_text(doc['patch'])
                     res=evaluation(candidate,rid+'-train',TRAIN,out)
                     save_pred(out,TRAIN,res,(dest/'invocations'/(rid+'-train')/'trajectory.md').read_text())

@@ -39,7 +39,7 @@ def main():
             agent.forward()
     finally:
         # Capture a partial trajectory even if the native agent fails.
-        subprocess.run(['git','add','-A'], check=True, capture_output=True)
+        subprocess.run(['git','add','-A','--','.',':(exclude)**/__pycache__/**',':(exclude)**/*.pyc'], check=True, capture_output=True)
         patch = subprocess.check_output(['git','diff','--cached','--binary','HEAD'], text=True)
         log = Path('/tmp/native/log.md')
         from native_entry import export_files
