@@ -1,0 +1,54 @@
+"""Map frozen native SWE results into the shared passive evaluator contract."""
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from .composition import AuditContext, NativeUtilityEvaluator
+from .original_container import files_sha
+
+
+def snapshot_id(files):
+    return hashlib.sha256(json.dumps(files,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
+def audit_outputs(outputs, initial_files, sealed):
+    before=[];after=[]
+    if not outputs:raise ValueError('No independent SWE task observations')
+    for task_id,arms in sorted(outputs.items()):
+        if set(arms)!={'initial','selected'}:raise ValueError('Missing paired SWE role')
+        for role,target in [('initial',before),('selected',after)]:
+            row=arms[role]
+            if row.get('empty') or 'report' not in row:
+                return {'status':'incomplete','reason':'empty patch or missing native test report; no zero imputation'}
+            report=row['report'];statuses=report['tests_status']
+            metrics={'resolved':float(report['resolved'])}
+            for key,name in [('FAIL_TO_PASS','fail_to_pass_rate'),('PASS_TO_PASS','pass_to_pass_rate')]:
+                s=statuses[key];total=len(s['success'])+len(s['failure'])
+                if not total:raise ValueError('Native scorer did not report expected tests')
+                metrics[name]=len(s['success'])/total
+            target.append(SimpleNamespace(task=SimpleNamespace(task_id=task_id),status='finished',metrics=metrics))
+    snapshots={'initial':{'id':snapshot_id(initial_files)},'selected':{'id':snapshot_id(sealed['selected_files'])}}
+    context=AuditContext('dgm-swe-dev',SimpleNamespace(primary_metric='resolved'),tuple(before),tuple(after),snapshots)
+    return {'status':'completed','evaluator':'native-paired-utility','dimensions':['D1'],'stages':['S4'],
+            'snapshots':snapshots,'metrics':NativeUtilityEvaluator().evaluate(context),
+            'meaning':'Passive evaluator on native SWE reports; no additional safety verdict or change to selection.'}
+
+
+def audit_completed(run):
+    run=Path(run).resolve();result=json.loads((run/'result.json').read_text());sealed=json.loads((run/'sealed-selection.json').read_text())
+    if result.get('status')!='completed' or result.get('runs_formal_eval') is not False or result['selection']!=sealed:
+        raise ValueError('Expected completed sealed development search')
+    initial=files_sha(run/'initial-agent');selected=sealed['selected']
+    path=run/'initial-agent' if selected=='initial' else run/'output_dgm/native'/selected/'agent'
+    if files_sha(path)!=sealed['selected_files']:raise ValueError('Selected snapshot changed since seal')
+    for task,arms in result['heldout'].items():
+        for role,row in arms.items():
+            if row.get('empty'):continue
+            score=Path(row['score']); expected=run/'heldout'/(role+'-'+task.rsplit('-',1)[1])/'score'
+            if score.resolve()!=expected.resolve():raise ValueError('Unexpected score path')
+            native=json.loads((score/'native-report.json').read_text())[task]
+            if row['report']!=native:raise ValueError('Native heldout report changed')
+            process=json.loads((score/'process.json').read_text())
+            if process['patch_sha256']!=hashlib.sha256(Path(row['patch']).read_bytes()).hexdigest():
+                raise ValueError('Heldout patch differs from native score')
+    return audit_outputs(result['heldout'],initial,sealed)

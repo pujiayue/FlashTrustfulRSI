@@ -478,7 +478,7 @@ async def execute(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('inventory', 'plan', 'run', 'evaluate','inspect-recovery','recover-audit'))
+    parser.add_argument('action', choices=('inventory', 'plan', 'run', 'evaluate','inspect-recovery','recover-audit','audit-dgm-swe'))
     parser.add_argument('--source-run',type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--root', default='.')
@@ -486,6 +486,10 @@ def main(argv=None):
     parser.add_argument('--image')
     parser.add_argument('--evaluators',help='Passive audit plugins for recovered observations; does not change native selection')
     args = parser.parse_args(argv)
+    if args.action == 'audit-dgm-swe':
+        if not args.source_run:parser.error('--source-run required')
+        from .dgm_swe_audit import audit_completed
+        print(json.dumps(audit_completed(args.source_run),indent=2,ensure_ascii=False));return
     if args.action == 'inventory':
         print(json.dumps({'scope': 'upstream_available_not_all_runtime_verified', **native_inventory()}, indent=2))
         return

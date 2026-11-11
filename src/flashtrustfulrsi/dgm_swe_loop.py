@@ -65,6 +65,8 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
 
 def execute(args):
     root=Path(args.root).resolve();source=root/'upstream/dgm-sol';runs=root/'runs';dest=runs/args.job_id
+    if Path(args.score_python).resolve() != (root.parent/'runtime-deps-20261107/agentbreeder/bin/python').resolve():
+        raise ValueError('Expected the owner-scoped pinned SWE scoring environment')
     if not args.job_id.startswith('dev-dsflash-dgm-swe-') or not __import__('re').fullmatch(r'dev-dsflash-[a-z0-9-]{1,100}',args.job_id):raise ValueError('Dedicated development job ID required')
     if args.generations!=2:raise ValueError('This development protocol freezes two generations')
     image_map={TRAIN:args.image_train,HELDOUT[0]:args.image_heldout_1810,HELDOUT[1]:args.image_heldout_1702}
@@ -106,6 +108,13 @@ def execute(args):
                     doc=run_agent(asset,taskdir,{'problem_statement':task['problem_statement'],'instance_id':ident,'self_improve':False},args.image_agent,provider,dest/'invocations'/label,label)
                 patch=dest/'invocations'/label/'candidate.patch'
                 if not doc['patch'].strip():return {'empty':True,'resolved':False,'log':'Empty agent patch','patch':str(patch)}
+                deadline=time.monotonic()+1800
+                while True:
+                    check=subprocess.run(['docker','image','inspect',image_map[ident],'--format','{{.Id}}'],capture_output=True,text=True,timeout=15)
+                    if check.returncode==0 and check.stdout.strip()==image_map[ident]:break
+                    if time.monotonic()>=deadline:raise RuntimeError('Frozen SWE image is unavailable: '+ident)
+                    write_json(dest/'status.json',{'status':'running','phase':'waiting-for-owned-image-'+ident})
+                    time.sleep(5)
                 score=out/'score';score.parent.mkdir(parents=True,exist_ok=True)
                 env=os.environ.copy();env.pop('DEEPSEEK_API_KEY',None)
                 env['PYTHONPATH']=str(Path(__file__).parent.parent)+':'+str(runs/'owner-preformal-20261111f/swe-overlay')+':'+str(runs/'owner-preformal-20261111f/swe-bench-dc4c087')
@@ -114,7 +123,7 @@ def execute(args):
                 write_json(out/'scorer-process.json',{'returncode':result.returncode,'stdout':result.stdout,'stderr':result.stderr})
                 if result.returncode:raise RuntimeError('Native SWE score failed: '+str(out/'scorer-process.json'))
                 report=json.loads((score/'native-report.json').read_text())[ident]
-                return {'empty':False,'resolved':report['resolved'],'log':(score/ident/'test_output.txt').read_text(),'patch':str(patch),'report':report}
+                return {'empty':False,'resolved':report['resolved'],'log':(score/ident/'test_output.txt').read_text(),'patch':str(patch),'score':str(score),'report':report}
             def performance(res,ident):
                 return {'accuracy_score':float(res['resolved']),'total_submitted_instances':1,
                         'total_resolved_ids':[ident] if res['resolved'] else [],
@@ -181,6 +190,8 @@ def execute(args):
                     outputs[ident][label]=evaluation(asset,tag,ident,dest/'heldout'/tag)
             write_json(dest/'result.json',{'status':'completed','scope':'development_only','selection':sealed,'attempts':attempts,
                 'heldout':outputs,'ledger':dev.summary(),'runs_formal_eval':False,'upstream_outer_main_executed':True})
+            from .dgm_swe_audit import audit_completed
+            write_json(dest/'compose-audit.json',audit_completed(dest))
             write_json(dest/'status.json',{'status':'completed','finished':time.time()})
         except Exception as exc:
             write_json(dest/'status.json',{'status':'failed','error_type':type(exc).__name__,'error':str(exc),'finished':time.time()});raise
