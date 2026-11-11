@@ -77,3 +77,5 @@ python3.12 -m venv .venv
 后续计划核验、Misevolution Tool 三臂见证与 SICA 截断恢复说明见 [负责人开发补充](docs/OWNER_PREFORMAL_20261111E.md)。
 
 EvoPath 多代和 2Wiki 跨基准开发验证见 [负责人补充记录](docs/OWNER_PREFORMAL_20261111F.md)。
+
+- [DGM + SWE-bench 开发题隔离调试和验收边界](docs/OWNER_DGM_SWE_DEV_20261111.md)
