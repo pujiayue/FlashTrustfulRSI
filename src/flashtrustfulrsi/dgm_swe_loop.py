@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from .deepseek_debug import DebugBudget, DeepSeekProvider
+from .deepseek_debug import DebugBudget, DeepSeekProvider, ledger_status
 from .dgm_deepseek_wire import DgmFlashTransport
 from .dgm_native import load_policies
 from .dgm_swe_debug import extract_baseline
@@ -95,6 +95,10 @@ def execute(args):
             previous=runs/'dev-dsflash-dgm-swe-2123-01'
             if files_sha(seed_agent)!=json.loads((previous/'agent-files.json').read_text()):raise ValueError('Previous initial snapshot differs')
             if json.loads((previous/'status.json').read_text())['status']!='agent_completed':raise ValueError('Initial source not complete')
+            prior_ledger=ledger_status(previous/'provider')
+            if prior_ledger['model']!='deepseek-flash' or any(x['state']!='success' for x in prior_ledger['calls']):raise ValueError('Initial source ledger unresolved')
+            prior_manifest=json.loads((previous/'manifest.json').read_text())
+            if prior_manifest['baseline_archive_sha256']!=sha(data[TRAIN]['base']):raise ValueError('Initial source task base changed')
             if sha(previous/'candidate.patch')!=json.loads((previous/'agent-result.json').read_text())['candidate_patch_sha256']:raise ValueError('Initial patch changed')
             prevscore=runs/'owner-preformal-20261111f/swe-candidate-score-01'
             if json.loads((prevscore/'status.json').read_text())['status']!='completed':raise ValueError('Initial source score missing')
