@@ -21,6 +21,9 @@ def main():
     if set(request) != {'problem_statement', 'instance_id', 'self_improve'} or type(request['self_improve']) is not bool:
         raise ValueError('Unexpected SWE agent input')
     shutil.copytree('/workspace/agent', '/tmp/agent')
+    sys.path.insert(0, '/workspace')
+    from dgm_bash_compat import patch_tool
+    patch_tool('/tmp/agent/tools/bash.py')
     shutil.copytree('/workspace/task', '/tmp/task')
     os.chdir('/tmp/task')
     sys.path.insert(0, '/tmp/agent')

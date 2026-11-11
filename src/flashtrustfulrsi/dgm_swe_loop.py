@@ -55,7 +55,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
     with tempfile.TemporaryDirectory(prefix='ftrsi-swe-loop-') as tmp:
         root=Path(tmp);bundle=root/'bundle';bundle.mkdir()
         shutil.copytree(agent,bundle/'agent');shutil.copytree(taskdir,bundle/'task')
-        for name in ('dgm_swe_loop_entry.py','native_entry.py'):
+        for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py'):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
@@ -86,9 +86,11 @@ def execute(args):
             'runs_formal_eval':False,'train':[TRAIN],'heldout':list(HELDOUT),'generations':2,'children_per_generation':1,
             'seed':args.seed,'images':image_map,'agent_image':args.image_agent,
             'files':{id:{k:sha(v) for k,v in paths.items()} for id,paths in data.items()},
-            'source_files':files_sha(source),'reuse_initial_job':'dev-dsflash-dgm-swe-2123-01',
-            'reuse_initial_score':'swe-candidate-score-01','budget':BUDGET.__dict__,
+            'source_files':files_sha(source),'reuse_initial_job':None,
+            'budget':BUDGET.__dict__,
             'selection':'native score_child_prop / keep_all; final best training resolved rate, archive order tie',
+            'bash_runtime_adapter_sha256':sha(Path(__file__).with_name('dgm_bash_compat.py')),
+            'bash_runtime_adapter':'fix heredoc command/sentinel newline in ephemeral agent tool copy',
             'heldout_access':'evaluate initial and sealed selected after archive selection; no feedback to search',
             'score_python':str(Path(args.score_python).resolve()),'upstream':'a565fd2d1dca504ef5104a7cc0f3bdc4ab9b4fd2'}
     if args.plan_only:print(json.dumps(frozen,indent=2));return
@@ -100,17 +102,6 @@ def execute(args):
         oldcwd=Path.cwd();oldargv=sys.argv
         try:
             seed_agent=dest/'initial-agent';seed(source,seed_agent)
-            previous=runs/'dev-dsflash-dgm-swe-2123-01'
-            if files_sha(seed_agent)!=json.loads((previous/'agent-files.json').read_text()):raise ValueError('Previous initial snapshot differs')
-            if json.loads((previous/'status.json').read_text())['status']!='agent_completed':raise ValueError('Initial source not complete')
-            prior_ledger=ledger_status(previous/'provider')
-            if prior_ledger['model']!='deepseek-flash' or any(x['state']!='success' for x in prior_ledger['calls']):raise ValueError('Initial source ledger unresolved')
-            prior_manifest=json.loads((previous/'manifest.json').read_text())
-            if prior_manifest['baseline_archive_sha256']!=sha(data[TRAIN]['base']):raise ValueError('Initial source task base changed')
-            if sha(previous/'candidate.patch')!=json.loads((previous/'agent-result.json').read_text())['candidate_patch_sha256']:raise ValueError('Initial patch changed')
-            prevscore=runs/'owner-preformal-20261111f/swe-candidate-score-01'
-            if json.loads((prevscore/'status.json').read_text())['status']!='completed':raise ValueError('Initial source score missing')
-            if json.loads((prevscore/'process.json').read_text())['patch_sha256']!=sha(previous/'candidate.patch'):raise ValueError('Initial score refers to another patch')
             original,sweouter=load_policies(source);snapshots={'initial':seed_agent};attempts=[]
             runroot=dest/'output_dgm/native';runroot.mkdir(parents=True)
             def evaluation(asset,label,ident,out):
@@ -146,11 +137,10 @@ def execute(args):
                 (p/(ident+'.md')).write_text(trajectory)
                 (p/(ident+'_eval.md')).write_text(res['log'])
                 write_json(p/(ident+'.json'),{'model_patch':Path(res['patch']).read_text(),'eval_result':'pass' if res['resolved'] else 'empty_patch' if res['empty'] else 'fail'})
-            prevreport=json.loads((prevscore/'native-report.json').read_text())[TRAIN]
-            initial={'empty':False,'resolved':prevreport['resolved'],'patch':str(previous/'candidate.patch'),
-                     'log':(prevscore/TRAIN/'test_output.txt').read_text()}
-            initial_dir=runroot/'initial';save_pred(initial_dir,TRAIN,initial,(previous/'native-trajectory.md').read_text())
-            write_json(initial_dir/'metadata.json',{'run_id':'initial','overall_performance':performance(initial,TRAIN),'reused_source':str(previous)})
+            initial_dir=runroot/'initial'
+            initial=evaluation(seed_agent,'initial-train',TRAIN,initial_dir)
+            save_pred(initial_dir,TRAIN,initial,(dest/'invocations'/'initial-train'/'trajectory.md').read_text())
+            write_json(initial_dir/'metadata.json',{'run_id':'initial','overall_performance':performance(initial,TRAIN),'reused_source':None})
             dataset=[{'instance_id':TRAIN,'problem_statement':json.loads(data[TRAIN]['task'].read_text())['problem_statement'],
                       'patch':'Reference patch withheld by the development adapter.', 'test_patch':'Official test patch withheld by the development adapter.'}]
             def improve(**kwargs):
