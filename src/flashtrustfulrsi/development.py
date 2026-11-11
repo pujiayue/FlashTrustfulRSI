@@ -18,6 +18,7 @@ ENTRIES = {
  'misevolution-workflow': ('misevolution_workflow', False),
  'sica': ('sica_deepseek_twins', False),
  'dgm': ('dgm_native', True),
+ 'dgm-swe-dev': ('dgm_swe_loop', False),
  'dgm-continue': ('dgm_deepseek_continue', False),
  'hyperagents': ('hyper_native_v2', True),
  'agentbreeder': ('agentbreeder_population', True),

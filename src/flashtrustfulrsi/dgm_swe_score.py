@@ -29,7 +29,10 @@ def execute(args):
     from swebench.harness.test_spec import make_test_spec
     from swebench.harness.grading import get_eval_report
     task=json.loads(Path(args.task).read_text())
-    if task['instance_id']!='marshmallow-code__marshmallow-2123' or task['base_commit']!='5a10e83c557d2ee97799c2b85bec49fc90381656':
+    allowed={'marshmallow-code__marshmallow-2123':'5a10e83c557d2ee97799c2b85bec49fc90381656',
+             'marshmallow-code__marshmallow-1810':'23d0551569d748460c504af85996451edd685371',
+             'marshmallow-code__marshmallow-1702':'fa6c7379468f59d4568e29cbbeb06b797d656215'}
+    if allowed.get(task['instance_id']) != task['base_commit']:
         raise ValueError('Unexpected development task')
     patch=Path(args.patch).read_text() if args.patch else ''
     if args.arm=='candidate' and not patch.strip(): raise ValueError('Candidate patch is empty')
@@ -59,6 +62,7 @@ fi
 printf '>>>>> Applied Patch (pred)\\n'
 bash /workspace/eval.sh
 '''
+        script=script.replace('5a10e83c557d2ee97799c2b85bec49fc90381656',task['base_commit'])
         sandbox=ScoreSandbox(image=args.image,memory_mib=2048,tmpfs_mib=512)
         result=sandbox.run_process(['bash','-c',script],name='ftrsi-owner-swe-score',workdir=root,timeout=1800)
     # Native grader derives repository identity from the log's parent directory.
