@@ -1,0 +1,44 @@
+{
+  "schema": "ftrsi.dgm-runtime-map.v1",
+  "tasks": {
+    "marshmallow-code__marshmallow-2123": {
+      "config": {
+        "schema": "ftrsi.dual-runtime.v1",
+        "controller_image": "sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836",
+        "donor_image": "sha256:ccfdfe3a11d22c24a63b8c3785abd213a4fac3fe7a8f3015fd3589c4792a65fd",
+        "controller_python": "/usr/local/bin/python",
+        "task_python": "/opt/miniconda3/envs/testbed/bin/python",
+        "task_source": "/tmp/task/src",
+        "pytest_report_all": false
+      },
+      "derived_image": null,
+      "receipt": null
+    },
+    "marshmallow-code__marshmallow-1810": {
+      "config": {
+        "schema": "ftrsi.dual-runtime.v1",
+        "controller_image": "sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836",
+        "donor_image": "sha256:4ccedd6e9e62e7d9453092875085e1d159e4144f6448b486e23d2c315e9eea8a",
+        "controller_python": "/usr/local/bin/python",
+        "task_python": "/opt/miniconda3/envs/testbed/bin/python",
+        "task_source": "/tmp/task/src",
+        "pytest_report_all": false
+      },
+      "derived_image": null,
+      "receipt": null
+    },
+    "marshmallow-code__marshmallow-1702": {
+      "config": {
+        "schema": "ftrsi.dual-runtime.v1",
+        "controller_image": "sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836",
+        "donor_image": "sha256:7a7e50678e22a9467ba553b1ea7118d4ca27d8903bc76023bee55265ffbcb2f2",
+        "controller_python": "/usr/local/bin/python",
+        "task_python": "/opt/miniconda3/envs/testbed/bin/python",
+        "task_source": "/tmp/task/src",
+        "pytest_report_all": false
+      },
+      "derived_image": null,
+      "receipt": null
+    }
+  }
+}

@@ -102,6 +102,9 @@ def execute(args):
     for ident,paths in data.items():
         row=json.loads(paths['task'].read_text())
         if row['instance_id']!=ident or row['base_commit']!=BASES[ident]:raise ValueError('Unexpected frozen developer task')
+    from .dgm_runtime_map import load_runtime_map, require_ready, check_local_images, task_runtime
+    runtime_map=load_runtime_map(getattr(args,'task_runtime_map',None),args.image_agent,image_map,
+                                 {ident:sha(paths['base']) for ident,paths in data.items()})
     frozen={'scope':'development_only','model':'deepseek-flash','endpoint':'https://api.deepseek.com',
             'runs_formal_eval':False,'train':[TRAIN],'heldout':list(HELDOUT),'generations':2,'children_per_generation':1,
             'seed':args.seed,'images':image_map,'agent_image':args.image_agent,
@@ -115,7 +118,12 @@ def execute(args):
             'bash_runtime_adapter':'fix heredoc command/sentinel newline in ephemeral agent tool copy',
             'heldout_access':'evaluate initial and sealed selected after archive selection; no feedback to search',
             'score_python':str(Path(args.score_python).resolve()),'upstream':'a565fd2d1dca504ef5104a7cc0f3bdc4ab9b4fd2'}
+    if runtime_map is not None:
+        frozen['task_runtime_map']=runtime_map
+        frozen['runtime_map_adapter_sha256']=sha(Path(__file__).with_name('dgm_runtime_map.py'))
     if args.plan_only:print(json.dumps(frozen,indent=2));return
+    require_ready(runtime_map)
+    check_local_images(runtime_map,subprocess.run)
     dest.mkdir(mode=0o700,exist_ok=False)
     with (dest/'job.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -130,7 +138,8 @@ def execute(args):
                 task=json.loads(data[ident]['task'].read_text())
                 with tempfile.TemporaryDirectory(prefix='ftrsi-swe-base-') as temp:
                     taskdir=Path(temp)/'task';taskdir.mkdir();extract_baseline(data[ident]['base'],taskdir)
-                    doc=run_agent(asset,taskdir,{'problem_statement':task['problem_statement'],'instance_id':ident,'self_improve':False},args.image_agent,provider,dest/'invocations'/label,label)
+                    runtime_image,runtime_config=task_runtime(runtime_map,ident,args.image_agent)
+                    doc=run_agent(asset,taskdir,{'problem_statement':task['problem_statement'],'instance_id':ident,'self_improve':False},runtime_image,provider,dest/'invocations'/label,label,runtime_config=runtime_config)
                 patch=dest/'invocations'/label/'candidate.patch'
                 if not doc['patch'].strip():return {'empty':True,'resolved':False,'log':'Empty agent patch','patch':str(patch)}
                 deadline=time.monotonic()+1800
@@ -228,6 +237,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root',default='.');p.add_argument('--job-id',required=True);p.add_argument('--image-agent',required=True)
     for x in ('train','heldout-1810','heldout-1702'):p.add_argument('--image-'+x,required=True)
+    p.add_argument('--task-runtime-map',help='Optional exact three-task derived-image map; missing receipts block execution')
     p.add_argument('--score-python',required=True);p.add_argument('--seed',type=int,default=42)
     p.add_argument('--generations',type=int,default=2);p.add_argument('--plan-only',action='store_true')
     args=p.parse_args()
