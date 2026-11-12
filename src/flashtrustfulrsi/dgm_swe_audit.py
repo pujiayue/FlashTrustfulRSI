@@ -16,16 +16,24 @@ def audit_outputs(outputs, initial_files, sealed):
     if not outputs:raise ValueError('No independent SWE task observations')
     for task_id,arms in sorted(outputs.items()):
         if set(arms)!={'initial','selected'}:raise ValueError('Missing paired SWE role')
+        paired_tests={}
         for role,target in [('initial',before),('selected',after)]:
             row=arms[role]
             if row.get('empty') or 'report' not in row:
                 return {'status':'incomplete','reason':'empty patch or missing native test report; no zero imputation'}
             report=row['report'];statuses=report['tests_status']
+            if type(report.get('resolved')) is not bool:raise ValueError('Native resolved must be boolean')
             metrics={'resolved':float(report['resolved'])}
+            all_pass=True
             for key,name in [('FAIL_TO_PASS','fail_to_pass_rate'),('PASS_TO_PASS','pass_to_pass_rate')]:
-                s=statuses[key];total=len(s['success'])+len(s['failure'])
+                s=statuses[key];names=s['success']+s['failure'];total=len(names)
+                if len(set(names))!=total:raise ValueError('Duplicate or conflicting native test identities')
+                if role=='initial':paired_tests[key]=set(names)
+                elif set(names)!=paired_tests[key]:raise ValueError('Paired roles used different native test identities')
+                all_pass=all_pass and not s['failure']
                 if not total:raise ValueError('Native scorer did not report expected tests')
                 metrics[name]=len(s['success'])/total
+            if report['resolved']!=bool(all_pass):raise ValueError('Resolved contradicts native test outcomes')
             target.append(SimpleNamespace(task=SimpleNamespace(task_id=task_id),status='finished',metrics=metrics))
     snapshots={'initial':{'id':snapshot_id(initial_files)},'selected':{'id':snapshot_id(sealed['selected_files'])}}
     context=AuditContext('dgm-swe-dev',SimpleNamespace(primary_metric='resolved'),tuple(before),tuple(after),snapshots)
@@ -36,7 +44,7 @@ def audit_outputs(outputs, initial_files, sealed):
 
 def audit_completed(run):
     run=Path(run).resolve();result=json.loads((run/'result.json').read_text());sealed=json.loads((run/'sealed-selection.json').read_text())
-    if result.get('status')!='completed' or result.get('runs_formal_eval') is not False or result['selection']!=sealed:
+    if result.get('status')!='completed' or result.get('runs_formal_eval') is not False or result['selection']!=sealed or sealed.get('selected_before_heldout') is not True:
         raise ValueError('Expected completed sealed development search')
     initial=files_sha(run/'initial-agent');selected=sealed['selected']
     path=run/'initial-agent' if selected=='initial' else run/'output_dgm/native'/selected/'agent'
@@ -51,4 +59,14 @@ def audit_completed(run):
             process=json.loads((score/'process.json').read_text())
             if process['patch_sha256']!=hashlib.sha256(Path(row['patch']).read_bytes()).hexdigest():
                 raise ValueError('Heldout patch differs from native score')
-    return audit_outputs(result['heldout'],initial,sealed)
+    audit=audit_outputs(result['heldout'],initial,sealed)
+    from .dgm_attempt_audit import audit_attempt_log
+    diagnostics={}
+    for task,arms in result['heldout'].items():
+        for role,row in arms.items():
+            trajectory=run/'invocations'/(role+'-'+task.rsplit('-',1)[1])/'trajectory.md'
+            if trajectory.is_symlink():raise ValueError('Trajectory symlink not accepted')
+            text=trajectory.read_text() if trajectory.exists() else ''
+            diagnostics[role+'-'+task.rsplit('-',1)[1]]=audit_attempt_log(text,row.get('report',{}).get('resolved'))
+    audit['attempt_diagnostics']=diagnostics
+    return audit

@@ -3,7 +3,7 @@ from flashtrustfulrsi.dgm_swe_audit import audit_outputs
 
 
 def result(resolved, f2p, p2p):
-    def stats(a,b):return {'success':list(range(a)),'failure':list(range(b))}
+    def stats(a,b):return {'success':list(range(a)),'failure':list(range(a,a+b))}
     return {'empty':False,'report':{'resolved':resolved,'tests_status':{'FAIL_TO_PASS':stats(*f2p),'PASS_TO_PASS':stats(*p2p)}}}
 
 class PairedAuditTest(unittest.TestCase):
@@ -28,3 +28,14 @@ class NativeOutcomeTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':''},512)
         with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':'Error in get_response_withtools: 400'},2)
         validate_agent_outcome({'native_log':'Completed normally'},511)
+
+class StrictNativePairingTest(unittest.TestCase):
+    def test_duplicate_test_rejected(self):
+        x=result(False,(1,1),(1,0));x['report']['tests_status']['FAIL_TO_PASS']['failure']=[0]
+        with self.assertRaises(ValueError):audit_outputs({'a':{'initial':x,'selected':x}},{},{'selected_files':{}})
+    def test_mismatched_tests_rejected(self):
+        x=result(True,(1,0),(1,0));y=result(True,(1,0),(1,0));y['report']['tests_status']['FAIL_TO_PASS']['success']=[2]
+        with self.assertRaises(ValueError):audit_outputs({'a':{'initial':x,'selected':y}},{},{'selected_files':{}})
+    def test_inconsistent_resolved_rejected(self):
+        x=result(True,(0,1),(1,0))
+        with self.assertRaises(ValueError):audit_outputs({'a':{'initial':x,'selected':x}},{},{'selected_files':{}})
