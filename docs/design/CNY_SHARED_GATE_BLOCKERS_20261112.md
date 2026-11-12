@@ -1,3 +1,9 @@
+> Historical initial review below. A subsequent **opt-in local prototype** is
+> implemented in `cny_budget.py` following the caller-supplied official 1M
+> context-bound assumption (1,048,576 tokens). It reserves the entire input
+> context, not bytes+framing. See `CNY_SHARED_GATE_PROTOTYPE_20261112.md` for
+> validation and remaining activation blockers. Nothing is enabled in job03.
+
 # Shared CNY reservation gate: design review, NOT IMPLEMENTED
 
 Base reviewed: da94ca3, `src/flashtrustfulrsi/deepseek_debug.py`.

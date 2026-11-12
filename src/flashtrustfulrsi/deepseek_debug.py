@@ -51,11 +51,16 @@ class DeepSeekProvider:
 
     endpoint = CHAT_URL
 
-    def __init__(self, run_dir, job_id, budget=DebugBudget(), timeout=60):
+    def __init__(self, run_dir, job_id, budget=DebugBudget(), timeout=60, *, cash_scope=None):
         if not isinstance(job_id, str) or not job_id.strip() or len(job_id) > 200:
             raise ValueError("A stable job ID of at most 200 characters is required")
         if type(timeout) is not int or not 1 <= timeout <= 300:
             raise ValueError("Timeout must be an integer from 1 to 300 seconds")
+        self.cash_scope = cash_scope
+        if cash_scope is not None:
+            from .cny_budget import CashScope
+            if type(cash_scope) is not CashScope:raise ValueError("Expected owner-bound CashScope")
+            cash_scope.require_job(job_id)
         self.job_id = job_id
         self.budget = budget
         self.timeout = timeout
@@ -71,8 +76,10 @@ class DeepSeekProvider:
         else:
             os.close(fd)
         self._require_private(self.db)
-        settings = _json({"job_id": job_id, "model": MODEL, "endpoint": self.endpoint,
-                          "budget": asdict(budget), "timeout": timeout, "schema": 1, "scope": "dev-dsflash"})
+        settings_value = {"job_id": job_id, "model": MODEL, "endpoint": self.endpoint,
+                          "budget": asdict(budget), "timeout": timeout, "schema": 1, "scope": "dev-dsflash"}
+        if cash_scope is not None:settings_value['cash_scope']=cash_scope.binding
+        settings=_json(settings_value)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
@@ -160,6 +167,8 @@ class DeepSeekProvider:
                 key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
                 if not key:
                     raise TransportError("DEEPSEEK_API_KEY is missing in the host environment")
+                if self.cash_scope is not None:
+                    self.cash_scope.reserve(self.job_id,request_id,digest,cap)
                 db.execute("""INSERT INTO calls
                     (call_id,request_hash,request,status,input_reserved,output_reserved,started)
                     VALUES (?,?,?,'pending',?,?,?)""", (request_id, digest, payload, reserve, cap, time.time()))
@@ -169,10 +178,14 @@ class DeepSeekProvider:
             error = None
             try:
                 response = self._send(data, key)
+                if self.cash_scope is not None:
+                    self.cash_scope.check_bounds(self.job_id,request_id,response)
                 response_json = _json(response)
                 reported = self._usage(response)
                 self._validate(response)
                 self._validate_tools(body,response)
+                if self.cash_scope is not None:
+                    self.cash_scope.settle(self.job_id,request_id,digest,response)
                 status = "success"
                 return response
             except urllib.error.HTTPError as exc:

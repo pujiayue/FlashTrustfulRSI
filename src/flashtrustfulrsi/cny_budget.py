@@ -1,0 +1,165 @@
+"""Opt-in run-scope CNY reservations; no network, keys, retries or budget widening.
+
+Contract assumption: official deepseek-flash prompt usage <= 1,048,576 tokens.
+This limits compliant vendor charges, not erroneous billing or out-of-scope clients.
+"""
+from contextlib import closing
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import sqlite3
+from .transport import AmbiguousRequest, BudgetExceeded, ReplayConflict, TransportError
+
+INPUT_BOUND=1_048_576
+MISS_UNITS=2000
+HIT_UNITS=40
+OUTPUT_UNITS=8000
+CNY_UNITS=1_000_000_000
+MAX_OUTPUT=32768
+PRICE_CONTRACT='deepseek-flash:input<=1048576;miss=2,hit=0.04,out=8 CNY/M;v1'
+
+
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False)
+
+
+def positive(value):
+    return type(value) is int and 0<value<2**60
+
+
+class CashScope:
+    """Owner-created ledger, explicitly registered jobs, immutable CNY policy.
+
+The same scope object/path must bind EVERY provider in the future launcher. This
+is not an account-wide cap and is never activated by an environment variable.
+"""
+    def __init__(self,directory,scope_id,cap_units,*,create=False):
+        from .deepseek_debug import DeepSeekProvider
+        if not isinstance(scope_id,str) or not scope_id or not positive(cap_units):raise ValueError('Explicit scope and positive integer nano-CNY cap required')
+        root=Path(directory).resolve()
+        if create:root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        DeepSeekProvider._require_private(root)
+        self.path=root/'cny-scope.sqlite3';self.scope_id=scope_id;self.cap_units=cap_units
+        if create:
+            try:fd=os.open(self.path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            except FileExistsError:pass
+            else:os.close(fd)
+        DeepSeekProvider._require_private(self.path)
+        self.binding={'scope_id':scope_id,'ledger':str(self.path),'cap_units':cap_units,'contract':PRICE_CONTRACT}
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            if create:
+                db.execute('CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, value TEXT NOT NULL, halted TEXT)')
+                db.execute('CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY)')
+                db.execute('''CREATE TABLE IF NOT EXISTS calls (job TEXT NOT NULL, call TEXT NOT NULL,
+                    request_hash TEXT NOT NULL, output_cap INTEGER NOT NULL, reserved INTEGER NOT NULL,
+                    accounted INTEGER NOT NULL, state TEXT NOT NULL, receipt_hash TEXT,
+                    response_id TEXT UNIQUE, usage TEXT, PRIMARY KEY(job,call))''')
+                db.execute('INSERT OR IGNORE INTO policy VALUES (1,?,NULL)',(canonical(self.binding),))
+            if db.execute('SELECT value FROM policy WHERE id=1').fetchone()!=(canonical(self.binding),):
+                raise ReplayConflict('CNY scope settings changed')
+
+    def connect(self):
+        # Never recreate a deleted ledger through an implicit SQLite open.
+        db=sqlite3.connect(self.path.as_uri()+'?mode=rw',uri=True,timeout=30)
+        db.execute('PRAGMA journal_mode=WAL');db.execute('PRAGMA synchronous=FULL')
+        return db
+
+    def register_jobs(self,jobs):
+        if not jobs or any(not isinstance(x,str) or not x or len(x)>200 for x in jobs):raise ValueError('Explicit job identities required')
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            db.executemany('INSERT OR IGNORE INTO jobs VALUES (?)',[(x,) for x in jobs])
+
+    def require_job(self,job):
+        with closing(self.connect()) as db:
+            if db.execute('SELECT 1 FROM jobs WHERE job=?',(job,)).fetchone() is None:raise ValueError('Job not bound to owner CNY scope')
+
+    def provider(self,run_dir,job_id,**kwargs):
+        from .deepseek_debug import DeepSeekProvider
+        return DeepSeekProvider(run_dir,job_id,cash_scope=self,**kwargs)
+
+    def reserve(self,job,call,request_hash,output_cap):
+        if not isinstance(call,str) or not call or not isinstance(request_hash,str) or len(request_hash)!=64:raise ValueError('Stable request identity required')
+        if type(output_cap) is not int or not 1<=output_cap<=MAX_OUTPUT:raise ValueError('Unsupported output cap')
+        units=INPUT_BOUND*MISS_UNITS+output_cap*OUTPUT_UNITS
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT halted FROM policy WHERE id=1').fetchone()[0]:raise BudgetExceeded('CNY scope globally halted')
+            if db.execute('SELECT 1 FROM jobs WHERE job=?',(job,)).fetchone() is None:raise ValueError('Unregistered CNY job')
+            old=db.execute('SELECT request_hash FROM calls WHERE job=? AND call=?',(job,call)).fetchone()
+            if old:
+                if old[0]!=request_hash:raise ReplayConflict('Cash reservation identity changed')
+                raise AmbiguousRequest('Cash attempt already admitted; never dispatch twice')
+            total=db.execute('SELECT coalesce(sum(accounted),0) FROM calls').fetchone()[0]
+            if total+units>self.cap_units:raise BudgetExceeded('Insufficient CNY worst-case reservation')
+            db.execute("INSERT INTO calls VALUES (?,?,?,?,?,?,'pending',NULL,NULL,NULL)",(job,call,request_hash,output_cap,units,units))
+        return units
+
+    def check_bounds(self,job,call,response):
+        """Check reported overrun even when the rest of the response is invalid."""
+        usage=response.get('usage') if isinstance(response,dict) else None
+        if not isinstance(usage,dict):return
+        failure=False
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT output_cap FROM calls WHERE job=? AND call=?',(job,call)).fetchone()
+            if row is None:raise ReplayConflict('Missing reservation')
+            failure=((type(usage.get('prompt_tokens')) is int and usage['prompt_tokens']>INPUT_BOUND)
+                or (type(usage.get('completion_tokens')) is int and usage['completion_tokens']>row[0]))
+            if failure:db.execute("UPDATE policy SET halted='Reported usage exceeds reservation' WHERE id=1")
+        if failure:raise TransportError('Reported usage exceeds reservation; scope halted')
+
+    def settle(self,job,call,request_hash,response):
+        """Only validated success may release excess; errors preserve full reserve."""
+        from .deepseek_debug import _validate_response
+        receipt=sha256(canonical(response).encode()).hexdigest()
+        failure=None
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT request_hash,output_cap,reserved,state,receipt_hash FROM calls WHERE job=? AND call=?',(job,call)).fetchone()
+            if not row:raise ReplayConflict('No cash reservation')
+            if row[0]!=request_hash:failure='Request identity changed'
+            elif row[3]=='success':
+                if row[4]==receipt:return
+                failure='Terminal receipt changed'
+            usage=response.get('usage') if isinstance(response,dict) else None
+            names=('prompt_tokens','completion_tokens','prompt_cache_hit_tokens','prompt_cache_miss_tokens')
+            valid=isinstance(usage,dict) and all(type(usage.get(k)) is int and usage[k]>=0 for k in names)
+            if not failure and isinstance(usage,dict):
+                if ((type(usage.get('prompt_tokens')) is int and usage['prompt_tokens']>INPUT_BOUND)
+                        or (type(usage.get('completion_tokens')) is int and usage['completion_tokens']>row[1])):
+                    failure='Reported usage exceeds reserved token bound'
+            if not failure and valid:
+                prompt,completion,hit,miss=(usage[k] for k in names)
+                if prompt>INPUT_BOUND or completion>row[1]:failure='Reported usage exceeds reserved token bound'
+                elif hit+miss!=prompt:valid=False
+                elif 'total_tokens' in usage and (type(usage['total_tokens']) is not int or usage['total_tokens']!=prompt+completion):valid=False
+            if not failure and valid:
+                try:
+                    if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
+                    _validate_response(response)
+                except (ValueError,TypeError,KeyError,IndexError):valid=False
+            if not failure and valid:
+                units=hit*HIT_UNITS+miss*MISS_UNITS+completion*OUTPUT_UNITS
+                if units>row[2]:failure='Reported charge exceeds reservation'
+                rid=response.get('id')
+                if not isinstance(rid,str) or not rid:valid=False
+                elif db.execute('SELECT 1 FROM calls WHERE response_id=?',(rid,)).fetchone():failure='Receipt reused by another call'
+            if failure:
+                # Commit halt BEFORE raising, so rollback cannot erase it.
+                db.execute('UPDATE policy SET halted=? WHERE id=1',(failure,))
+            elif not valid:
+                db.execute("UPDATE calls SET state='unreconciled' WHERE job=? AND call=?",(job,call))
+                failure='Incomplete or invalid cash usage; reservation retained'
+            else:
+                db.execute("UPDATE calls SET state='success',accounted=?,receipt_hash=?,response_id=?,usage=? WHERE job=? AND call=?",(units,receipt,rid,canonical(usage),job,call))
+        if failure:raise TransportError(failure)
+
+    def summary(self):
+        with closing(self.connect()) as db:
+            db.execute('BEGIN')
+            halted=db.execute('SELECT halted FROM policy WHERE id=1').fetchone()[0]
+            count,units=db.execute('SELECT count(*),coalesce(sum(accounted),0) FROM calls').fetchone()
+            return {**self.binding,'halted':halted,'calls':count,'accounted_units':units,'remaining_units':self.cap_units-units}
