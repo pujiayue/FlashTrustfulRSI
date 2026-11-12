@@ -44,7 +44,8 @@ def seed(source,dest):
         shutil.copytree(source/name,dest/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
 
 
-def validate_agent_outcome(document, calls, limit=AGENT_CALL_LIMIT):
+def validate_agent_outcome(document, calls, limit=AGENT_CALL_LIMIT, gateway_errors=()):
+    if gateway_errors:raise RuntimeError('Inference gateway rejected or failed a request; trajectory is incomplete')
     if calls >= limit:raise RuntimeError('Agent exhausted its per-invocation inference cap')
     if __import__('re').search(r'^Error in (?:get_response_withtools|score_tie_breaker):',document.get('native_log',''),__import__('re').MULTILINE):
         raise RuntimeError('Native agent logged an inference error; trajectory is incomplete')
@@ -59,15 +60,15 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
-        with InferenceSocket(root/'model.sock',provider.invoke,label,max_calls=AGENT_CALL_LIMIT) as server:
+        with InferenceSocket(root/'model.sock',provider.invoke,label,max_calls=AGENT_CALL_LIMIT,model_aliases=('o1-2024-12-17',)) as server:
             sandbox=NativeSandbox(image=image,model_socket=root/'model.sock',memory_mib=1024,tmpfs_mib=512)
             result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-owner-dgm-swe',workdir=bundle,timeout=5400)
-        write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'calls':server.calls})
+        write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'calls':server.calls,'gateway_errors':server.errors})
         if result.stdout:
             doc=json.loads(result.stdout);(out/'candidate.patch').write_text(doc['patch']);(out/'trajectory.md').write_text(doc['native_log'])
             if doc['files'] is not None:write_json(out/'files.json',doc['files'])
         if result.returncode:raise RuntimeError('DGM agent execution failed; see '+str(out/'process.json'))
-        validate_agent_outcome(doc,server.calls)
+        validate_agent_outcome(doc,server.calls,gateway_errors=server.errors)
         return doc
 
 

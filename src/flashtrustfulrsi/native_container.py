@@ -21,9 +21,11 @@ class NativeSandbox(DockerSandbox):
 
 
 class InferenceSocket:
-    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol'):
+    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=()):
         self.path=Path(path);self.invoke=invoke;self.prefix=request_prefix;self.max_calls=max_calls;self.calls=0
         self.model=model
+        self.allowed_models={model,*model_aliases}
+        self.errors=[]
     def __enter__(self):
         owner=self
         class Handler(BaseHTTPRequestHandler):
@@ -35,12 +37,13 @@ class InferenceSocket:
                     n=int(self.headers.get('Content-Length','0'))
                     if not 0<n<=2*1024*1024:raise ValueError('Request size outside contract')
                     body=json.loads(self.rfile.read(n))
-                    if body.get('model')!=owner.model or body.get('stream'):raise ValueError('Unsupported model or streaming')
+                    if body.get('model') not in owner.allowed_models or body.get('stream'):raise ValueError('Unsupported model or streaming')
                     if owner.calls>=owner.max_calls:raise ValueError('Invocation request limit exceeded')
                     owner.calls+=1
                     response=owner.invoke(protocols[self.path],body,request_id=f'{owner.prefix}-{owner.calls:04d}')
                     data=json.dumps(response).encode();self.send_response(200)
                 except Exception as exc:
+                    owner.errors.append({'error_type':type(exc).__name__,'calls':owner.calls})
                     data=json.dumps({'error':{'message':type(exc).__name__,'type':'ftrsi_inference_error'}}).encode();self.send_response(400)
                 self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
         # A pre-existing socket is never removed or replaced.
