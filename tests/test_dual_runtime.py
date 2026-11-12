@@ -82,3 +82,9 @@ class DualRuntimeTests(unittest.TestCase):
   self.assertFalse(loader_audit_passed({'loader_tested':0,'failures':0}))
   self.assertFalse(loader_audit_passed({'loader_tested':2,'failures':1}))
   self.assertTrue(loader_audit_passed({'loader_tested':2,'failures':0}))
+
+ def test_task_wrapper_rejects_controller_python_path(self):
+  wrapper=d.task_wrapper()
+  self.assertIn('unset PYTHONHOME',wrapper)
+  self.assertIn('export PYTHONPATH=/tmp/task/src',wrapper)
+  self.assertIn('export PYTHONNOUSERSITE=1',wrapper)

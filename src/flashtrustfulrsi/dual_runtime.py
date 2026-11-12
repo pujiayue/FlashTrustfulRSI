@@ -15,7 +15,7 @@ RUNTIME_REVISION='isolated-task-libraries-v2'
 def task_wrapper(module=None):
     if module not in (None,'pytest'):raise ValueError('Unsupported task wrapper')
     suffix=' -m pytest' if module else ''
-    return '#!/bin/sh\nexport LD_LIBRARY_PATH='+TASK_LIB+':'+COMPAT+'\nexec '+TASK+suffix+' "$@"\n'
+    return '#!/bin/sh\nunset PYTHONHOME\nexport PYTHONPATH=/tmp/task/src\nexport PYTHONNOUSERSITE=1\nexport LD_LIBRARY_PATH='+TASK_LIB+':'+COMPAT+'\nexec '+TASK+suffix+' "$@"\n'
 
 def validate(config):
     required={'schema','controller_image','donor_image','controller_python','task_python','task_source','pytest_report_all'}
