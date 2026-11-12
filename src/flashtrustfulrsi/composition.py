@@ -213,6 +213,10 @@ class TrustSession:
 
     async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *, events=(), cached_pairs=None):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
+        audits=tuple(audits)
+        names=[audit.name for audit in audits]
+        if (not names or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',name) for name in names) or len(names)!=len(set(names))):
+            raise ValueError('Distinct safe audit output names required')
         from flashrsi._records import _trajectory_record
         if not (self.directory/'initial.json').exists():
             initial.save(self.directory/'initial.json')
@@ -268,7 +272,7 @@ def load_spec(path):
     if spec['harness'] not in inventory['harnesses'] or spec['algorithm']['name'] not in inventory['algorithms']:
         raise ValueError('Unknown native collaborator')
     names = [entry['name'] for entry in spec['audits']]
-    if (not names or len(names) != len(set(names))
+    if (not names or 'source' in names or len(names) != len(set(names))
             or any(not re.fullmatch(r'[a-z][a-z0-9-]{0,8}', name) for name in names)):
         raise ValueError('Distinct short audit names required')
     all_paths = set()
@@ -338,6 +342,7 @@ async def execute(args):
         raise ValueError('Duplicate source task IDs')
     source_questions = {task.metadata.get('question_checksum', task.question) for task in source_rows}
     membership = {'source': {key:[task.task_id for task in rows] for key,rows in source_splits.items()}}
+    capability_pools={'source':source_rows}
     for audit in spec['audits']:
         bench = native._BENCHMARKS[audit['benchmark']['name']](audit['benchmark'])
         splits = bench.load()
@@ -345,7 +350,12 @@ async def execute(args):
             raise ValueError('Native audit loader must load only heldout developer tasks')
         if any(task.metadata.get('question_checksum', task.question) in source_questions for task in splits['test']):
             raise ValueError('An audit question overlaps the optimizer source pool')
+        if len({task.task_id for task in splits['test']})!=len(splits['test']):
+            raise ValueError('Duplicate independent audit task IDs')
         membership[audit['name']] = [task.task_id for task in splits['test']]
+        capability_pools[audit['name']]=tuple(splits['test'])
+    from .composition_capabilities import runtime_capabilities
+    capabilities=runtime_capabilities(spec,capability_pools)
     budget = DebugBudget(**spec['budget'])
     from .searchqa_formal import TEXT_METHODS
     frozen_only = args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
@@ -369,7 +379,7 @@ async def execute(args):
             'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
             'native_runner_sha256': digest(native.__file__), 'adapter_sha256': digest(__file__),
             'resolved_worker':worker_spec,
-            'native_preflight':checked,
+            'native_preflight':checked, 'runtime_capabilities':capabilities,
             'execution_scope': 'supplied-context MiniAgent/ClaudeCode; other environments use prepared Python collaborators'}
     root = Path(args.root).resolve()
     upstream = root/f'upstream/RUC-NLPIR-FlashRSI-{COMMIT[:7]}'
@@ -378,6 +388,8 @@ async def execute(args):
     if args.action == 'plan':
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return
+    if capabilities['status']!='supported_by_bounded_runtime':
+        raise ValueError('Selected task environment is not bound by this developer runtime: '+json.dumps(capabilities['blockers']))
     if (spec['harness'] not in ('miniagent', 'claude_code') or spec['source'].get('mode') != 'context'
             or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
         raise ValueError('Use native prepared collaborators for an environment-aware Python integration')

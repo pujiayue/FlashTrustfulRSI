@@ -53,14 +53,14 @@ def check(root,config,image=None):
             runtimes[role]=runtime
     verified_runtime=bool(runtimes) and all(row['status']=='ready' for row in runtimes.values())
     inventory=native_inventory()
-    inherited={kind:{name:{'class':ref,'runtime_evidence':'selected_recipe_only' if (
+    inherited={kind:{name:{'class':ref,'runtime_evidence':'selected_recipe_zero_call_preflight_only' if (
         kind=='harnesses' and name==spec['harness'] or kind=='benchmarks' and name in
         {spec['source']['name'],*[a['benchmark']['name'] for a in spec['audits']]}) else 'inherited_not_executed_by_this_check'}
         for name,ref in values.items()} for kind,values in inventory.items()}
     return {'schema':'flashtrustfulrsi.preformal.v1','model_requests':0,'runs_formal_eval':False,
             'scope':'selected_developer_recipe_environment_and_interfaces','source':source,
             'selected_recipe':plan,'algorithm_constructor_checks':algorithms,'runtime':runtimes,
-            'selected_recipe_prepared':verified_runtime and plan['native_preflight']['status'] in ('native_constructor_verified','native_frozen_evaluation_only'),
+            'selected_recipe_prepared':verified_runtime and plan['runtime_capabilities']['status']=='supported_by_bounded_runtime' and plan['native_preflight']['status'] in ('native_constructor_verified','native_frozen_evaluation_only'),
             'model_gateway':'Not contacted by this zero-API command; availability must be checked by an explicit model preflight.',
             'scientific_validation':'not assessed; no model task was executed by this command',
             'inherited':inherited,'inventory_counts':{k:len(v) for k,v in inventory.items()}}

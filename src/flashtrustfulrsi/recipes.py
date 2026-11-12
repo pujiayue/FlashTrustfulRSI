@@ -89,6 +89,8 @@ def protocol_plan(spec,flags,root,runner=None):
     model=plan.get('model',plan.get('settings',{}).get('model'))
     if model!='deepseek-flash' or plan.get('runs_formal_eval') is not False:
         raise ValueError('Native plan did not confirm the official development model and non-formal scope')
+    if spec['profile']=='compose' and plan.get('runtime_capabilities',{}).get('status')=='blocked':
+        raise ValueError('Composition task environment requires an explicitly prepared runtime: '+json.dumps(plan['runtime_capabilities']['blockers']))
     return plan
 
 
