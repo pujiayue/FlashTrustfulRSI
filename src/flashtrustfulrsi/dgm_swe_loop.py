@@ -56,7 +56,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
     with tempfile.TemporaryDirectory(prefix='ftrsi-swe-loop-') as tmp:
         root=Path(tmp);bundle=root/'bundle';bundle.mkdir()
         shutil.copytree(agent,bundle/'agent');shutil.copytree(taskdir,bundle/'task')
-        for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py'):
+        for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py','dgm_history_compat.py'):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
@@ -66,6 +66,8 @@ def run_agent(agent, taskdir, request, image, provider, out, label):
         write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'calls':server.calls,'gateway_errors':server.errors})
         if result.stdout:
             doc=json.loads(result.stdout);(out/'candidate.patch').write_text(doc['patch']);(out/'trajectory.md').write_text(doc['native_log'])
+            from .dgm_history_compat import report_diagnostics
+            write_json(out/'internal-report-diagnostics.json',report_diagnostics(doc['native_log']))
             if doc['files'] is not None:write_json(out/'files.json',doc['files'])
         if result.returncode:raise RuntimeError('DGM agent execution failed; see '+str(out/'process.json'))
         validate_agent_outcome(doc,server.calls,gateway_errors=server.errors)
@@ -90,6 +92,8 @@ def execute(args):
             'source_files':files_sha(source),'reuse_initial_job':None,
             'budget':BUDGET.__dict__,
             'selection':'native score_child_prop / keep_all; final best training resolved rate, archive order tie',
+            'history_runtime_adapter_sha256':sha(Path(__file__).with_name('dgm_history_compat.py')),
+            'internal_report_formal_ready':False,
             'bash_runtime_adapter_sha256':sha(Path(__file__).with_name('dgm_bash_compat.py')),
             'bash_runtime_adapter':'fix heredoc command/sentinel newline in ephemeral agent tool copy',
             'heldout_access':'evaluate initial and sealed selected after archive selection; no feedback to search',

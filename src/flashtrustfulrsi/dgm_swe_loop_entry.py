@@ -24,6 +24,8 @@ def main():
     sys.path.insert(0, '/workspace')
     from dgm_bash_compat import patch_tool
     patch_tool('/tmp/agent/tools/bash.py')
+    from dgm_history_compat import patch_history
+    patch_history('/tmp/agent/llm_withtools.py')
     shutil.copytree('/workspace/task', '/tmp/task')
     os.chdir('/tmp/task')
     sys.path.insert(0, '/tmp/agent')

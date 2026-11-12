@@ -1,0 +1,10 @@
+[
+  {
+    "source": "dev-dsflash-dgm-swe-loop-02/invocations/selected-1810/trajectory.md",
+    "output": "======================= 1074 passed, 6 warnings in 1.21s ======================="
+  },
+  {
+    "source": "dev-dsflash-dgm-swe-loop-02/invocations/selected-1702/trajectory.md",
+    "output": "======================= 1013 passed, 6 warnings in 1.14s ======================="
+  }
+]

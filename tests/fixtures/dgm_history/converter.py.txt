@@ -1,0 +1,59 @@
+def convert_msg_history_openai(msg_history):
+    """
+    Convert OpenAI-style message history into a generic format.
+    """
+    new_msg_history = []
+
+    for msg in msg_history:
+        if isinstance(msg, dict):
+            role = msg.get('role', '')
+            content = msg.get('content', '')
+
+            if role == 'tool':
+                new_msg = {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": f"Tool Result: {content}",
+                        }
+                    ],
+                }
+            else:
+                new_msg = {
+                    "role": role,
+                    "content": content,
+                }
+        else:
+            role = getattr(msg, 'role', None)
+            content = getattr(msg, 'content', None)
+            tool_calls = getattr(msg, 'tool_calls', None)
+
+            if tool_calls:
+                tool_call = tool_calls[0]
+                function_name = getattr(tool_call.function, 'name', '')
+                function_args = getattr(tool_call.function, 'arguments', '')
+                # Convert to the manual tool calling format
+                new_msg = {
+                    "role": role,
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": f"<tool_use>\n{{'tool_name': {function_name}, 'tool_input': {function_args}}}\n</tool_use>",
+                        }
+                    ],
+                }
+            else:
+                new_msg = {
+                    "role": role,
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": content,
+                        }
+                    ],
+                }
+
+        new_msg_history.append(new_msg)
+
+    return new_msg_history
