@@ -1,0 +1,35 @@
+{
+  "config": {
+    "schema": "ftrsi.dual-runtime.v1",
+    "controller_image": "sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836",
+    "donor_image": "sha256:4ccedd6e9e62e7d9453092875085e1d159e4144f6448b486e23d2c315e9eea8a",
+    "controller_python": "/usr/local/bin/python",
+    "task_python": "/opt/miniconda3/envs/testbed/bin/python",
+    "task_source": "/tmp/task/src",
+    "pytest_report_all": false
+  },
+  "dockerfile": "FROM sha256:4ccedd6e9e62e7d9453092875085e1d159e4144f6448b486e23d2c315e9eea8a AS task_donor\nFROM sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836\nCOPY --from=task_donor /opt/miniconda3/envs/testbed/ /opt/miniconda3/envs/testbed/\n# No pip, downloads, network, alternate packages or copied individual C extensions.\n# Controller entry MUST use /usr/local/bin/python; task PATH is set per invocation.\nRUN /usr/local/bin/python -B -c \"import sys; assert sys.version_info[:2] == (3,12)\"\nRUN /opt/miniconda3/envs/testbed/bin/python -B -c \"import sys,pytest,simplejson,pytz; assert sys.version_info[:2] == (3,9)\"\n",
+  "controller_argv": [
+    "/usr/local/bin/python",
+    "-B",
+    "/workspace/entry.py"
+  ],
+  "task_environment": {
+    "PATH": "/opt/miniconda3/envs/testbed/bin:/usr/local/bin:/usr/bin:/bin",
+    "PYTHONPATH": "/tmp/task/src",
+    "PYTHONNOUSERSITE": "1",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTEST_ADDOPTS": ""
+  },
+  "build_network": "none",
+  "pull": false,
+  "runs_formal_eval": false,
+  "model_calls": 0,
+  "runtime_verified": false,
+  "limits": [
+    "Build and sandbox preflight must succeed before any new job.",
+    "Use separate immutable image digest, manifest and job; do not resume job03.",
+    "Task interpreter import path must resolve to current /tmp/task/src, never /testbed.",
+    "-rA is output compatibility only; does not bind reports to final patches or prevent stale/tail-truncated reports."
+  ]
+}

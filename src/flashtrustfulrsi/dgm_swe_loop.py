@@ -51,18 +51,35 @@ def validate_agent_outcome(document, calls, limit=AGENT_CALL_LIMIT, gateway_erro
         raise RuntimeError('Native agent logged an inference error; trajectory is incomplete')
 
 
-def run_agent(agent, taskdir, request, image, provider, out, label):
+def run_agent(agent, taskdir, request, image, provider, out, label, *, runtime_config=None):
+    if runtime_config is not None:
+        from .dual_runtime import validate, launch_command
+        validate(runtime_config)
+        if request.get('self_improve') is not False:
+            raise ValueError('Dual task runtime cannot run meta-agent editing')
+        if image in (runtime_config['controller_image'],runtime_config['donor_image']):
+            raise ValueError('Separate derived runtime image required')
     out.mkdir(parents=True,mode=0o700,exist_ok=False)
+    if runtime_config is not None:
+        write_json(out/'runtime-config.json',{'config':runtime_config,'derived_image':image,
+            'adapter_sha256':sha(Path(__file__).with_name('dual_runtime.py')),
+            'preflight_sha256':sha(Path(__file__).with_name('dual_runtime_preflight.py'))})
     with tempfile.TemporaryDirectory(prefix='ftrsi-swe-loop-') as tmp:
         root=Path(tmp);bundle=root/'bundle';bundle.mkdir()
         shutil.copytree(agent,bundle/'agent');shutil.copytree(taskdir,bundle/'task')
+        if runtime_config is not None:
+            from .dual_runtime import validate, launch_command
+            validate(runtime_config)
+            write_json(bundle/'dual-runtime.json',runtime_config)
+            for helper in ('dual_runtime.py','dual_runtime_preflight.py'):
+                shutil.copyfile(Path(__file__).with_name(helper),bundle/helper)
         for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py','dgm_history_compat.py'):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
         with InferenceSocket(root/'model.sock',provider.invoke,label,max_calls=AGENT_CALL_LIMIT,model_aliases=('o1-2024-12-17',)) as server:
             sandbox=NativeSandbox(image=image,model_socket=root/'model.sock',memory_mib=1024,tmpfs_mib=512)
-            result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-owner-dgm-swe',workdir=bundle,timeout=5400)
+            result=sandbox.run_process(launch_command(runtime_config) if runtime_config is not None else ['python','-B','/workspace/entry.py'],name='ftrsi-owner-dgm-swe',workdir=bundle,timeout=5400)
         write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'calls':server.calls,'gateway_errors':server.errors})
         if result.stdout:
             doc=json.loads(result.stdout);(out/'candidate.patch').write_text(doc['patch']);(out/'trajectory.md').write_text(doc['native_log'])

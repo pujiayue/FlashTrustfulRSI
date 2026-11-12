@@ -27,6 +27,10 @@ def main():
     from dgm_history_compat import patch_history
     patch_history('/tmp/agent/llm_withtools.py')
     shutil.copytree('/workspace/task', '/tmp/task')
+    if Path('/workspace/dual-runtime.json').exists():
+        from dual_runtime_preflight import activate
+        report=activate(json.loads(Path('/workspace/dual-runtime.json').read_text()))
+        print(json.dumps({'dual_runtime_preflight':report}),file=sys.stderr)
     os.chdir('/tmp/task')
     sys.path.insert(0, '/tmp/agent')
     for command in (['git','init','-q'], ['git','add','-A'],
