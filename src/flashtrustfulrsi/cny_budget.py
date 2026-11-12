@@ -34,7 +34,7 @@ class CashScope:
 The same scope object/path must bind EVERY provider in the future launcher. This
 is not an account-wide cap and is never activated by an environment variable.
 """
-    def __init__(self,directory,scope_id,cap_units,*,create=False):
+    def __init__(self,directory,scope_id,cap_units,*,create=False,required_imports=()):
         from .deepseek_debug import DeepSeekProvider
         if not isinstance(scope_id,str) or not scope_id or not positive(cap_units):raise ValueError('Explicit scope and positive integer nano-CNY cap required')
         root=Path(directory).resolve()
@@ -46,11 +46,14 @@ is not an account-wide cap and is never activated by an environment variable.
             except FileExistsError:pass
             else:os.close(fd)
         DeepSeekProvider._require_private(self.path)
-        self.binding={'scope_id':scope_id,'ledger':str(self.path),'cap_units':cap_units,'contract':PRICE_CONTRACT}
+        if any(not isinstance(x,str) or len(x)!=64 for x in required_imports):raise ValueError('Expected frozen import digests')
+        self.required_imports=tuple(sorted(set(required_imports)))
+        self.binding={'required_imports':list(self.required_imports),'scope_id':scope_id,'ledger':str(self.path),'cap_units':cap_units,'contract':PRICE_CONTRACT}
         with closing(self.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             if create:
                 db.execute('CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, value TEXT NOT NULL, halted TEXT)')
+                db.execute('CREATE TABLE IF NOT EXISTS imports (digest TEXT PRIMARY KEY, source_job TEXT UNIQUE NOT NULL, summary TEXT NOT NULL)')
                 db.execute('CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY)')
                 db.execute('''CREATE TABLE IF NOT EXISTS calls (job TEXT NOT NULL, call TEXT NOT NULL,
                     request_hash TEXT NOT NULL, output_cap INTEGER NOT NULL, reserved INTEGER NOT NULL,
@@ -76,6 +79,16 @@ is not an account-wide cap and is never activated by an environment variable.
         with closing(self.connect()) as db:
             if db.execute('SELECT 1 FROM jobs WHERE job=?',(job,)).fetchone() is None:raise ValueError('Job not bound to owner CNY scope')
 
+    def _require_imports(self,db):
+        found={row[0] for row in db.execute('SELECT digest FROM imports')}
+        if not set(self.required_imports)<=found:raise BudgetExceeded('Frozen previous ledger import incomplete')
+
+    def require_ready(self,job):
+        self.require_job(job)
+        with closing(self.connect()) as db:
+            self._require_imports(db)
+            if db.execute('SELECT halted FROM policy WHERE id=1').fetchone()[0]:raise BudgetExceeded('CNY scope halted')
+
     def provider(self,run_dir,job_id,**kwargs):
         from .deepseek_debug import DeepSeekProvider
         return DeepSeekProvider(run_dir,job_id,cash_scope=self,**kwargs)
@@ -86,6 +99,7 @@ is not an account-wide cap and is never activated by an environment variable.
         units=INPUT_BOUND*MISS_UNITS+output_cap*OUTPUT_UNITS
         with closing(self.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
+            self._require_imports(db)
             if db.execute('SELECT halted FROM policy WHERE id=1').fetchone()[0]:raise BudgetExceeded('CNY scope globally halted')
             if db.execute('SELECT 1 FROM jobs WHERE job=?',(job,)).fetchone() is None:raise ValueError('Unregistered CNY job')
             old=db.execute('SELECT request_hash FROM calls WHERE job=? AND call=?',(job,call)).fetchone()

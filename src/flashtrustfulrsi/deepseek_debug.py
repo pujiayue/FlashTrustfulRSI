@@ -208,6 +208,10 @@ class DeepSeekProvider:
                                 error, time.time(), request_id))
 
     def _send(self, data, key):
+        # Fail closed for every unintegrated live entry; offline test overrides
+        # do not dispatch network requests. No legacy token-only network fallback.
+        if self.cash_scope is None:raise BudgetExceeded("Live DeepSeek requires an owner-bound shared CNY scope")
+        self.cash_scope.require_ready(self.job_id)
         request = urllib.request.Request(self.endpoint, data=data, headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json",
         }, method="POST")

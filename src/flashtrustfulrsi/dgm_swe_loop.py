@@ -7,6 +7,7 @@ import logging
 import os
 import random
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,38 @@ def run_agent(agent, taskdir, request, image, provider, out, label, *, runtime_c
         return doc
 
 
+DGM_CASH_SCOPE_ID='dgm-approved-20cny-job03'
+DGM_CASH_SCOPE_SUBDIR='runs/cash-scopes/dgm-approved-20cny-job03'
+DGM_PRIOR_LEDGER_SHA256='83511521db93f1ee24a173b3712323f99f1bf9ba6712024992ccb1e6f791a07e'
+
+
+def selected_cash_scope(args):
+    """Selected live launcher opens only an existing imported owner scope."""
+    from .cny_budget import CashScope
+    values=[getattr(args,k,None) for k in ('cash_scope','cash_scope_id','cash_cap_units','cash_import_digest')]
+    if not all(values):raise ValueError('Live DGM requires an existing cash scope, identity, cap and frozen prior-ledger digest')
+    if values[3]!=DGM_PRIOR_LEDGER_SHA256:raise ValueError('Selected DGM requires the reviewed job03 final ledger')
+    if type(values[2]) is not int or not 0<values[2]<=20_000_000_000:raise ValueError('Selected DGM cap must not exceed approved CNY20')
+    expected=(Path(args.root).resolve()/DGM_CASH_SCOPE_SUBDIR).resolve()
+    if Path(values[0]).resolve()!=expected or values[1]!=DGM_CASH_SCOPE_ID:
+        raise ValueError('Selected DGM jobs must share the one fixed owner run-scope ledger')
+    scope=CashScope(values[0],values[1],values[2],required_imports=[values[3]])
+    scope.require_ready(args.job_id)
+    return scope
+
+
+def selected_provider(scope,dest,job_id):
+    if scope is None:raise ValueError('No token-only fallback in selected live DGM launcher')
+    scope.require_ready(job_id)
+    return scope.provider(dest/'provider',job_id,budget=BUDGET,timeout=180)
+
+
 def execute(args):
+    cash=None;cash_blocker=None
+    try:cash=selected_cash_scope(args)
+    except (ValueError,OSError,RuntimeError,sqlite3.Error) as exc:
+        if not args.plan_only:raise
+        cash_blocker=str(exc)
     root=Path(args.root).resolve();source=root/'upstream/dgm-sol';runs=root/'runs';dest=runs/args.job_id
     if Path(args.score_python).resolve() != (root.parent/'runtime-deps-20261107/agentbreeder/bin/python').resolve():
         raise ValueError('Expected the owner-scoped pinned SWE scoring environment')
@@ -121,6 +153,7 @@ def execute(args):
     if runtime_map is not None:
         frozen['task_runtime_map']=runtime_map
         frozen['runtime_map_adapter_sha256']=sha(Path(__file__).with_name('dgm_runtime_map.py'))
+    frozen['cash_gate']={'status':'bound_existing_scope' if cash else 'blocked','binding':cash.binding if cash else None,'blocker':cash_blocker}
     if args.plan_only:print(json.dumps(frozen,indent=2));return
     require_ready(runtime_map)
     check_local_images(runtime_map,subprocess.run)
@@ -128,7 +161,7 @@ def execute(args):
     with (dest/'job.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         write_json(dest/'manifest.json',frozen);write_json(dest/'status.json',{'status':'running','phase':'seed','started':time.time()})
-        dev=DeepSeekProvider(dest/'provider',args.job_id,BUDGET,timeout=180);provider=DgmFlashTransport(dev)
+        dev=selected_provider(cash,dest,args.job_id);provider=DgmFlashTransport(dev)
         oldcwd=Path.cwd();oldargv=sys.argv
         try:
             seed_agent=dest/'initial-agent';seed(source,seed_agent)
@@ -240,6 +273,8 @@ def main():
     p.add_argument('--task-runtime-map',help='Optional exact three-task derived-image map; missing receipts block execution')
     p.add_argument('--score-python',required=True);p.add_argument('--seed',type=int,default=42)
     p.add_argument('--generations',type=int,default=2);p.add_argument('--plan-only',action='store_true')
+    p.add_argument('--cash-scope');p.add_argument('--cash-scope-id')
+    p.add_argument('--cash-cap-units',type=int);p.add_argument('--cash-import-digest')
     args=p.parse_args()
     for image in (args.image_agent,args.image_train,args.image_heldout_1810,args.image_heldout_1702):
         if not __import__('re').fullmatch(r'sha256:[0-9a-f]{64}',image):p.error('Immutable image IDs required')

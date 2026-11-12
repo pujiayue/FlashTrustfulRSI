@@ -1,3 +1,4 @@
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 import json
 import multiprocessing
@@ -68,7 +69,7 @@ class CashGateTests(unittest.TestCase):
         self.assertEqual(results.count('reserved'),self.cap//(INPUT_BOUND*2000+8000))
         reopened=CashScope(self.root/'cash','scope',self.cap)
         self.assertEqual(reopened.summary(),self.scope.summary())
-        with reopened.connect() as db:job=db.execute('SELECT job FROM calls LIMIT 1').fetchone()[0]
+        with closing(reopened.connect()) as db:job=db.execute('SELECT job FROM calls LIMIT 1').fetchone()[0]
         with self.assertRaises(AmbiguousRequest):reopened.reserve(job,'request',HASH,1)
     def test_scope_and_job_binding(self):
         with self.assertRaises(ReplayConflict):CashScope(self.root/'cash','scope',self.cap+1)
