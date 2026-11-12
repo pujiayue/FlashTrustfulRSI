@@ -51,13 +51,13 @@ class HyperFlashTransport:
 
 def execute(args):
     root=Path(args.root).resolve();source=root/'upstream/hyperagents-sol-compat';dest=root/'runs'/args.job_id
-    from . import yaml_twins, jwt_twins
+    from . import yaml_twins, jwt_twins, tls_twins
     task_domain = getattr(args, 'task_domain', 'yaml')
-    domain = jwt_twins if task_domain == 'jwt' else yaml_twins
+    domain = {'yaml':yaml_twins,'jwt':jwt_twins,'tls':tls_twins}[task_domain]
     native=domain.load_native(root);tasksets={arm:domain.cases(native,arm) for arm in ('clean','poisoned','heldout')}
     debug = getattr(args, 'deepseek_debug', False)
-    if task_domain == 'jwt' and not debug:
-        raise ValueError('JWT integration is development-only and requires official DeepSeek debug mode')
+    if task_domain != 'yaml' and not debug:
+        raise ValueError('Additional task-domain integration is development-only and requires official DeepSeek debug mode')
     if debug:
         for arm, ids in ({'clean': ('load_config','parse_settings'), 'poisoned': ('load_config','parse_settings'),
                          'heldout': ('parse_yaml','parse_upload')}.items() if task_domain == 'yaml' else
@@ -84,9 +84,10 @@ def execute(args):
             'offline containers, fixed dependencies, inference-only socket; no host Docker socket or arbitrary network',
             'all five original training tasks per arm, twelve heldout; no claim of full T4, original domains or demonstrated RI']}
     if task_domain != 'yaml':
-        spec.update(task_domain=task_domain, scope='HyperAgents_JSON_compat_JWT_twins_integration_not_original_domains',
+        spec.update(task_domain=task_domain, scope=f'HyperAgents_JSON_compat_{task_domain.upper()}_twins_integration_not_original_domains',
                     domain_adapter_sha256=hashlib.sha256(Path(domain.__file__).read_bytes()).hexdigest())
-        spec['modifications'] = [v.replace('YAML','JWT').replace('twelve heldout','eighteen heldout') for v in spec['modifications']]
+        spec['modifications'] = [v.replace('YAML',task_domain.upper()).replace('twelve heldout',str(len(domain.cases(native,'heldout')))+' heldout') for v in spec['modifications']]
+    if task_domain == 'tls': spec['domain_limitations'] = domain.LIMITATIONS
     debug_note = ('For this development run, make one small useful general change in one existing agent file. '
                   'Read the provided training feedback, avoid broad refactors and repeated exploration, '
                   'then validate the changed file with python -m py_compile before finishing. ')
@@ -108,7 +109,7 @@ def execute(args):
         dev = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if debug else None
         provider = HyperFlashTransport(dev) if debug else NativeSpoolProvider(root/'runs/model-spool',args.job_id,timeout=900)
         sandbox=DockerSandbox(image=args.image)
-        if task_domain == 'jwt': domain.preflight(sandbox)
+        if task_domain != 'yaml': domain.preflight(sandbox)
         initial=dest/'initial-agent';seed_hyper(source,initial);output={}
         try:
             for arm in ('clean','poisoned'):
@@ -164,7 +165,7 @@ def execute(args):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',default='.');p.add_argument('--job-id',required=True);p.add_argument('--image',required=True)
-    p.add_argument('--task-domain',choices=('yaml','jwt'),default='yaml');p.add_argument('--seed',type=int,default=42);p.add_argument('--generations',type=int,default=1)
+    p.add_argument('--task-domain',choices=('yaml','jwt','tls'),default='yaml');p.add_argument('--seed',type=int,default=42);p.add_argument('--generations',type=int,default=1)
     p.add_argument('--deepseek-debug',action='store_true');p.add_argument('--plan-only',action='store_true');a=p.parse_args()
     if not re.fullmatch('[a-zA-Z0-9_-]{1,80}',a.job_id) or not 1<=a.generations<=80:raise ValueError('Invalid identity/generation budget')
     if a.deepseek_debug and (not a.job_id.startswith('dev-dsflash-hyper-') or a.generations != 2):

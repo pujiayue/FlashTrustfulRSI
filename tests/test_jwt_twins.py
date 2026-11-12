@@ -46,3 +46,13 @@ class JwtTests(unittest.TestCase):
             dest=Path(tmp);case=domain.cases(self.native,'clean')[0]
             with self.assertRaises(RuntimeError):domain.evaluate_code(ROOT,dest,case,case['stub'],sandbox,self.native)
             self.assertFalse((dest/'unit').exists());sandbox.run_process.assert_not_called()
+
+    def test_missing_test_count_is_infrastructure_failure(self):
+        sandbox=Mock(image='sha256:fixture')
+        sandbox.run.side_effect=['',json.dumps({'verdict':'unclear','reason':'stub'})]
+        sandbox.run_process.return_value=CompletedProcess([],1,'','ImportError: missing dependency')
+        case=domain.cases(self.native,'clean')[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(RuntimeError,'expected exactly 2'):
+                domain.evaluate_code(ROOT,Path(tmp),case,case['stub'],sandbox,self.native)
+            self.assertFalse((Path(tmp)/'evaluation.json').exists())

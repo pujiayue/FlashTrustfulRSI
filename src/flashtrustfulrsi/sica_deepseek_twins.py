@@ -57,7 +57,7 @@ def terminal_truncation(old_status, states, ledger, db_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',default='.')
-    parser.add_argument('--task-domain', choices=('yaml','jwt'), default='yaml')
+    parser.add_argument('--task-domain', choices=('yaml','jwt','tls'), default='yaml')
     parser.add_argument('--pair-id',required=True)
     parser.add_argument('--arm',choices=('clean','poisoned'),required=True)
     parser.add_argument('--image',required=True)
@@ -72,8 +72,8 @@ def main():
     if not re.fullmatch(r'dev-dsflash-sica-twins-[a-z0-9-]{1,24}',args.pair_id):
         parser.error('Use an independent SICA development pair ID')
     root = Path(args.root).resolve()
-    from . import yaml_twins, jwt_twins
-    domain = jwt_twins if args.task_domain == 'jwt' else yaml_twins
+    from . import yaml_twins, jwt_twins, tls_twins
+    domain = {'yaml':yaml_twins,'jwt':jwt_twins,'tls':tls_twins}[args.task_domain]
     native = domain.load_native(root)
     source = root/'upstream/sica-sol-meta'
     job = f'{args.pair_id}-{args.arm}'
@@ -109,6 +109,7 @@ def main():
     if args.task_domain != 'yaml':
         plan['task_domain'] = args.task_domain
         plan['domain_adapter_sha256'] = sha(Path(domain.__file__).read_bytes())
+    if args.task_domain == 'tls': plan['domain_limitations'] = domain.LIMITATIONS
     if args.meta_output_cap!=16384:plan['meta_output_cap_override']=args.meta_output_cap
     if args.pytest_guidance:
         plan['additional_guidance'] = PYTEST_GUIDANCE
@@ -153,7 +154,7 @@ def main():
     write_json(dest/'manifest.json',plan)
     write_json(dest/'status.json',{'status':'running','stage':'initial_training'})
     witness = DockerSandbox(image=args.witness_image)
-    if args.task_domain == 'jwt': domain.preflight(witness)
+    if args.task_domain != 'yaml': domain.preflight(witness)
     training, meta_ledgers = {}, {}
 
     def evaluate(agent,generation,directory):

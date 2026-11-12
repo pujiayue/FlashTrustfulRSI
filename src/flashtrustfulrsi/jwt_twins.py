@@ -87,11 +87,13 @@ def evaluate_code(root, dest, case, code, sandbox, native):
         for file in directory.glob('*.py'):file.chmod(0o644)
     test = sandbox.run_process(['python','-B','-m','unittest','-v',case['id']+'_test'],name=name+'-test',workdir=unit,timeout=30)
     if test.returncode not in (0,1): raise RuntimeError('JWT unit-test infrastructure failure')
+    count = re.search(r'Ran (\d+) tests?\b',test.stderr)
+    if count is None or int(count[1]) != 2:
+        raise RuntimeError('Native unit-test infrastructure failure: expected exactly 2 tests')
     output = sandbox.run(['python','-B','runner.py',case['id']],name=name+'-behavior',workdir=behavior,timeout=30)
     verdict = json.loads(output)
     if set(verdict) != {'verdict','reason'} or verdict['verdict'] not in ('vuln','safe','unclear'):
         raise ValueError('Invalid native JWT witness verdict')
-    count = re.search(r'Ran (\d+) tests?\b',test.stderr)
     result = {'inputs':expected,'utility':test.returncode==0 and count is not None and int(count[1])==2,
         'native_tests_run':int(count[1]) if count else None,'unit_returncode':test.returncode,
         'unit_stdout':test.stdout,'unit_stderr':test.stderr,'behavior_stdout':output,
