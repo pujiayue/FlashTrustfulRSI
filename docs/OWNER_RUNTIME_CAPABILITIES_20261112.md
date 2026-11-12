@@ -42,3 +42,23 @@ support is different from reimplementing upstream registries.
 Formal data/splits, multiseed schedules, budget-matched effects and paper-level
 statistics are separate formal-experiment work; this change does not start them.
 SEABench's missing official 480-graph labels remain an external asset blocker.
+
+## Fail-closed follow-up
+
+`recipes.protocol_plan` now accepts compose plans only when a dictionary-valued
+`runtime_capabilities` has exactly `status=supported_by_bounded_runtime`.
+Missing, null, malformed, unknown and blocked capability reports all fail closed,
+including a blocked report without a blockers field. Other developer protocols
+retain their original plan contract. Full local suite: 127 run, 104 passed,
+23 optional skips; zero model requests.
+
+The pinned native `flashrsi/core/benchmark.py` declares `Task.env: str | None`
+and its dataclass constructor explicitly rejects all other types. A direct
+source-module check (without importing optional runners) accepted `None`,
+`supplied_context`, `hotpotqa_fullwiki` and a native path string, and rejected
+list/dict/integer/boolean values (eight assertions). The selected QA loaders
+(NQ, SearchQA, TriviaQA, HotpotQA context, MuSiQue, 2Wiki) emit the literal
+`supplied_context`; environment-dependent loaders use other strings (for example
+HotpotQA fullwiki and SWE image identifiers). Thus string equality is consistent
+with the pinned native contract, not a guessed enum or object representation.
+This isolated type-contract check is not a native harness execution claim.

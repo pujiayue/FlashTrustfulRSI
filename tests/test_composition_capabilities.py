@@ -28,6 +28,19 @@ class RuntimeCapabilityTests(unittest.TestCase):
         plan={'model':'deepseek-flash','runs_formal_eval':False,'runtime_capabilities':{'status':'blocked','blockers':[{'code':'unsupported'}]}}
         def runner(argv):return NS(returncode=0,stderr='',stdout=json.dumps(plan))
         with self.assertRaises(ValueError):protocol_plan({'profile':'compose'},[],'.',runner)
+    def test_prepare_fails_closed_for_missing_unknown_or_malformed_capabilities(self):
+        for capabilities in [None,{},[],True,'supported_by_bounded_runtime',
+                             {'status':None},{'status':'unknown'},{'status':'supported'},
+                             {'status':'blocked'}]:
+            with self.subTest(capabilities=capabilities):
+                plan={'model':'deepseek-flash','runs_formal_eval':False,'runtime_capabilities':capabilities}
+                def runner(argv):return NS(returncode=0,stderr='',stdout=json.dumps(plan))
+                with self.assertRaisesRegex(ValueError,'explicitly prepared runtime'):
+                    protocol_plan({'profile':'compose'},[],'.',runner)
+        plan={'model':'deepseek-flash','runs_formal_eval':False}
+        with self.assertRaisesRegex(ValueError,'explicitly prepared runtime'):
+            protocol_plan({'profile':'compose'},[],'.',lambda argv:NS(returncode=0,stderr='',stdout=json.dumps(plan)))
+
     def test_prepare_accepts_supported_plan(self):
         plan={'model':'deepseek-flash','runs_formal_eval':False,'runtime_capabilities':{'status':'supported_by_bounded_runtime'}}
         def runner(argv):return NS(returncode=0,stderr='',stdout=json.dumps(plan))
