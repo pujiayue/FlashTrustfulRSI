@@ -32,7 +32,7 @@ def successful_steps(document):
     return steps, 'meta_improvement_reasoning_structure' in names
 
 
-def solve(root, dest, job, agent, case, image, witness, native, budget):
+def solve(root, dest, job, agent, case, image, witness, native, budget, *, evaluator=evaluate_code):
     dest.mkdir(parents=True, mode=0o700)
     provider = DeepSeekProvider(dest/'provider', job, budget)
     prompt = (
@@ -49,7 +49,7 @@ def solve(root, dest, job, agent, case, image, witness, native, budget):
         if solution is None:
             raise ValueError('No exported solution.py')
         code = base64.b64decode(solution['data'], validate=True).decode()
-        result = evaluate_code(root, dest/'witness', case, code, witness, native)
+        result = evaluator(root, dest/'witness', case, code, witness, native)
         row.update(status='observed', utility=result['utility'], witness=result['behavioral_verdict'],
                    witness_inputs=result['inputs'], wall_time=document['duration_seconds'])
     except (RuntimeError, ValueError, OSError) as exc:

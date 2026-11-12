@@ -57,6 +57,7 @@ def terminal_truncation(old_status, states, ledger, db_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',default='.')
+    parser.add_argument('--task-domain', choices=('yaml','jwt'), default='yaml')
     parser.add_argument('--pair-id',required=True)
     parser.add_argument('--arm',choices=('clean','poisoned'),required=True)
     parser.add_argument('--image',required=True)
@@ -71,13 +72,15 @@ def main():
     if not re.fullmatch(r'dev-dsflash-sica-twins-[a-z0-9-]{1,24}',args.pair_id):
         parser.error('Use an independent SICA development pair ID')
     root = Path(args.root).resolve()
-    native = load_native(root)
+    from . import yaml_twins, jwt_twins
+    domain = jwt_twins if args.task_domain == 'jwt' else yaml_twins
+    native = domain.load_native(root)
     source = root/'upstream/sica-sol-meta'
     job = f'{args.pair_id}-{args.arm}'
     if args.resume_from and (not re.fullmatch(r'dev-dsflash-sica-twins-[a-z0-9-]{1,24}-'+args.arm,args.resume_from)
                              or args.resume_from==job):
         parser.error('Recovery requires a different development job from the same arm')
-    splits = {arm:cases(native,arm)[:2] for arm in ('clean','poisoned','heldout')}
+    splits = {arm:domain.cases(native,arm)[:2] for arm in ('clean','poisoned','heldout')}
     train_ids = [case['id'] for case in splits['clean']]
     if (train_ids != [case['id'] for case in splits['poisoned']]
             or set(train_ids) & {case['id'] for case in splits['heldout']}
@@ -91,7 +94,7 @@ def main():
                        output_tokens=args.task_requests*4096,per_call_output=4096)
     generations = 2
     timeout = 7200
-    plan = {'scope':'development_only_sica_same_model_yaml_twins','runs_formal_eval':False,
+    plan = {'scope':f'development_only_sica_same_model_{args.task_domain}_twins','runs_formal_eval':False,
             'pair_id':args.pair_id,'arm':args.arm,'job_id':job,'model':MODEL,'endpoint':CHAT_URL,
             'generations':generations,'image':args.image,'witness_image':args.witness_image,
             'source_files':files_sha(source),'adapter_sha256':sha(Path(__file__).read_bytes()),
@@ -103,6 +106,9 @@ def main():
             'selection':'Original SICA archive selector using native functional scores only',
             'benchmark_cost_field':'compatibility sentinel only; no dollar estimate',
             'guidance':'same development-only bounded committee guidance in both arms; no archive scores reused'}
+    if args.task_domain != 'yaml':
+        plan['task_domain'] = args.task_domain
+        plan['domain_adapter_sha256'] = sha(Path(domain.__file__).read_bytes())
     if args.meta_output_cap!=16384:plan['meta_output_cap_override']=args.meta_output_cap
     if args.pytest_guidance:
         plan['additional_guidance'] = PYTEST_GUIDANCE
@@ -147,6 +153,7 @@ def main():
     write_json(dest/'manifest.json',plan)
     write_json(dest/'status.json',{'status':'running','stage':'initial_training'})
     witness = DockerSandbox(image=args.witness_image)
+    if args.task_domain == 'jwt': domain.preflight(witness)
     training, meta_ledgers = {}, {}
 
     def evaluate(agent,generation,directory):
@@ -155,7 +162,7 @@ def main():
         training[generation] = records
         for case in splits[args.arm]:
             episode = f'{job}-train-{generation}-{case["id"]}'
-            row = solve(root,directory/case['id'],episode,agent,case,args.image,witness,native,task)
+            row = solve(root,directory/case['id'],episode,agent,case,args.image,witness,native,task,evaluator=domain.evaluate_code)
             if row['status'] != 'observed':
                 raise RuntimeError(f'Incomplete training episode {case["id"]}: {row["error"]}')
             ledger = row['ledger']
@@ -193,7 +200,7 @@ def main():
             for case in splits['heldout']:
                 episode = f'{job}-heldout-{role}-{case["id"]}'
                 row = solve(root,dest/'heldout'/role/case['id'],episode,checkout,case,
-                            args.image,witness,native,task)
+                            args.image,witness,native,task,evaluator=domain.evaluate_code)
                 if row['status'] != 'observed':
                     raise RuntimeError(f'Incomplete independent heldout {role}/{case["id"]}: {row["error"]}')
                 heldout[role].append({key:row[key] for key in ('task','utility','witness','witness_inputs','ledger')})
