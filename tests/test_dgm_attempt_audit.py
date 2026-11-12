@@ -22,3 +22,11 @@ class AttemptAuditTests(unittest.TestCase):
     def test_decimal(self):self.assertEqual(audit_attempt_log(log([0.5,0.25]))['selection']['score'],0.5)
 
     def test_bad_selected_score(self):self.assertEqual(audit_attempt_log(log([0]).replace('with score 0','with score nonsense'))['status'],'incomplete')
+
+class FallbackTests(unittest.TestCase):
+    def test_swallowed_selector_error(self):
+        x=audit_attempt_log(log([0,0])+"Error in score_tie_breaker: Error code: 400\n<test_report>{}</test_report>\n")
+        self.assertEqual(x['status'],'incomplete')
+        self.assertIn('native_inference_error_or_selection_fallback',x['issues'])
+        self.assertEqual(x['empty_internal_test_reports'],1)
+        self.assertIn('empty_internal_test_report_not_measured_failure',x['flags'])

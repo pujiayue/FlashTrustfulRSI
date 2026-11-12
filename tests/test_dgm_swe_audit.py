@@ -27,6 +27,7 @@ class NativeOutcomeTest(unittest.TestCase):
         from flashtrustfulrsi.dgm_swe_loop import validate_agent_outcome
         with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':''},512)
         with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':'Error in get_response_withtools: 400'},2)
+        with self.assertRaises(RuntimeError):validate_agent_outcome({'native_log':'Error in score_tie_breaker: Error code: 400'},2)
         validate_agent_outcome({'native_log':'Completed normally'},511)
 
 class StrictNativePairingTest(unittest.TestCase):

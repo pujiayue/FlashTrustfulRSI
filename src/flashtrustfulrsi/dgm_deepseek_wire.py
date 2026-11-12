@@ -92,6 +92,12 @@ class DgmFlashTransport:
         if protocol == 'responses':
             payload = chat_payload(body,cap)
             return response_envelope(self.provider.invoke('chat',payload,request_id=request_id))
+        # Exact pinned native tie-breaker alias only. It never reaches that provider:
+        # all development traffic is explicitly mapped to official deepseek-flash.
+        if protocol == 'chat' and body.get('model') == 'o1-2024-12-17':
+            if set(body) != {'model','messages','temperature','n','seed'} or body['n'] != 1 or body['temperature'] != 1 or body['seed'] != 0:
+                raise ValueError('Unexpected native tie-breaker request shape')
+            body = {**body,'model':MODEL,'max_tokens':cap}
         if protocol != 'chat' or body.get('model') != MODEL or type(body.get('max_tokens')) is not int:
             raise ValueError('Unsupported DGM diagnosis transport')
         payload = {**body,'model':DEBUG_MODEL,'max_tokens':min(body['max_tokens'],cap)}

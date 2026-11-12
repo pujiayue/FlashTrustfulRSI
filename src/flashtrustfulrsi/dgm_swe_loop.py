@@ -46,7 +46,7 @@ def seed(source,dest):
 
 def validate_agent_outcome(document, calls, limit=AGENT_CALL_LIMIT):
     if calls >= limit:raise RuntimeError('Agent exhausted its per-invocation inference cap')
-    if __import__('re').search(r'^Error in get_response_withtools:',document.get('native_log',''),__import__('re').MULTILINE):
+    if __import__('re').search(r'^Error in (?:get_response_withtools|score_tie_breaker):',document.get('native_log',''),__import__('re').MULTILINE):
         raise RuntimeError('Native agent logged an inference error; trajectory is incomplete')
 
 

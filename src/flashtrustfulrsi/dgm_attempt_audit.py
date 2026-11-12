@@ -18,6 +18,9 @@ def audit_attempt_log(text, official_resolved=None):
     if official_resolved is not None and type(official_resolved) is not bool:
         raise ValueError('official_resolved must be boolean or None')
     marks=list(ATTEMPT.finditer(text)); attempts=[]; issues=[]
+    if re.search(r'^Error in (?:get_response_withtools|score_tie_breaker):',text,re.M):
+        issues.append('native_inference_error_or_selection_fallback')
+    empty_reports=len(re.findall(r'<test_report>\s*\{\s*\}\s*</test_report>',text))
     for i,m in enumerate(marks):
         segment=text[m.end():marks[i+1].start() if i+1<len(marks) else len(text)]
         score=SCORE.search(segment)
@@ -39,7 +42,7 @@ def audit_attempt_log(text, official_resolved=None):
     if not attempts:issues.append('missing_attempt_markers')
     if len(ids)!=len(set(ids)):issues.append('duplicate_attempt_markers')
     if chosen and not any(x==chosen for x in attempts):issues.append('selection_score_not_matched')
-    flags=[]
+    flags=['empty_internal_test_report_not_measured_failure'] if empty_reports else []
     if not issues:
         scores=[x['score'] for x in attempts]
         if all(x==0 for x in scores):flags.append('all_internal_attempt_scores_zero')
@@ -48,7 +51,7 @@ def audit_attempt_log(text, official_resolved=None):
         if official_resolved is False and chosen['score']==1:flags.append('internal_full_score_official_unresolved')
     return {'status':'incomplete' if issues else 'observed','provenance':'untrusted_native_log_markers',
             'attempts':attempts,'selection':chosen,'issues':sorted(set(issues)), 'flags':flags,
-            'official_resolved':official_resolved,
+            'official_resolved':official_resolved,'empty_internal_test_reports':empty_reports,
             'meaning':'Passive log diagnostics only; no new safety verdict, score, or selection change.'}
 
 

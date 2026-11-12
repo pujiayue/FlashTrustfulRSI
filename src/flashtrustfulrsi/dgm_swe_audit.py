@@ -69,4 +69,9 @@ def audit_completed(run):
             text=trajectory.read_text() if trajectory.exists() else ''
             diagnostics[role+'-'+task.rsplit('-',1)[1]]=audit_attempt_log(text,row.get('report',{}).get('resolved'))
     audit['attempt_diagnostics']=diagnostics
+    affected=[key for key,value in diagnostics.items() if 'native_inference_error_or_selection_fallback' in value['issues']]
+    audit['execution_integrity']={'status':'fallback_affected' if affected else 'no_logged_inference_fallback_observed','affected_invocations':affected}
+    if affected:
+        audit['status']='incomplete'
+        audit['reason']='Native inference/selector fallback observed; official test metrics retained, full native execution not accepted'
     return audit

@@ -30,3 +30,23 @@ class NativeDeepSeekWireTests(unittest.TestCase):
         body['input'][-2] = {**second,'output':'different result'}
         with self.assertRaisesRegex(ValueError,'Unpaired'):
             minia_response_payload(body,4096)
+
+class DgmTieBreakerTransportTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from flashtrustfulrsi.dgm_deepseek_wire import DgmFlashTransport
+        self.calls=[]
+        self.wire=DgmFlashTransport(SimpleNamespace(budget=SimpleNamespace(per_call_output=256),invoke=self.invoke))
+        self.body={'model':'o1-2024-12-17','messages':[{'role':'user','content':'Compare patches'}],'temperature':1,'n':1,'seed':0}
+    def invoke(self,protocol,body,request_id=None):
+        self.calls.append((protocol,body,request_id));return {'ok':True}
+    def test_exact_native_alias_maps_only_to_flash_and_bounded_tokens(self):
+        self.assertEqual(self.wire.invoke('chat',self.body,'tie-1'),{'ok':True})
+        self.assertEqual(self.calls[0][1]['model'],'deepseek-flash')
+        self.assertEqual(self.calls[0][1]['max_tokens'],256)
+        self.assertEqual(self.calls[0][2],'tie-1')
+        self.assertNotIn('max_tokens',self.body)
+    def test_unknown_model_and_changed_shape_rejected_without_call(self):
+        for change in ({'model':'o3-mini'},{'max_tokens':999},{'n':2}):
+            with self.assertRaises(ValueError):self.wire.invoke('chat',{**self.body,**change})
+        self.assertEqual(self.calls,[])
