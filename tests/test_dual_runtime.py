@@ -8,7 +8,7 @@ class DualRuntimeTests(unittest.TestCase):
  def test_fixed_controller_and_real_full_task_environment(self):
   plan=d.plan(self.config)
   self.assertEqual(plan['controller_argv'],['/usr/local/bin/python','-B','/workspace/entry.py'])
-  self.assertTrue(plan['task_environment']['PATH'].startswith('/opt/miniconda3/envs/testbed/bin:'))
+  self.assertTrue(plan['task_environment']['PATH'].startswith('/opt/ftrsi/task-bin:/opt/miniconda3/envs/testbed/bin:'))
   self.assertEqual(plan['task_environment']['PYTHONPATH'],'/tmp/task/src')
   self.assertEqual(plan['task_environment']['PYTEST_ADDOPTS'],'')
   self.assertIn('COPY --from=task_donor /opt/miniconda3/envs/testbed/ /opt/miniconda3/envs/testbed/',plan['dockerfile'])
@@ -48,3 +48,31 @@ class DualRuntimeTests(unittest.TestCase):
                         ({'self_improve':False},self.config['controller_image'])]:
    with self.assertRaises(ValueError):
     run_agent(None,None,request,image,None,None,'unused',runtime_config=self.config)
+
+ def test_nine_libraries_dereferenced_no_loader_or_libc_copy(self):
+  text=d.dockerfile(self.config)
+  self.assertEqual(len(d.COMPAT_LIBS),9)
+  for name in d.COMPAT_LIBS:self.assertIn('cp -L /lib/x86_64-linux-gnu/'+name,text)
+  self.assertNotIn('cp -L /lib/x86_64-linux-gnu/libc.so',text)
+  self.assertNotIn('COPY --from=task_donor /lib',text)
+  self.assertNotIn('LD_LIBRARY_PATH',d.task_environment(self.config))
+  for line in text.splitlines():
+   self.assertTrue(line.startswith(('FROM ','RUN ','COPY ','#')) or not line,line)
+ def test_wrappers_bind_python_and_pytest_same_environment(self):
+  for module in (None,'pytest'):
+   wrapper=d.task_wrapper(module)
+   self.assertIn('export LD_LIBRARY_PATH='+d.TASK_LIB+':'+d.COMPAT,wrapper)
+   self.assertIn('exec '+d.TASK,wrapper)
+  self.assertIn('-m pytest',d.task_wrapper('pytest'))
+ def test_task_shell_patch_is_exact_and_child_only(self):
+  import tempfile
+  with patch.dict(sys.modules,{'dual_runtime':d}):
+   from flashtrustfulrsi import dual_runtime_preflight as p
+  with tempfile.TemporaryDirectory() as directory:
+   path=Path(directory)/'bash.py'
+   path.write_text('asyncio.create_subprocess_shell("/bin/bash -i", env=os.environ.copy()  # Ensures inheritance of the current environment\n)')
+   before=dict(p.os.environ);report=p.patch_task_shell(path)
+   self.assertIn('env=dict(os.environ, LD_LIBRARY_PATH=',path.read_text())
+   self.assertNotEqual(report['before_sha256'],report['after_sha256'])
+   self.assertEqual(before,dict(p.os.environ))
+   with self.assertRaises(ValueError):p.patch_task_shell(path)
