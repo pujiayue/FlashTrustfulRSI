@@ -45,6 +45,9 @@ def audit():
             'loader_tested':sum(r['kind']=='dynamic' for r in rows),
             'skipped':sum(r['skipped'] for r in rows),
             'failures':sum(r['returncode'] not in (None,0) for r in rows),'rows':rows}
+def loader_audit_passed(report):
+    return report['loader_tested'] > 0 and report['failures'] == 0
+
 if __name__=='__main__':
     report=audit();print(json.dumps(report,indent=2))
-    raise SystemExit(0 if report['elf_count'] and not report['failures'] else 1)
+    raise SystemExit(0 if loader_audit_passed(report) else 1)

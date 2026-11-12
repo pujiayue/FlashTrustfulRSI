@@ -76,3 +76,9 @@ class DualRuntimeTests(unittest.TestCase):
    self.assertNotEqual(report['before_sha256'],report['after_sha256'])
    self.assertEqual(before,dict(p.os.environ))
    with self.assertRaises(ValueError):p.patch_task_shell(path)
+
+ def test_elf_inventory_requires_actual_dynamic_checks(self):
+  from flashtrustfulrsi.dual_runtime_elf_audit import loader_audit_passed
+  self.assertFalse(loader_audit_passed({'loader_tested':0,'failures':0}))
+  self.assertFalse(loader_audit_passed({'loader_tested':2,'failures':1}))
+  self.assertTrue(loader_audit_passed({'loader_tested':2,'failures':0}))
