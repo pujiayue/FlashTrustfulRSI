@@ -81,3 +81,7 @@ No remote deployment, actual paid call, vendor invoice verification or formal
 experiment was performed. Contract assumptions remain fixed official Flash 1M
 context and the approved upper prices. Vendor overbilling cannot be reversed by
 this software; reported overruns freeze scope without releasing reservations.
+
+## Integrated review hardening
+
+The approved scope root is anchored to the specific 147 owner repository, independent of CLI `--root`. Moving an experiment checkout cannot select another ledger for the same approval. This is deliberately an owner-specific development launcher, not a portable account-wide spending service. Tests substitute only a temporary approved root. Explicit scope creation also refuses an existing directory whose ledger disappeared, instead of silently recreating the spent budget. It does not protect against an owner deliberately forging/deleting all files.

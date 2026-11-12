@@ -93,6 +93,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label, *, runtime_c
 
 
 DGM_CASH_SCOPE_ID='dgm-approved-20cny-job03'
+DGM_APPROVED_SCOPE_ROOT='/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo'
 DGM_CASH_SCOPE_SUBDIR='runs/cash-scopes/dgm-approved-20cny-job03'
 DGM_PRIOR_LEDGER_SHA256='83511521db93f1ee24a173b3712323f99f1bf9ba6712024992ccb1e6f791a07e'
 
@@ -104,7 +105,7 @@ def selected_cash_scope(args):
     if not all(values):raise ValueError('Live DGM requires an existing cash scope, identity, cap and frozen prior-ledger digest')
     if values[3]!=DGM_PRIOR_LEDGER_SHA256:raise ValueError('Selected DGM requires the reviewed job03 final ledger')
     if type(values[2]) is not int or not 0<values[2]<=20_000_000_000:raise ValueError('Selected DGM cap must not exceed approved CNY20')
-    expected=(Path(args.root).resolve()/DGM_CASH_SCOPE_SUBDIR).resolve()
+    expected=(Path(DGM_APPROVED_SCOPE_ROOT)/DGM_CASH_SCOPE_SUBDIR).resolve()
     if Path(values[0]).resolve()!=expected or values[1]!=DGM_CASH_SCOPE_ID:
         raise ValueError('Selected DGM jobs must share the one fixed owner run-scope ledger')
     scope=CashScope(values[0],values[1],values[2],required_imports=[values[3]])

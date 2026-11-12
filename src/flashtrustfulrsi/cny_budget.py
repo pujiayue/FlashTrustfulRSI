@@ -38,7 +38,11 @@ is not an account-wide cap and is never activated by an environment variable.
         from .deepseek_debug import DeepSeekProvider
         if not isinstance(scope_id,str) or not scope_id or not positive(cap_units):raise ValueError('Explicit scope and positive integer nano-CNY cap required')
         root=Path(directory).resolve()
-        if create:root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        if create:
+            try:root.mkdir(parents=True,exist_ok=False,mode=0o700)
+            except FileExistsError:
+                if not (root/'cny-scope.sqlite3').is_file():
+                    raise ReplayConflict('Existing scope directory has no ledger; refusing to recreate spent budget')
         DeepSeekProvider._require_private(root)
         self.path=root/'cny-scope.sqlite3';self.scope_id=scope_id;self.cap_units=cap_units
         if create:

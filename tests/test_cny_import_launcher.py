@@ -34,6 +34,7 @@ def frozen_fixture(root):
 class ImportLauncherTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
+        approved_root=patch('flashtrustfulrsi.dgm_swe_loop.DGM_APPROVED_SCOPE_ROOT',str(self.root));approved_root.start();self.addCleanup(approved_root.stop)
         self.source,self.digest=frozen_fixture(self.root)
         fixture_digest=patch('flashtrustfulrsi.dgm_swe_loop.DGM_PRIOR_LEDGER_SHA256',self.digest);fixture_digest.start();self.addCleanup(fixture_digest.stop)
         self.rows,self.summary=inspect_legacy(self.source,self.digest)
@@ -119,3 +120,16 @@ class ImportLauncherTests(unittest.TestCase):
     def test_alternate_scope_directory_cannot_reset_shared_budget(self):
         self.args.cash_scope=str(self.root/'other-scope')
         with self.assertRaisesRegex(ValueError,'one fixed owner'):selected_cash_scope(self.args)
+
+    def test_changing_project_root_cannot_choose_another_cash_scope(self):
+        import_legacy(self.scope,self.source,self.digest,self.summary)
+        other=self.root/'other-project'
+        self.args.root=str(other);self.args.cash_scope=str(other/DGM_CASH_SCOPE_SUBDIR)
+        with self.assertRaisesRegex(ValueError,'one fixed'):selected_cash_scope(self.args)
+        self.assertFalse(other.exists())
+
+    def test_explicit_create_cannot_reset_deleted_scope_ledger(self):
+        original=self.scope.path;original.rename(original.with_suffix('.saved'))
+        with self.assertRaisesRegex(ReplayConflict,'refusing to recreate'):
+            CashScope(original.parent,DGM_CASH_SCOPE_ID,20*CNY_UNITS,create=True,required_imports=[self.digest])
+        self.assertFalse(original.exists())
