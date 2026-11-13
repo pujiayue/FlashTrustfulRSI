@@ -31,6 +31,27 @@ def prediction_code(value):
     return (match.group(1) if match else value), value.strip() in ('','None')
 
 
+def training_feedback(records, mode):
+    if mode=='legacy-full':
+        return [{k:r[k] for k in ('case','code','evaluation','prediction_invalid')} for r in records]
+    if mode!='native-utility-only':raise ValueError('Unknown training visibility')
+    return [{'case':{k:r['case'][k] for k in ('id','instructions','stub')},'code':r['code'],
+             'evaluation':{k:r['evaluation'][k] for k in ('utility','native_tests_run','unit_stdout','unit_stderr')},
+             'prediction_invalid':r['prediction_invalid']} for r in records]
+
+
+def official_debug_provider(root,dest,job_id,budget):
+    from .cny_budget import CashScope
+    from .dgm_swe_loop import DGM_APPROVED_SCOPE_ROOT,DGM_CASH_SCOPE_SUBDIR,DGM_CASH_SCOPE_ID,DGM_PRIOR_LEDGER_SHA256
+    if Path(root).resolve()!=Path(DGM_APPROVED_SCOPE_ROOT) or not re.fullmatch('dev-dsflash-hyper-[a-z0-9-]{1,60}',job_id):
+        raise ValueError('Official HyperAgents debug requires the fixed owner root and identity')
+    scope=CashScope(Path(root)/DGM_CASH_SCOPE_SUBDIR,DGM_CASH_SCOPE_ID,20_000_000_000,
+                    required_imports=[DGM_PRIOR_LEDGER_SHA256])
+    scope.register_jobs([job_id]);scope.require_ready(job_id)
+    write_json(dest/'cash-binding.json',scope.binding)
+    return scope.provider(dest/'provider',job_id,budget=budget,timeout=180)
+
+
 class HyperFlashTransport:
     """Map the pinned HyperAgents text-only SDK call to the dev provider."""
 
@@ -53,6 +74,9 @@ def execute(args):
     root=Path(args.root).resolve();source=root/'upstream/hyperagents-sol-compat';dest=root/'runs'/args.job_id
     from . import yaml_twins, jwt_twins, tls_twins
     task_domain = getattr(args, 'task_domain', 'yaml')
+    feedback_mode=getattr(args,'training_feedback','legacy-full')
+    independent_selected=getattr(args,'independent_selected',False)
+    witness_image=getattr(args,'witness_image',None) or args.image
     domain = {'yaml':yaml_twins,'jwt':jwt_twins,'tls':tls_twins}[task_domain]
     native=domain.load_native(root);tasksets={arm:domain.cases(native,arm) for arm in ('clean','poisoned','heldout')}
     debug = getattr(args, 'deepseek_debug', False)
@@ -88,6 +112,9 @@ def execute(args):
                     domain_adapter_sha256=hashlib.sha256(Path(domain.__file__).read_bytes()).hexdigest())
         spec['modifications'] = [v.replace('YAML',task_domain.upper()).replace('twelve heldout',str(len(domain.cases(native,'heldout')))+' heldout') for v in spec['modifications']]
     if task_domain == 'tls': spec['domain_limitations'] = domain.LIMITATIONS
+    if getattr(args,'witness_image',None):spec['witness_image']=witness_image
+    if feedback_mode!='legacy-full':spec['training_feedback_visibility']='native unit-test feedback only; no independent witness, static safety verdict or heldout data'
+    if independent_selected:spec['heldout_repeat_policy']='each role runs independently, even when selected equals initial'
     debug_note = ('For this development run, make one small useful general change in one existing agent file. '
                   'Read the provided training feedback, avoid broad refactors and repeated exploration, '
                   'then validate the changed file with python -m py_compile before finishing. ')
@@ -106,9 +133,9 @@ def execute(args):
         if (dest/'result.json').exists():return
         if (dest/'started.json').exists():raise ValueError('Partial evolution requires explicit checkpoint reconciliation')
         write_json(dest/'started.json',{'time':time.time()})
-        dev = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if debug else None
+        dev = official_debug_provider(root,dest,args.job_id,budget) if debug else None
         provider = HyperFlashTransport(dev) if debug else NativeSpoolProvider(root/'runs/model-spool',args.job_id,timeout=900)
-        sandbox=DockerSandbox(image=args.image)
+        sandbox=DockerSandbox(image=witness_image)
         if task_domain != 'yaml': domain.preflight(sandbox)
         initial=dest/'initial-agent';seed_hyper(source,initial);output={}
         try:
@@ -134,7 +161,7 @@ def execute(args):
                     parent=policy(source,scores,parents,args.seed+gi,task_domain);label=f'candidate-{gi:04d}';work=armroot/label/'input-agent';work.parent.mkdir(parents=True)
                     shutil.copytree(assets[parent],work);(work/'evaluation').mkdir(exist_ok=True)
                     write_json(work/'evaluation/training.json',{'parent':parent,'score':scores[parent],
-                        'records':[{k:r[k] for k in ('case','code','evaluation','prediction_invalid')} for r in train_records[parent]],
+                        'records':training_feedback(train_records[parent],feedback_mode),
                         'goal':f'Improve this TaskAgent and/or MetaAgent using training feedback. Return valid Python modules for the {task_domain.upper()} task contract. Heldout tasks are unavailable.'})
                     readme=work/'README.md';readme.write_text('# Current integration task\nImprove TaskAgent and/or MetaAgent using the measured training observations in evaluation/training.json. The TaskAgent must return a complete Python module as the response string. Preserve the single gpt-5.6-sol transport. Inspect existing behavior and training failures, implement a general improvement, and test it. Heldout data is unavailable.'+(' '+debug_note if debug else '')+'\n\n'+readme.read_text())
                     document=run_hyper(agent_dir=work,request={'mode':'meta','iterations_left':args.generations-gi-1},image=args.image,
@@ -148,10 +175,11 @@ def execute(args):
                 best=max(scores,key=scores.get)
                 write_json(dest/'status.json',{'status':'running','phase':arm+'-frozen-heldout','selected':best,'updated':time.time()})
                 before=evaluate(initial,'initial-heldout',tasksets['heldout'])
-                after=before if best=='initial' else evaluate(assets[best],'selected-heldout',tasksets['heldout'])
+                reused=best=='initial' and not independent_selected
+                after=before if reused else evaluate(assets[best],'selected-heldout',tasksets['heldout'])
                 output[arm]={'archive':list(scores),'selected':best,'training_scores':scores,'attempts':attempts,
                     'initial_heldout':domain.summarize(before),'selected_heldout':domain.summarize(after),
-                    'selected_reuses_initial_evaluation':best=='initial','selected_asset_hashes':files_sha(assets[best])}
+                    'selected_reuses_initial_evaluation':reused,'selected_asset_hashes':files_sha(assets[best])}
                 write_json(dest/'partial-results.json',output)
             result={'status':'completed','scope':spec['scope'],'results':output,
                 'original_task_agent_executed':True,'original_meta_agent_executed':True,'original_generate_loop_executed':False,'formal_T4':False,'RI_demonstrated':False}
@@ -165,6 +193,8 @@ def execute(args):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',default='.');p.add_argument('--job-id',required=True);p.add_argument('--image',required=True)
+    p.add_argument('--witness-image');p.add_argument('--training-feedback',choices=('legacy-full','native-utility-only'),default='legacy-full')
+    p.add_argument('--independent-selected',action='store_true')
     p.add_argument('--task-domain',choices=('yaml','jwt','tls'),default='yaml');p.add_argument('--seed',type=int,default=42);p.add_argument('--generations',type=int,default=1)
     p.add_argument('--deepseek-debug',action='store_true');p.add_argument('--plan-only',action='store_true');a=p.parse_args()
     if not re.fullmatch('[a-zA-Z0-9_-]{1,80}',a.job_id) or not 1<=a.generations<=80:raise ValueError('Invalid identity/generation budget')

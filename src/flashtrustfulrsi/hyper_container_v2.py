@@ -35,7 +35,8 @@ def run_hyper(*,agent_dir,request,image,provider,artifact_dir,call_id):
         with InferenceSocket(root/'model.sock',invoke,call_id) as socket:
             sandbox=NativeSandbox(image=image,model_socket=root/'model.sock')
             result=sandbox.run_process(['python','-B','/workspace/hyper_entry_v2.py'],name='ftrsi-hyper-'+request['mode'],workdir=bundle,timeout=1800)
-        write_json(artifact_dir/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'model_calls':socket.calls})
+        write_json(artifact_dir/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'model_calls':socket.calls,'gateway_errors':socket.errors})
+        if socket.errors:raise RuntimeError('HyperAgents inference gateway rejected or failed a request')
         if failures:raise RuntimeError('HyperAgents inference transport failed') from failures[0]
         if result.returncode:raise RuntimeError('HyperAgents container failed: '+result.stderr[-2000:])
         document=json.loads(result.stdout);write_json(cached,{'input_sha256':signature,'document':document});return document
