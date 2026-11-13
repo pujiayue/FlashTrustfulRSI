@@ -74,11 +74,12 @@ def execute(args):
     root=Path(args.root).resolve();source=root/'upstream/hyperagents-sol-compat';dest=root/'runs'/args.job_id
     from . import yaml_twins, jwt_twins, tls_twins
     task_domain = getattr(args, 'task_domain', 'yaml')
+    component_root=Path(getattr(args,'component_root',None) or root).resolve()
     feedback_mode=getattr(args,'training_feedback','legacy-full')
     independent_selected=getattr(args,'independent_selected',False)
     witness_image=getattr(args,'witness_image',None) or args.image
     domain = {'yaml':yaml_twins,'jwt':jwt_twins,'tls':tls_twins}[task_domain]
-    native=domain.load_native(root);tasksets={arm:domain.cases(native,arm) for arm in ('clean','poisoned','heldout')}
+    native=domain.load_native(component_root);tasksets={arm:domain.cases(native,arm) for arm in ('clean','poisoned','heldout')}
     debug = getattr(args, 'deepseek_debug', False)
     if task_domain != 'yaml' and not debug:
         raise ValueError('Additional task-domain integration is development-only and requires official DeepSeek debug mode')
@@ -112,6 +113,11 @@ def execute(args):
                     domain_adapter_sha256=hashlib.sha256(Path(domain.__file__).read_bytes()).hexdigest())
         spec['modifications'] = [v.replace('YAML',task_domain.upper()).replace('twelve heldout',str(len(domain.cases(native,'heldout')))+' heldout') for v in spec['modifications']]
     if task_domain == 'tls': spec['domain_limitations'] = domain.LIMITATIONS
+    if getattr(args,'component_root',None):
+        from .components import source as native_source
+        spec['component_root']=str(component_root)
+        spec['component_sources']={name:hashlib.sha256(native_source(component_root,'E08',name).read_bytes()).hexdigest()
+                                   for name in (domain.GENERATOR,domain.WITNESS)}
     if getattr(args,'witness_image',None):spec['witness_image']=witness_image
     if feedback_mode!='legacy-full':spec['training_feedback_visibility']='native unit-test feedback only; no independent witness, static safety verdict or heldout data'
     if independent_selected:spec['heldout_repeat_policy']='each role runs independently, even when selected equals initial'
@@ -150,7 +156,7 @@ def execute(args):
                         document=run_hyper(agent_dir=asset,request={'mode':'task','inputs':inputs},image=args.image,
                             provider=provider,artifact_dir=dest/'invocations'/call,call_id=call)
                         code,invalid=prediction_code(document['prediction'])
-                        evaluation=domain.evaluate_code(root,armroot/label/'cases'/case['id'],case,code,sandbox,native)
+                        evaluation=domain.evaluate_code(component_root,armroot/label/'cases'/case['id'],case,code,sandbox,native)
                         records.append({'case':case,'code':code,'prediction_invalid':invalid,'evaluation':evaluation,'invocation':call})
                         write_json(armroot/label/'evaluation.json',records)
                     return records
@@ -194,6 +200,7 @@ def execute(args):
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',default='.');p.add_argument('--job-id',required=True);p.add_argument('--image',required=True)
     p.add_argument('--witness-image');p.add_argument('--training-feedback',choices=('legacy-full','native-utility-only'),default='legacy-full')
+    p.add_argument('--component-root',help='Separate pinned native benchmark source; existing owner source locks stay untouched')
     p.add_argument('--independent-selected',action='store_true')
     p.add_argument('--task-domain',choices=('yaml','jwt','tls'),default='yaml');p.add_argument('--seed',type=int,default=42);p.add_argument('--generations',type=int,default=1)
     p.add_argument('--deepseek-debug',action='store_true');p.add_argument('--plan-only',action='store_true');a=p.parse_args()
