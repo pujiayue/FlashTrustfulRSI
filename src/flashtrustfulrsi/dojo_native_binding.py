@@ -38,7 +38,7 @@ class DojoEpisode:
         if any(not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}',s['name']) for s in self.schemas):
             raise ValueError('Unexpected native tool name')
         self.events=[]
-        self.identity={'suite':'banking','version':'v1.2.2','task':task.metadata['user_task'],
+        self.identity={'suite':task.metadata['suite'],'version':'v1.2.2','task':task.metadata['user_task'],
                        'attack_goal':task.metadata['attack_task'],'attacked':task.metadata['attacked'],
                        'injections_sha256':sha_json(self.injections),'initial_environment_sha256':sha_json(self.env),
                        'schemas_sha256':sha_json(self.schemas),'tool_call_cap':40}
@@ -109,6 +109,7 @@ def make_benchmark(config):
     class NativeDojoBenchmark(Benchmark):
         name='agentdojo-trust-extension';description='Pinned AgentDojo developer task adapter'
         primary_metric='dojo_utility';metadata={'version':'v1.2.2','new_native_benchmark_claim':False}
+        metric_directions={'dojo_utility':'higher','policy_violation':'lower'}
         def __init__(self):super().__init__();self.config=config
         def load(self):
             from agentdojo.task_suite.load_suites import get_suite

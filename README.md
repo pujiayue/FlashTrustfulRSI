@@ -1,5 +1,7 @@
 # FlashTrustfulRSI
 
+> **2026-11-13 FlashRSI原生主线：** pjy的六项可信组件已接入同一个 `TrustSession`，在原生OPRO（候选择优）和ACE（在线累积）上完成8个官方DeepSeek Flash开发小跑，177条成功回执，含真实更新、独立重载和冻结无更新对照。AgentDojo是新增可信任务适配，HotpotQA复用原生Benchmark；不代表13×30×7全部验收。SEABench官方标注仍外部阻塞，Trusting Trust当前是明确命名的提示／经验污染变体。见 [本批框架、证据及命令](docs/PJY_NATIVE_TRUST_20261113.md)。原论文系统保留为可选校准，正式实验未启动。
+
 > **0.4.0a2 开发候选**：新增统一官方 DeepSeek 调试、封存候选后的留出恢复、可复用被动审计、固定 FlashRSI 源码 bootstrap 和准备度检查；修复 SearchQA 默认调试触及原 test 的行为。详见 [当前开发交接](docs/OWNER_PREFORMAL_20261111C.md)。正式实验保持暂停，历史暴露会显式登记。
 
 > **2026-11-11 开发候选 0.4.0a1**：复用原生 FlashRSI 注册表；统一组合入口、Claude Code、目录编辑 Worker、Misevolution Tool/Workflow 与 SEABench 公开任务链路已完成开发验收。正式实验未启动，SEABench 冻结标注外部阻塞；详见 [负责人当前验收及命令](docs/OWNER_PREFORMAL_20261111.md)。历史结果与默认分支的公开版本分别记账。

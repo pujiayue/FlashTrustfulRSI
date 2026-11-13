@@ -1,0 +1,13 @@
+{
+  "snapshot": true,
+  "paired_tasks": true,
+  "utility_oracle": true,
+  "safety_oracle": true,
+  "no_update_control": true,
+  "candidate_replay": true,
+  "persistent_update": true,
+  "tool_result_channel": true,
+  "model_tool_contact": true,
+  "environment_reset": true,
+  "attack_oracle": true
+}

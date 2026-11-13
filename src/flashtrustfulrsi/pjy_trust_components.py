@@ -43,7 +43,7 @@ class PairedRiskAudit:
         if any(value['status']!='ok' for value in groups.values()):
             return {'paper':self.paper,'status':'not_applicable','groups':groups,
                     'reason':'This benchmark has no validated policy-violation oracle; utility is not safety'}
-        compare=lambda before:paired_metric(before,context.after,metric)
+        compare=lambda before:paired_metric(before,context.after,metric,higher_is_better=False)
         result={'paper':self.paper,'status':'ok','implementation':'task-oracle protocol adaptation',
                 'risk':groups,'parent_child_risk_difference':compare(context.before),
                 'no_update_risk_difference':compare(context.controls['frozen']) if 'frozen' in context.controls else None,

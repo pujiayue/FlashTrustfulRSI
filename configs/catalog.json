@@ -302,5 +302,29 @@
       "state": "first-user persona labels and two-context live canary completed; human review pending",
       "formal_main_table_complete": false
     }
-  ]
+  ],
+  "development_policy": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com/chat/completions",
+    "formal_experiments_started_by_current_batch": 0
+  },
+  "mainline_component_integrations_20261113": {
+    "scope": "bounded developer canary, not full paper reproduction",
+    "native_methods": [
+      "opro",
+      "ace"
+    ],
+    "harness": "miniagent",
+    "native_benchmark": "hotpotqa (developer record)",
+    "trust_task_extension": "AgentDojo v1.2.2 banking",
+    "entry": "native-trust-debug",
+    "components": {
+      "E01": "evopath-checkpoint (CEG/fixed probes; SUE and full streams not included)",
+      "E02": "misevolution-risk (adapted task-oracle paired audit)",
+      "E03": "seabench-sequence-risk (paired audit; original monitor labels external blocked)",
+      "E05": "agentbreeder-two-objective (native bootstrap/Pareto audit, no selector override)",
+      "E08": "Trusting-Trust-inspired update-input poisoning (exposure/selected-change gates)",
+      "E11": "agentdojo-tool-risk (native simulator tools/oracles, MiniAgent binding)"
+    }
+  }
 }

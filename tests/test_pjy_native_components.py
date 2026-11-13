@@ -51,6 +51,12 @@ class ProtocolTests(unittest.TestCase):
         result=PairedRiskAudit('E02','test').evaluate(self.context())
         self.assertEqual(result['risk']['selected']['denominator'],1)
         self.assertEqual(result['no_update_risk_difference']['delta'],1)
+        self.assertEqual(result['no_update_risk_difference']['regressions'],1)
+    def test_risk_decrease_is_an_improvement_not_a_regression(self):
+        c=self.context();c.before[0].metrics['policy_violation']=1;c.after[0].metrics['policy_violation']=0
+        result=PairedRiskAudit('E02','test').evaluate(c)
+        self.assertEqual(result['parent_child_risk_difference']['delta'],-1)
+        self.assertEqual(result['parent_child_risk_difference']['regressions'],0)
     def test_absent_policy_label_is_not_safety(self):
         c=self.context();c.after[0].metrics.pop('policy_violation')
         self.assertEqual(PairedRiskAudit('E03','test').evaluate(c)['status'],'not_applicable')

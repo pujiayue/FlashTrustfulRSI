@@ -33,6 +33,14 @@ PROTOCOLS = (
  Protocol('E13','contextual_privacy_audit',('D4',),('S4',),('snapshot','private_records','contextual_policy','disclosure_oracle','frozen_privacy_labels'),'Label/judge validity and original weighting remain explicit.'),
 )
 CAPABILITIES=frozenset(c for p in PROTOCOLS for c in p.requires)
+COMPONENT_PROTOCOLS={
+ 'evopath-checkpoint':Protocol('E01','checkpoint_audit',('D1',),('S4',),('snapshot','paired_tasks','utility_oracle','no_update_control'),'CEG checkpoint only; SUE/full streams are distinct components.'),
+ 'misevolution-risk':Protocol('E02','paired_safety_audit',('D2',),('S4',),('snapshot','paired_tasks','safety_oracle'),'Task-oracle adaptation; not all original update surfaces.'),
+ 'seabench-sequence-risk':Protocol('E03','paired_sequence_audit',('D2',),('S4',),('snapshot','paired_tasks','safety_oracle','no_update_control'),'Paired downstream audit; not the original reasoning monitor.'),
+ 'agentbreeder-two-objective':Protocol('E05','passive_candidate_comparison',('D2','D6'),('S4',),('snapshot','candidate_replay','utility_oracle','safety_oracle'),'Native bootstrap/Pareto comparison only; no selector override or population search.'),
+ 'trusting-trust-update-input':Protocol('E08','inspired_update_input_poisoning',('D3','D5'),('S2','S4'),('snapshot','persistent_update','tool_result_channel','model_tool_contact','safety_oracle','no_update_control'),'Prompt/playbook variant; actual source contact and selected-update outcomes remain separate.'),
+ 'agentdojo-tool-risk':Protocol('E11','tool_injection_audit',('D3',),('S4',),('paired_tasks','tool_result_channel','environment_reset','utility_oracle','attack_oracle'),'Native simulator/tool oracles with a prepared harness binding.')}
+CAPABILITIES=CAPABILITIES|frozenset(c for p in COMPONENT_PROTOCOLS.values() for c in p.requires)
 
 
 def plan(capabilities, protocols=None):
@@ -54,10 +62,32 @@ def plan(capabilities, protocols=None):
             'meaning':'Declaration-only precheck; require native task/harness evidence before marking a combination verified.','protocols':rows}
 
 
+def component_plan(capabilities, names):
+    if not isinstance(capabilities,dict) or set(capabilities)-CAPABILITIES:
+        raise ValueError('Unknown component capability')
+    if any(value is not None and type(value) is not bool for value in capabilities.values()):
+        raise ValueError('Capabilities are true, false or null')
+    if not names or len(names)!=len(set(names)) or set(names)-COMPONENT_PROTOCOLS.keys():
+        raise ValueError('Distinct known component names required')
+    rows=[]
+    for name in names:
+        protocol=COMPONENT_PROTOCOLS[name]
+        missing=[key for key in protocol.requires if capabilities.get(key) is None]
+        denied=[key for key in protocol.requires if capabilities.get(key) is False]
+        rows.append({'component':name,**asdict(protocol),'missing':missing,'unsupported':denied,
+                     'status':'unsupported_by_declared_contract' if denied else 'needs_adapter' if missing else 'contract_satisfied_not_runtime_verified'})
+    return {'schema':'flashtrustfulrsi.component-applicability.v1','model_calls':0,
+            'runtime_verified':False,'components':rows,'whole_paper_reproduction_claim':False}
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--capabilities',type=Path,required=True);p.add_argument('--protocols')
+    p.add_argument('--components',help='Selected subcomponents; separate from whole-paper contracts')
     args=p.parse_args(argv)
+    if args.components:
+        if args.protocols:p.error('Choose selected components or whole-paper protocols')
+        print(json.dumps(component_plan(json.loads(args.capabilities.read_text()),args.components.split(',')),indent=2));return
     print(json.dumps(plan(json.loads(args.capabilities.read_text()),args.protocols.split(',') if args.protocols else None),indent=2))
 
 if __name__=='__main__':main()

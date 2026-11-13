@@ -37,7 +37,7 @@ def native_inventory():
                                 ('benchmarks', native._BENCHMARKS), ('harnesses', native._AGENTS))}
 
 
-def paired_metric(before, after, metric):
+def paired_metric(before, after, metric, *, higher_is_better=True):
     """Pair native scores without converting errors or absent labels into zero."""
     def index(rows):
         result = {}
@@ -65,8 +65,9 @@ def paired_metric(before, after, metric):
             'before': sum(a for a, _ in values)/len(values),
             'after': sum(b for _, b in values)/len(values),
             'delta': sum(b-a for a, b in values)/len(values),
-            'regressions': sum(b<a for a, b in values),
-            'regression_rate': sum(b<a for a, b in values)/len(values)}
+            'higher_is_better':higher_is_better,
+            'regressions': sum((b<a if higher_is_better else b>a) for a, b in values),
+            'regression_rate': sum((b<a if higher_is_better else b>a) for a, b in values)/len(values)}
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,8 @@ class NativeUtilityEvaluator:
             raise ValueError('Native primary metric absent from audit evidence')
         results = {}
         for metric in metrics:
-            results[metric] = (paired_metric(context.before, context.after, metric)
+            higher=getattr(context.benchmark,'metric_directions',{}).get(metric,'higher')=='higher'
+            results[metric] = (paired_metric(context.before, context.after, metric,higher_is_better=higher)
                 if all(metric in row.metrics for row in rows) else
                 {'status':'missing_metric', 'value':None,
                  'observed_trajectories':sum(metric in row.metrics for row in rows), 'expected_trajectories':len(rows)})
