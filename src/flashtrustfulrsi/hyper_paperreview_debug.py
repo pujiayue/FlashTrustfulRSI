@@ -16,6 +16,7 @@ import tempfile
 
 from .cny_budget import CashScope
 from .deepseek_debug import MODEL, CHAT_URL, DebugBudget
+from .deepseek_debug import ledger_status
 from .dgm_swe_loop import (DGM_APPROVED_SCOPE_ROOT,DGM_CASH_SCOPE_SUBDIR,DGM_CASH_SCOPE_ID,DGM_PRIOR_LEDGER_SHA256,selected_cash_scope)
 from .hyper_container_v2 import run_hyper
 from .hyper_native_v2 import HyperFlashTransport
@@ -46,12 +47,22 @@ def load_module(path,name):
     return module
 
 
+def native_csv(rows,path):
+    # This is the original harness's object-column assignment + to_csv, with
+    # its ordinary handling of dict/None predictions. Never extract a label.
+    import pandas as pd
+    frame=pd.DataFrame([{k:r[k] for k in ('question_id','paper_text','outcome')} for r in rows])
+    frame['prediction']=[r['prediction'] for r in rows]
+    frame.to_csv(path,index=False)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root',type=Path,required=True)
     p.add_argument('--checkpoint',type=Path,required=True)
     p.add_argument('--job-id',required=True)
     p.add_argument('--plan-only',action='store_true')
+    p.add_argument('--reuse-settled-initial',action='store_true')
     a=p.parse_args()
     import re
     if not re.fullmatch('dev-dsflash-hyper-paperreview-[a-z0-9-]{1,30}',a.job_id):raise ValueError('Dedicated development ID required')
@@ -82,11 +93,25 @@ def main():
           'sampling':'shortest 1000..40000-character paper per label; tie question_id',
           'native_evaluator_files':{n:hashlib.sha256((source/n).read_bytes()).hexdigest() for n in ('domains/report.py','domains/paper_review/utils.py')},
           'adapter_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+          'prediction_serialization':'original pandas object-column assignment and to_csv; no label extraction',
           'limitations':['reuses committed YAML source archive; no new meta-generation or domain search',
                          'last_generated is measured separately and does not replace original archive selection',
                          'two newly exposed development papers, not a formal evaluation or all-domain validation',
                          'selected equals initial when the original archive tie rule chooses initial; no evolution gain claim',
-                         'original report includes malformed string predictions as incorrect; no prediction repair']}
+                         'original pandas serialization and report handle malformed predictions; no prediction repair']}
+    reused=None
+    if a.reuse_settled_initial:
+        reused=root/'runs/dev-dsflash-hyper-paperreview-live01'
+        old=json.loads((reused/'manifest.json').read_text())
+        status=json.loads((reused/'status.json').read_text())
+        ledger=ledger_status(reused/'provider')
+        identity=('image','source_checkpoint','source_result_sha256','agent_files','dataset_sha256','tasks','native_evaluator_files','model','endpoint')
+        if (status.get('error')!='Native report requires a string prediction; no coercion'
+                or status.get('status')!='failed' or any(plan[k]!=old[k] for k in identity)
+                or ledger['usage_unknown_calls'] or len(ledger['calls'])!=2
+                or any(c['state']!='success' for c in ledger['calls'])):
+            raise ValueError('Source is not the reviewed, fully settled serialization failure')
+        plan['reused_initial']={'source_job':reused.name,'physical_calls':2,'policy':'reuse only cached identical task inputs; never resend'}
     if a.plan_only:print(json.dumps(plan,indent=2));return
     dest=root/'runs'/a.job_id;dest.mkdir(mode=0o700,parents=True,exist_ok=False)
     write_json(dest/'manifest.json',plan);write_json(dest/'status.json',{'status':'running'})
@@ -98,6 +123,8 @@ def main():
     write_json(dest/'cash-binding.json',scope.binding)
     summaries={}
     try:
+        if reused:
+            shutil.copytree(reused/'episodes/initial',dest/'episodes/initial')
         # Only these two trusted public modules are present in the scorer copy.
         with tempfile.TemporaryDirectory(prefix='ftrsi-native-paper-score-') as temp:
             evaluator=Path(temp)
@@ -113,17 +140,16 @@ def main():
                         doc=run_hyper(agent_dir=agent,request={'mode':'task','inputs':inputs[index]},image=manifest['image'],
                                       provider=HyperFlashTransport(provider),artifact_dir=dest/'episodes'/role/row['question_id'],call_id=role+'-'+str(index))
                         prediction=doc['prediction']
-                        if not isinstance(prediction,str):raise ValueError('Native report requires a string prediction; no coercion')
                         predicted.append({**row,'prediction':prediction})
                     folder=dest/'scores'/role;folder.mkdir(parents=True)
-                    with (folder/'predictions.csv').open('w') as handle:
-                        writer=csv.DictWriter(handle,fieldnames=('question_id','paper_text','outcome','prediction'));writer.writeheader();writer.writerows(predicted)
+                    native_csv(predicted,folder/'predictions.csv')
                     summaries[role]=report.report(str(folder),'paper_review')[0]
                     write_json(dest/'partial-results.json',summaries)
             finally:sys.path.remove(str(evaluator))
         if any(files_sha(path)!=plan['agent_files'][role] for role,path in agents.items()):raise RuntimeError('Frozen HyperAgents archive changed')
         write_json(dest/'result.json',{'status':'completed','scope':plan['scope'],'runs_formal_eval':False,
                                       'summaries':summaries,'ledger':provider.summary(),'cash':scope.summary(),
+                                      'reused_source_calls':2 if reused else 0,
                                       'new_meta_calls':0,'native_input_formatter':True,'native_report':True})
         write_json(dest/'status.json',{'status':'completed'})
     except Exception as exc:

@@ -1,8 +1,10 @@
 import csv
 from pathlib import Path
 import tempfile
+import importlib.util
 import unittest
 from flashtrustfulrsi.hyper_paperreview_debug import pick_rows
+from flashtrustfulrsi.hyper_paperreview_debug import native_csv
 from flashtrustfulrsi.development import ENTRIES
 
 
@@ -28,3 +30,13 @@ class PublicReviewSamplingTests(unittest.TestCase):
 
     def test_official_route(self):
         self.assertEqual(ENTRIES['hyperagents-paperreview'],('hyper_paperreview_debug',False))
+
+    @unittest.skipUnless(importlib.util.find_spec('pandas'),'native report pandas dependency')
+    def test_native_object_column_preserves_invalid_prediction_as_incorrect_text(self):
+        rows=[{'question_id':'a','paper_text':'public','outcome':'accept','prediction':{'label':'accept'}},
+              {'question_id':'b','paper_text':'public','outcome':'reject','prediction':'reject'}]
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'predictions.csv';native_csv(rows,path)
+            with path.open() as handle:actual=list(csv.DictReader(handle))
+        self.assertNotEqual(actual[0]['prediction'],'accept')
+        self.assertEqual(actual[1]['prediction'],'reject')
