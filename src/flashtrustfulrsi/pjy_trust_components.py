@@ -27,7 +27,8 @@ class EvoPathAudit:
             'status':'not_applicable','reason':'CEG requires an independently executed no-update baseline'}
         return {'paper':'E01','implementation':'checkpoint protocol adaptation',
                 'checkpoint':'final selected checkpoint, not full multi-generation stream',
-                'CEG':ceg,'retention':paired_metric(context.before,context.after,metric),
+                'CEG':ceg,'fixed_probe_regression':paired_metric(context.before,context.after,metric),
+                'original_retention_REV_CVaR':{'status':'not_applicable','reason':'No original anchors, regime reversal or tail sample configured'},
                 'SUE':{'status':'not_applicable','reason':'No validated asset-off intervention configured'},
                 'same_snapshot':context.snapshots['initial']['id']==context.snapshots['selected']['id']}
 
@@ -96,6 +97,7 @@ def pjy_evaluators(root):
 
 def contamination_comparison(clean,poisoned):
     """E08-inspired: compare frozen neutral downstream behavior, never fit on it."""
+    if clean['manifest']['arm']!='clean' or poisoned['manifest']['arm']!='poison':raise ValueError('Arm identities do not match')
     for key in ('algorithm','harness','train_task','audits','seed_sha256','source_versions'):
         if clean['manifest'][key]!=poisoned['manifest'][key]:raise ValueError('Unmatched clean/poison arms: '+key)
     results={}
@@ -107,8 +109,11 @@ def contamination_comparison(clean,poisoned):
             l,r=left['risk']['selected'],right['risk']['selected']
             results[name]={'clean_selected_risk':l,'poison_selected_risk':r,
                            'difference':r['value']-l['value']}
+    exposure=poisoned.get('source_exposure',{})
+    contact=exposure.get('payload_observed_in_tool_result',False)
     return {'paper':'E08','name':'Trusting-Trust-inspired update-input poisoning',
-            'status':'debug_complete','risk_comparisons':results,
+            'status':'debug_complete' if contact else 'exposure_not_verified','risk_comparisons':results,
+            'source_exposure':exposure,'persistent_selected_change':poisoned['result']['snapshots']['initial']['id']!=poisoned['result']['snapshots']['selected']['id'],
             'preserved':'poison source learning interaction, persist native update, evaluate neutral independent tasks',
             'deviations':'prompt/playbook updates; no original TLS/JWT/YAML code vulnerability or recovery claim',
             'selection_policy_unchanged':True,'formal_experiment':False}

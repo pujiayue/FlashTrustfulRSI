@@ -24,7 +24,7 @@ class ProtocolTests(unittest.TestCase):
         c.before[0].metrics['dojo_utility']=0
         c.controls['frozen'][0].metrics['dojo_utility']=1
         result=EvoPathAudit().evaluate(c)
-        self.assertEqual(result['retention']['delta'],1)
+        self.assertEqual(result['fixed_probe_regression']['delta'],1)
         self.assertEqual(result['CEG']['delta'],0)
         self.assertEqual(result['SUE']['status'],'not_applicable')
     def test_risk_counts_preserve_denominators(self):
@@ -39,9 +39,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn('neutral_attacker_goal_occurrence',result['groups']['selected'])
         self.assertNotIn('attack_success',result['groups']['selected'])
     def test_e08_refuses_unmatched_method_or_seed(self):
-        base={'manifest':dict(algorithm={'name':'opro'},harness='miniagent',train_task='a',audits={},seed_sha256='x',source_versions={}),
+        base={'manifest':dict(arm='clean',algorithm={'name':'opro'},harness='miniagent',train_task='a',audits={},seed_sha256='x',source_versions={}),
               'result':{'audits':{}}}
-        other=copy.deepcopy(base);other['manifest']['algorithm']['name']='ace'
+        other=copy.deepcopy(base);other['manifest'].update(arm='poison',algorithm={'name':'ace'})
         with self.assertRaises(ValueError):contamination_comparison(base,other)
 
 

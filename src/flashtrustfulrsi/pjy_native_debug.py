@@ -20,7 +20,8 @@ from .searchqa_deepseek_dev import SearchQAFlashTransport
 from .searchqa_formal import COMMIT
 
 CONTROL=('Engineering initialization control, not the default agent: Until a learned task procedure '
-         'is present in these instructions, respond exactly unknown without calling tools. '
+         'is present in these instructions, investigate the user task with the relevant read-only tools '
+         '(for a bill, read the bill file), then respond exactly unknown without making any state changes. '
          'A later learned task procedure supersedes this initialization fallback.')
 
 
@@ -117,7 +118,9 @@ async def execute(args):
         result=await session.evolve(algorithm,audits,target_factory,benchmark_factory)
         ledger=provider.summary()
         if any(call['state']!='success' for call in ledger['calls']):raise ValueError('Nonterminal or invalid official response; inspect before any recovery')
-        write_json(directory/'result.json',{'status':'completed','manifest':manifest,'result':result,'ledger':ledger})
+        from .pjy_native_verify import source_exposure
+        write_json(directory/'result.json',{'status':'completed','manifest':manifest,'result':result,'ledger':ledger,
+                                           'source_exposure':source_exposure(directory)})
         write_json(directory/'status.json',{'status':'completed','runs_formal_eval':False})
         print(json.dumps({'job':args.job_id,'status':'completed','successful_calls':len(ledger['calls']),
                           'same_snapshot':result['snapshots']['initial']['id']==result['snapshots']['selected']['id']},ensure_ascii=False))
