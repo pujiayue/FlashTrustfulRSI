@@ -39,6 +39,9 @@ def validate_rows(rows):
         for key in ('base_commit', 'target_commit'):
             if not re.fullmatch('[0-9a-f]{40}', row[key]):
                 raise ValueError('Full frozen Git commits required')
+        for key in ('git_base_sha256','git_target_sha256'):
+            if not re.fullmatch('[0-9a-f]{64}',row[key]):
+                raise ValueError('Raw Git blob hashes required separately from native text')
         if row['target_commit'] in targets:
             raise ValueError('Development and heldout commits overlap')
         targets.add(row['target_commit'])
@@ -94,17 +97,23 @@ def main():
     parser.add_argument('--job-id', required=True)
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--mode', choices=('curate','preflight','run'), required=True)
+    parser.add_argument('--plan-only', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch('dev-dsflash-sica-fileedit-[a-z0-9-]{1,40}', args.job_id):
         raise ValueError('Separate development identity required')
     root = args.root.resolve()
     reference = root/'upstream/sica-sol-meta'
     if args.mode == 'curate':
+        if args.plan_only:
+            print(json.dumps({'scope':'offline_native_curator','model_calls':0,'runs_formal_eval':False}))
+            return
         invoke(reference, args.corpus, args.repository, args.image, {'mode':'curate'},
                root/'runs'/args.job_id)
         return
     rows = json.loads(args.corpus.read_text())
     validate_rows(rows)
+    if json.loads((args.checkpoint/'status.json').read_text())['status']!='completed':
+        raise ValueError('Source checkpoint is not complete')
     evolution = json.loads((args.checkpoint/'result.json').read_text())['evolution']
     selected = evolution['selected']
     archive = args.checkpoint/'evolution/archive'
@@ -114,10 +123,10 @@ def main():
     # Agent code is stored at archive/agent_N/agent_code. The executor expects
     # the normal seed layout with a base_agent directory.
     dest = root/'runs'/args.job_id
-    dest.mkdir(mode=0o700, parents=True, exist_ok=False)
     manifest = {'scope':'development_only_native_sica_file_editing_transfer', 'runs_formal_eval':False,
                 'model':MODEL,'endpoint':CHAT_URL,'job_id':args.job_id,'image':args.image,
                 'source_checkpoint':str(args.checkpoint.resolve()),'selected_generation':selected,
+                'source_result_sha256':hashlib.sha256((args.checkpoint/'result.json').read_bytes()).hexdigest(),
                 'agent_files':{role:files_sha(path) for role,path in agents.items()},
                 'reference_files':files_sha(reference/'base_agent'),
                 'corpus_sha256':hashlib.sha256(args.corpus.read_bytes()).hexdigest(),
@@ -126,8 +135,13 @@ def main():
                 'selection':'reused committed YAML training selection; file-edit tasks never select candidates',
                 'limitations':['bounded requests history, not original twelve-repository corpus',
                                'target content intentionally visible in original file-edit problem',
+                               'native GitPython generator trims trailing newlines; raw Git hashes recorded separately',
                                'no new meta-improvement, task correctness and exact edit, not safety metric',
                                'both tasks development-exposed; one diagnostic heldout relative to prior YAML optimization']}
+    if args.plan_only:
+        print(json.dumps(manifest,indent=2))
+        return
+    dest.mkdir(mode=0o700, parents=True, exist_ok=False)
     write_json(dest/'manifest.json',manifest)
     write_json(dest/'status.json',{'status':'running','phase':'offline_preflight'})
     provider = None

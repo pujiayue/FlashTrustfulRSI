@@ -8,6 +8,7 @@ from flashtrustfulrsi.sica_fileedit_debug import validate_rows
 def edits():
     return [{'repo_name':'psf/requests','filepath':f'src/requests/f{i}.py',
              'base_commit':str(i+1)*40,'target_commit':str(i+3)*40,
+             'git_base_sha256':'a'*64,'git_target_sha256':'b'*64,
              'base_content':base64.b64encode(b'old\n').decode(),
              'target_content':base64.b64encode(b'new\n').decode()} for i in range(2)]
 

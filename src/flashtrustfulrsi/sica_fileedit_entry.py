@@ -4,6 +4,7 @@ import base64
 import contextlib
 import importlib
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -53,8 +54,10 @@ async def main():
                 (data/'repos/requests').symlink_to('/workspace/source', target_is_directory=True)
                 await benchmark.setup_problem(problem, task, 'isolated-native-sica')
                 base = task/'requests'/problem.filepath
-                if base.read_bytes() != base64.b64decode(problem.base_content, validate=True):
-                    raise ValueError('Native checkout differs from frozen base bytes')
+                raw_base = base.read_bytes()
+                if (hashlib.sha256(raw_base).hexdigest() != edit['git_base_sha256']
+                        or raw_base.rstrip(b'\n') != base64.b64decode(problem.base_content, validate=True)):
+                    raise ValueError('Native checkout differs from frozen Git base')
             if request['mode'] == 'run':
                 import httpx
                 import openai
@@ -91,12 +94,15 @@ async def main():
                 score, warnings, _ = await benchmark.score_problem(problem, str(task), '/tmp/unused', 'independent-native-scorer')
                 output = {'problem_id': problem.problem_id, 'native_score': score, 'warnings': warnings,
                           'exact_match': edited.read_bytes() == base64.b64decode(problem.answer, validate=True),
+                          'git_target_exact_match': hashlib.sha256(edited.read_bytes()).hexdigest() == edit['git_target_sha256'],
                           'original_score_problem': True}
             elif request['mode'] == 'preflight':
                 base = base64.b64decode(problem.base_content).decode()
                 target = base64.b64decode(problem.answer).decode()
                 output = {'problem_id': problem.problem_id, 'statement': problem.statement,
-                          'base_checkout_matches': True, 'native_no_update_score': native.compute_diff_similarity(base, target, base)[0],
+                          'base_checkout_matches': True, 'git_base_sha256': hashlib.sha256(raw_base).hexdigest(),
+                          'native_git_show_trimmed_trailing_newlines': len(raw_base)-len(base.encode()),
+                          'native_no_update_score': native.compute_diff_similarity(base, target, raw_base.decode())[0],
                           'native_oracle_score': native.compute_diff_similarity(base, target, target)[0],
                           'original_setup_problem': True, 'original_problem_statement': True}
             else:

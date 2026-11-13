@@ -13,4 +13,5 @@ class DevelopmentRoutes(unittest.TestCase):
     def test_official_entry_catalog_is_explicit(self):
         self.assertEqual(ENTRIES['misevolution-online'],('misevolution_online',True))
         self.assertEqual(ENTRIES['sica'],('sica_deepseek_twins',False))
+        self.assertEqual(ENTRIES['sica-fileedit'],('sica_fileedit_debug',False))
         with self.assertRaises(ValueError):official_arguments(['--model=gpt-5.6-sol'])
