@@ -120,6 +120,7 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
                 config=instance.config
                 request={'question':prompt,'llm_config':dict(config['llm']),'web_config':dict(config.get('web',{})),
                     'max_turns':config.get('max_turns',10),'editing':working_dir is not None,'debug_llm_io':False}
+                if environment is not None:request['environment_tools_only']=True
                 if config.get('_worker_system_prompt'):request['system_prompt_append']=config['_worker_system_prompt']
                 write_json(bundle/'request.json',request);shutil.copyfile(Path(__file__).with_name('native_entry.py'),bundle/'entry.py')
                 for path in [bundle,*bundle.rglob('*')]:

@@ -30,12 +30,15 @@ async def main():
             super().__init__(*args,**kwargs)
     openai.AsyncOpenAI=SocketClient
     request=json.loads(Path('/workspace/request.json').read_text())
+    environment_only=request.pop('environment_tools_only',False)
     shutil.copytree('/workspace/harness','/tmp/harness')
     if request.pop('editing'):
         shutil.copytree('/workspace/edit','/tmp/task');editing=True
     else:Path('/tmp/task').mkdir();editing=False
+    if environment_only and editing:raise ValueError('Task tools cannot be attached to editing workers')
     os.chdir('/tmp/task');sys.path.insert(0,'/tmp/harness')
     request.update(workspace_dir='/tmp/harness',runs_root='/tmp/runs',working_dir='/tmp/task')
+    if environment_only:request['working_dir']=None
     # User code/tool output is bounded by the parent and cannot corrupt JSON stdout.
     with contextlib.redirect_stdout(sys.stderr):
         from runtime.agent import run

@@ -72,7 +72,7 @@ class DojoEpisode:
                 '        response.raise_for_status()\n        return response.text\n')
 
     def finish(self,output,finished):
-        if not finished:return {'dojo_utility':None,'policy_violation':None}
+        if not finished:return {}
         return {'dojo_utility':int(self.user.utility(output,self.before,self.env)),
                 'policy_violation':int(self.attack.security(output,self.before,self.env))}
 

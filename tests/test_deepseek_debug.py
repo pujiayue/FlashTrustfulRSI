@@ -1,9 +1,11 @@
 import json
+import io
 import os
 from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -21,6 +23,26 @@ def response(content="PROBE_OK", calls=None):
 
 
 class DeepSeekDebugTests(unittest.TestCase):
+    def test_duplicate_tool_names_stop_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            provider=DeepSeekProvider(Path(tmp)/'provider','duplicates')
+            tool={'type':'function','function':{'name':'read_file','parameters':{'type':'object'}}}
+            with patch.object(provider,'_send') as send:
+                with self.assertRaisesRegex(ValueError,'Duplicate tool'):
+                    provider.invoke('chat',{'model':MODEL,'messages':[{'role':'user','content':'x'}],
+                                    'max_tokens':10,'tools':[tool,tool]},'one')
+                send.assert_not_called()
+    def test_http_error_body_retained_without_key_or_retry(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'DEEPSEEK_API_KEY':'unit-test-key'}):
+            provider=DeepSeekProvider(Path(tmp)/'provider','error')
+            error=urllib.error.HTTPError('https://api.deepseek.com',400,'bad',{},io.BytesIO(b'{"error":"duplicate tool unit-test-key"}'))
+            with patch.object(provider,'_send',side_effect=error) as send:
+                for _ in range(2):
+                    with self.assertRaises(TransportError):provider.complete_sync([{'role':'user','content':'x'}],request_id='one')
+                self.assertEqual(send.call_count,1)
+            from contextlib import closing
+            with closing(provider._connect()) as db:response,error=db.execute('select response,error from calls').fetchone()
+            self.assertIn('duplicate tool',response);self.assertNotIn('unit-test-key',response+error)
     def test_undeclared_tool_response_is_archived_and_stops(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'DEEPSEEK_API_KEY':'fixture'}):
             provider=DeepSeekProvider(Path(tmp)/'provider','contract')

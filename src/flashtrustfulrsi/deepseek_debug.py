@@ -132,6 +132,8 @@ class DeepSeekProvider:
             raise ValueError("At least one chat message is required")
         if any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in body.get("tools", [])):
             raise ValueError("Only function tools are supported")
+        names=[tool.get('function',{}).get('name') for tool in body.get('tools',[])]
+        if len(names)!=len(set(names)):raise ValueError('Duplicate tool names rejected before network dispatch')
         for message in body["messages"]:
             if not isinstance(message, dict) or not isinstance(message.get("content"), (str, type(None))):
                 raise ValueError("Development transport accepts text and function tool messages only")
@@ -190,7 +192,10 @@ class DeepSeekProvider:
                 return response
             except urllib.error.HTTPError as exc:
                 status = "http_error"
-                error = f"HTTP {exc.code}"
+                detail=exc.read(16385)
+                safe=detail[:16384].decode(errors='replace').replace(key,'[REDACTED]')
+                response_json=_json({'http_status':exc.code,'error_body':safe,'truncated':len(detail)>16384})
+                error = f"HTTP {exc.code}: "+safe[:1000]
                 exc.close()
                 raise TransportError(error) from None
             except (OSError, urllib.error.URLError) as exc:

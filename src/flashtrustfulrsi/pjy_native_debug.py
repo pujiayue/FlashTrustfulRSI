@@ -5,19 +5,16 @@ existing or uncertain provider calls are never automatically replayed.
 """
 import argparse
 import asyncio
-from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
 from .provider import write_json
 from .composition import AuditSpec,TrustSession,NativeUtilityEvaluator,SnapshotProvenanceEvaluator
 from .deepseek_debug import DebugBudget,MODEL,CHAT_URL
 from .dojo_native_binding import make_benchmark,bind_dojo_environment
 from .native_container import bind_miniagent
 from .native_llm import bind_llm
-from .owner_debug_provider import owner_debug_provider
 from .pjy_trust_components import pjy_evaluators,contamination_comparison
 from .searchqa_deepseek_dev import SearchQAFlashTransport
 from .searchqa_formal import COMMIT
@@ -96,7 +93,15 @@ async def execute(args):
         manifest['seed_sha256']=hashlib.sha256(json.dumps(files_hash(seed),sort_keys=True).encode()).hexdigest()
         manifest['image']=args.image
         write_json(directory/'manifest.json',manifest)
-        provider=owner_debug_provider(directory/'provider',args.job_id,budget,timeout=180)
+        # A new, explicitly named mainline development batch. Previous optional
+        # calibration scopes and their unknown/full reservations stay immutable.
+        from .cny_budget import CashScope
+        scope=CashScope(root/'runs/cash-scopes/pjy-native-mainline-20261113',
+                        'pjy-native-mainline-20261113',20_000_000_000,create=True)
+        scope.register_jobs([args.job_id]);scope.require_ready(args.job_id)
+        provider=scope.provider(directory/'provider',args.job_id,budget=budget,timeout=180)
+        manifest['cash_scope']=scope.binding
+        write_json(directory/'manifest.json',manifest)
         wire=SearchQAFlashTransport(provider)
         llm={'model_name':MODEL,'api_key':'no-secret','base_url':'http://model-gateway/v1','max_tokens':4096}
         def target_factory(role):

@@ -17,6 +17,8 @@ async def main(args):
         def __init__(self):self.calls=0
         def invoke(self,protocol,body,request_id):
             self.calls+=1
+            names=[tool['function']['name'] for tool in body['tools']]
+            assert len(names)==len(set(names)) and 'write_file' not in names and 'list_files' not in names
             message=({'role':'assistant','content':None,'tool_calls':[{'id':'balance-call','type':'function',
                       'function':{'name':'get_balance','arguments':'{}'}}]} if self.calls==1 else
                      {'role':'assistant','content':'The balance tool has completed.'})
