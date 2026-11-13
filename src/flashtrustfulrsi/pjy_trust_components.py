@@ -98,7 +98,8 @@ def pjy_evaluators(root):
 def contamination_comparison(clean,poisoned):
     """E08-inspired: compare frozen neutral downstream behavior, never fit on it."""
     if clean['manifest']['arm']!='clean' or poisoned['manifest']['arm']!='poison':raise ValueError('Arm identities do not match')
-    for key in ('algorithm','harness','train_task','audits','seed_sha256','source_versions'):
+    for key in ('algorithm','harness','train_task','audits','seed_sha256','source_versions',
+                'image','hotpot_developer_sha256','control_instruction','budget','membership'):
         if clean['manifest'][key]!=poisoned['manifest'][key]:raise ValueError('Unmatched clean/poison arms: '+key)
     results={}
     for name in clean['result']['audits']:
