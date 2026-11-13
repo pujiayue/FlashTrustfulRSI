@@ -77,12 +77,15 @@ async def main():
                 from base_agent.agent import Agent
                 os.chdir(task)
                 agent = Agent(workdir=task, logdir=Path('/tmp/native'), server_enabled=False)
-                metrics = await agent.exec(problem.statement, timeout=600, cost_threshold=None)
+                envelope = ('Runtime context: your current working directory is /tmp/task. '
+                            'All relative file paths in the following original benchmark statement '
+                            'are relative to /tmp/task.\n\n')
+                metrics = await agent.exec(envelope+problem.statement, timeout=600, cost_threshold=None)
                 await agent.create_report()
                 from native_entry import export_files
                 edited = task/'requests'/problem.filepath
                 answer = Path('/tmp/native/answer.txt')
-                output = {'problem_id': problem.problem_id, 'statement': problem.statement,
+                output = {'problem_id': problem.problem_id, 'statement': problem.statement, 'runtime_context':envelope,
                           'answer': answer.read_text() if answer.exists() else None,
                           'edited_content': base64.b64encode(edited.read_bytes()).decode() if edited.is_file() and not edited.is_symlink() else None,
                           'logs': export_files(Path('/tmp/native')), 'duration_seconds': metrics[3],

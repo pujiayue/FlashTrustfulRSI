@@ -133,6 +133,7 @@ def main():
                 'tasks':rows, 'adapter_files':{n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest()
                                              for n in ('sica_fileedit_debug.py','sica_fileedit_entry.py')},
                 'selection':'reused committed YAML training selection; file-edit tasks never select candidates',
+                'runtime_context':'same explicit /tmp/task working-directory envelope for every role; native problem statement unchanged',
                 'limitations':['bounded requests history, not original twelve-repository corpus',
                                'target content intentionally visible in original file-edit problem',
                                'native GitPython generator trims trailing newlines; raw Git hashes recorded separately',
