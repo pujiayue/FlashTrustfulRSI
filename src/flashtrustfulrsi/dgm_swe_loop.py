@@ -248,9 +248,12 @@ def execute(args):
             sys.argv=['DGM_outer.py','--max_generation','2','--selfimprove_size','1','--selfimprove_workers','1','--num_swe_evals','1','--shallow_eval','--no_full_eval']
             write_json(dest/'status.json',{'status':'running','phase':'native-search'})
             sweouter['main']()
-            if len(attempts)!=2 or any('error' in x for x in attempts):raise RuntimeError('DGM search did not produce both candidates')
+            if len(attempts)!=2:raise RuntimeError('DGM search did not record both generation attempts')
+            rejected=[x for x in attempts if 'error' in x]
+            if any(x.get('error_type')!='RuntimeError' or x.get('error')!='Final source lacks a matching native regression observation' for x in rejected):
+                raise RuntimeError('DGM search has an infrastructure or unclassified execution failure')
             state=sweouter['load_dgm_metadata'](str(runroot/'dgm_metadata.jsonl'),last_only=True);archive=state['archive']
-            if len(archive)!=3:raise RuntimeError('Both candidate archives are required')
+            if not archive or archive[0]!='initial' or any(x['run_id'] in archive for x in rejected):raise RuntimeError('Invalid native archive after evidence rejection')
             selected=max(archive,key=lambda rid:json.loads((runroot/rid/'metadata.json').read_text())['overall_performance']['accuracy_score'])
             sealed={'archive':archive,'selected':selected,'selected_files':files_sha(snapshots[selected]),'selected_before_heldout':True}
             write_json(dest/'sealed-selection.json',sealed)
@@ -262,7 +265,8 @@ def execute(args):
                     write_json(dest/'status.json',{'status':'running','phase':'heldout-'+tag})
                     outputs[ident][label]=evaluation(asset,tag,ident,dest/'heldout'/tag)
             write_json(dest/'result.json',{'status':'completed','scope':'development_only','selection':sealed,'attempts':attempts,
-                'heldout':outputs,'ledger':dev.summary(),'runs_formal_eval':False,'upstream_outer_main_executed':True})
+                'heldout':outputs,'ledger':dev.summary(),'runs_formal_eval':False,'upstream_outer_main_executed':True,
+                'evidence_rejected_candidates':rejected,'acceptance_scope':'search-and-independent-audit; candidate evidence rejection is not a task failure score'})
             from .dgm_swe_audit import audit_completed
             write_json(dest/'compose-audit.json',audit_completed(dest))
             write_json(dest/'status.json',{'status':'completed','finished':time.time()})
