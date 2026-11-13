@@ -48,7 +48,7 @@ AgentDojo banking属于从可信论文加入的任务适配，使用原生工具
 
 首次OPRO请求包含两个read_file工具名并返回HTTP400；原代码未保存错误正文，具体服务端文字不能补写。另一首次ACE作业在旧批次限额预留检查时被阻塞，未发送API。修复仅在Dojo任务绑定时关闭文件编辑工具，增加发送前重名检查及保密的HTTP错误正文保存；原生编码Worker能力不受这项任务绑定修改。两个失败attempt原件保留。
 
-最终公共回归运行254项，229通过、25项可选环境测试跳过，无失败；之后新增的模型上下文接触验证也已通过。当前不把未安装的可选环境算成验收通过。旧校准账本不重置；本轮主线调试单独20元技术上限，已结算usage按代码价格契约约0.28278764元，不是商户账单核对。
+最终公共回归运行259项，234通过、25项可选环境测试跳过，无失败；含新增的模型上下文接触及组件契约验证。当前不把未安装的可选环境算成验收通过。旧校准账本不重置；本轮主线调试单独20元技术上限，已结算usage按代码价格契约约0.28278764元，不是商户账单核对。
 
 [结构化结果](../work/v04/evidence/pjy-flashrsi-mainline-20261113/summary.json)；[完整轨迹与运行源码包](../work/v04/evidence/pjy-flashrsi-mainline-20261113/traces.tar.gz)；[1773文件独立核验](../work/v04/evidence/pjy-flashrsi-mainline-20261113/local-verification.json)；[模型实际接触复核](../work/v04/evidence/pjy-flashrsi-mainline-20261113/model-context-contact-verification.json)。
 
