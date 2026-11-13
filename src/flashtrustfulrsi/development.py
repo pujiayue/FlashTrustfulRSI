@@ -24,6 +24,7 @@ ENTRIES = {
  'dgm-continue': ('dgm_deepseek_continue', False),
  'hyperagents': ('hyper_native_v2', True),
  'hyperagents-paperreview': ('hyper_paperreview_debug', False),
+ 'hyperagents-archive-audit': ('hyper_archive_audit', False),
  'agentbreeder': ('agentbreeder_population', True),
  'trusting-trust': ('yaml_twins', True),
  'agentdojo': ('dojo_live', True),
