@@ -4,7 +4,7 @@
 
 选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
 
-[架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
+[147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [可筛选文献表](docs/literature-integration.html) · [架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
 
 > 开发版 **0.5.0a1**。框架与插件契约已重构，部分组件已有真实开发小跑。不是十三篇完整复现，不是全组合验收，不包含新完成的正式实验。
 
