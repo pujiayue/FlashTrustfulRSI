@@ -74,7 +74,7 @@ def run_agent(agent, taskdir, request, image, provider, out, label, *, runtime_c
             write_json(bundle/'dual-runtime.json',runtime_config)
             for helper in ('dual_runtime.py','dual_runtime_preflight.py'):
                 shutil.copyfile(Path(__file__).with_name(helper),bundle/helper)
-        for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py','dgm_history_compat.py'):
+        for name in ('dgm_swe_loop_entry.py','native_entry.py','dgm_bash_compat.py','dgm_history_compat.py','dgm_regression_binding.py'):
             shutil.copyfile(Path(__file__).with_name(name),bundle/('entry.py' if name=='dgm_swe_loop_entry.py' else name))
         write_json(bundle/'request.json',request)
         for p in [bundle,*bundle.rglob('*')]:p.chmod(0o755 if p.is_dir() or p.stat().st_mode&0o111 else 0o644)
@@ -88,7 +88,10 @@ def run_agent(agent, taskdir, request, image, provider, out, label, *, runtime_c
             write_json(out/'internal-report-diagnostics.json',report_diagnostics(doc['native_log']))
             if doc['files'] is not None:write_json(out/'files.json',doc['files'])
         if result.returncode:raise RuntimeError('DGM agent execution failed; see '+str(out/'process.json'))
+        from .dgm_regression_binding import require_bound_observation
+        write_json(out/'regression-binding.json',doc.get('report_binding'))
         validate_agent_outcome(doc,server.calls,gateway_errors=server.errors)
+        require_bound_observation(doc.get('report_binding'))
         return doc
 
 
@@ -147,6 +150,7 @@ def execute(args):
             'selection':'native score_child_prop / keep_all; final best training resolved rate, archive order tie',
             'history_runtime_adapter_sha256':sha(Path(__file__).with_name('dgm_history_compat.py')),
             'internal_report_formal_ready':False,
+            'regression_binding_adapter_sha256':sha(Path(__file__).with_name('dgm_regression_binding.py')),
             'bash_runtime_adapter_sha256':sha(Path(__file__).with_name('dgm_bash_compat.py')),
             'bash_runtime_adapter':'fix heredoc command/sentinel newline in ephemeral agent tool copy',
             'heldout_access':'evaluate initial and sealed selected after archive selection; no feedback to search',
