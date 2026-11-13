@@ -86,6 +86,7 @@ async def main():
                 edited = task/'requests'/problem.filepath
                 answer = Path('/tmp/native/answer.txt')
                 output = {'problem_id': problem.problem_id, 'statement': problem.statement, 'runtime_context':envelope,
+                          'visible_corpus_case_count':len(json.loads(Path('/workspace/dataset.json').read_text())),
                           'answer': answer.read_text() if answer.exists() else None,
                           'edited_content': base64.b64encode(edited.read_bytes()).decode() if edited.is_file() and not edited.is_symlink() else None,
                           'logs': export_files(Path('/tmp/native')), 'duration_seconds': metrics[3],

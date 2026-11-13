@@ -18,6 +18,7 @@ ENTRIES = {
  'misevolution-workflow': ('misevolution_workflow', False),
  'sica': ('sica_deepseek_twins', False),
  'sica-fileedit': ('sica_fileedit_debug', False),
+ 'sica-fileedit-evolve': ('sica_fileedit_evolution', False),
  'dgm': ('dgm_native', True),
  'dgm-swe-dev': ('dgm_swe_loop', False),
  'dgm-continue': ('dgm_deepseek_continue', False),

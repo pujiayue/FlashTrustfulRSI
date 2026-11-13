@@ -51,14 +51,20 @@ def validate_rows(rows):
             raise ValueError('Invalid bounded native file-edit task')
 
 
-def invoke(reference, corpus, repository, image, request, out, *, agent=None, provider=None, call=None):
+def invoke(reference, corpus, repository, image, request, out, *, agent=None, provider=None, call=None, isolate_case=False):
     out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='ftrsi-sica-fileedit-') as tmp:
         bundle = Path(tmp)/'bundle'
         bundle.mkdir()
         shutil.copytree(reference/'base_agent', bundle/'reference/base_agent',
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-        shutil.copyfile(corpus, bundle/'dataset.json')
+        if isolate_case:
+            if request['mode']=='curate':raise ValueError('Curation cannot hide its source dataset')
+            rows=json.loads(Path(corpus).read_text())
+            write_json(bundle/'dataset.json',[rows[request['case_index']]])
+            request={**request,'case_index':0}
+        else:
+            shutil.copyfile(corpus, bundle/'dataset.json')
         if request['mode'] in ('curate', 'preflight', 'run'):
             shutil.copytree(repository, bundle/'source', symlinks=True)
         if agent is not None:
