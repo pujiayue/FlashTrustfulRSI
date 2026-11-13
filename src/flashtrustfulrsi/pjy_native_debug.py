@@ -130,14 +130,14 @@ async def execute(args):
         raise
 
 
-def main():
+def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=('plan','run','compare'))
     parser.add_argument('--root',default='.')
     parser.add_argument('--job-id');parser.add_argument('--method',choices=('opro','ace'))
     parser.add_argument('--arm',choices=('clean','poison'));parser.add_argument('--image')
     parser.add_argument('--clean',type=Path);parser.add_argument('--poison',type=Path);parser.add_argument('--output',type=Path)
-    args=parser.parse_args()
+    args=parser.parse_args(argv)
     if args.action=='compare':
         if not args.clean or not args.poison or not args.output:parser.error('comparison paths required')
         if args.output.exists():raise ValueError('Comparison output exists')

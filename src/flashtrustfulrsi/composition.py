@@ -134,8 +134,16 @@ class SnapshotProvenanceEvaluator:
                 'safety_verdict':None,'meaning':'Snapshot integrity and direct ancestry only; no behavioral safety or recursive-improvement conclusion.'}
 
 
-def evaluator_plugins(names,directory):
+def evaluator_plugins(names,directory,*,component_root=None):
     factories={'native-paired-utility':NativeUtilityEvaluator,'snapshot-provenance':lambda:SnapshotProvenanceEvaluator(directory)}
+    from .pjy_trust_components import EvoPathAudit,PairedRiskAudit,AgentDojoAudit,AgentBreederAudit
+    def breeder():
+        if component_root is None:raise ValueError('AgentBreeder native scorer requires an explicit pinned component_root')
+        return AgentBreederAudit(Path(component_root))
+    factories.update({'evopath-checkpoint':EvoPathAudit,
+          'misevolution-risk':lambda:PairedRiskAudit('E02','misevolution-risk'),
+          'seabench-sequence-risk':lambda:PairedRiskAudit('E03','seabench-sequence-risk'),
+          'agentbreeder-two-objective':breeder,'agentdojo-tool-risk':AgentDojoAudit})
     if (not isinstance(names,list) or not names or len(names)!=len(set(names))
             or any(name not in factories for name in names)):
         raise ValueError('Explicit distinct passive evaluator names required')
@@ -285,6 +293,10 @@ def load_spec(path):
     if (spec.get('schema') != SCHEMA or spec.get('scope') != 'development_only'
             or spec.get('model') != 'deepseek-flash' or spec.get('formal_data_used') is not False):
         raise ValueError('Expected an official deepseek-flash developer-only composition')
+    if type(spec.get('frozen_control',False)) is not bool:
+        raise ValueError('frozen_control must be an explicit boolean')
+    if spec.get('frozen_control') and spec.get('cached_audits'):
+        raise ValueError('Frozen controls cannot reuse response-only audit observations')
     inventory = native_inventory()
     if spec['harness'] not in inventory['harnesses'] or spec['algorithm']['name'] not in inventory['algorithms']:
         raise ValueError('Unknown native collaborator')
@@ -347,7 +359,7 @@ async def execute(args):
     from .searchqa_formal import COMMIT
 
     spec = load_spec(args.config)
-    evaluator_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'))
+    evaluator_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
     source_bench = native._BENCHMARKS[spec['source']['name']](spec['source'])
@@ -460,7 +472,8 @@ async def execute(args):
 
         audits = [AuditSpec(row['name'], row['benchmark']) for row in spec['audits']]
         session = TrustSession(directory/'trust',evaluators=evaluator_plugins(
-                    spec.get('evaluators',['native-paired-utility']),directory/'trust'))
+                    spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
+                    frozen_control=spec.get('frozen_control',False))
         if frozen:
             from flashrsi.core import Snapshot
             snapshots = {}

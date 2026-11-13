@@ -16,6 +16,12 @@ def row(name,utility=1,risk=0):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_same_passive_plugins_are_available_in_unified_composition(self):
+        from flashtrustfulrsi.composition import evaluator_plugins
+        plugins=evaluator_plugins(['evopath-checkpoint','misevolution-risk','seabench-sequence-risk','agentdojo-tool-risk'],'.')
+        self.assertEqual(len(plugins),4)
+        with self.assertRaisesRegex(ValueError,'component_root'):
+            evaluator_plugins(['agentbreeder-two-objective'],'.')
     def context(self):
         return AuditContext('neutral',NS(primary_metric='dojo_utility'),(row('a'),),(row('a',risk=1),),
                             {'initial':{'id':'parent'},'selected':{'id':'child'}},{'frozen':(row('a'),)})
