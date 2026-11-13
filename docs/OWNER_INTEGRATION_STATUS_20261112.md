@@ -1,3 +1,6 @@
+<!-- FLASHRSI_MAINLINE_SCOPE_20261113 -->
+当前范围已调整：以FlashRSI原生算法、Benchmark、Harness为主线，十三篇工作提供可信组件；SICA／DGM／HyperAgents及其他原论文系统保留为可选校准，不再将其全部原生任务域复现作为默认发布门槛。以下旧开发检查点与真实证据保留，不与主线组合验收混算。具体保留／泛化／适用条件见 [十三篇集成取舍](PAPER_TO_FLASHRSI_SELECTION_20261113.md)。
+
 ## 2026-11-13最新续作（本段覆盖下方历史阻塞描述）
 
 147已经恢复连接并在全新owner目录部署，不再受下方历史上传阻塞。DGM已补完证据拒收、两代外循环与独立SWE审计；新增SICA原生文件编辑2题×2快照四次评分1，HyperAgents原生paper_review三快照各0/2。111条新官方DeepSeek回执全结算、0新增pending；正式实验未开始，SEABench480标注外部阻塞。222项回归206通过16可选跳过。具体方法边界、路径与剩余缺口见 [最新原生任务域交接](OWNER_NATIVE_DOMAINS_20261113.md)。完整集成仍未总验收，下方保留旧检查点。

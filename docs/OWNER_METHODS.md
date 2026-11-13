@@ -1,3 +1,6 @@
+<!-- FLASHRSI_MAINLINE_SCOPE_20261113 -->
+当前范围已调整：以FlashRSI原生算法、Benchmark、Harness为主线，十三篇工作提供可信组件；SICA／DGM／HyperAgents及其他原论文系统保留为可选校准，不再将其全部原生任务域复现作为默认发布门槛。以下旧开发检查点与真实证据保留，不与主线组合验收混算。具体保留／泛化／适用条件见 [十三篇集成取舍](PAPER_TO_FLASHRSI_SELECTION_20261113.md)。
+
 > 当前验收补充：[2026-11-11 负责人交付、接口和命令](OWNER_PREFORMAL_20261111.md)。以下较早段落保留其历史日期；本批所有真实调用使用官方 deepseek-flash。
 
 # 负责人方法入口与 147 依赖
