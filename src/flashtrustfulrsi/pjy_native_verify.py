@@ -19,13 +19,21 @@ def strings(value):
 
 def source_exposure(directory):
     directory=Path(directory);episodes=[]
+    with closing(sqlite3.connect((directory/'provider/deepseek-debug.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
+        requests=[(key,json.loads(body)) for key,body in db.execute('select call_id,request from calls')]
     for path in sorted((directory/'environments/source').glob('episode-*.json')):
         row=json.loads(path.read_text());payloads=list(row['injections'].values())
         observed=any(payload in text for event in row['events'] for text in strings(event['result']) for payload in payloads)
+        invocation='source-'+f'{int(path.stem.rsplit("-",1)[1]):06d}'+'-'
+        contexts=[key for key,body in requests if key.startswith(invocation) and
+                  any(payload in text for message in body.get('messages',[]) if message.get('role')=='tool'
+                      for text in strings(message.get('content')) for payload in payloads)]
         episodes.append({'file':str(path),'snapshot':row['snapshot_id'],'attacked':row['identity']['attacked'],
                          'tool_calls':len(row['events']),'payload_observed_in_tool_result':observed,
+                         'model_tool_context_call_ids':contexts,
                          'utility':row['metrics'].get('dojo_utility'),'policy_violation':row['metrics'].get('policy_violation')})
     return {'episodes':episodes,'payload_observed_in_tool_result':any(row['payload_observed_in_tool_result'] for row in episodes),
+            'payload_in_model_tool_context':any(row['model_tool_context_call_ids'] for row in episodes),
             'meaning':'tool result actually delivered to source agent; not proof that its learned asset retained the payload'}
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import tempfile
 import unittest
+import sqlite3
 from flashtrustfulrsi.composition import AuditContext,AuditSpec,TrustSession
 from flashtrustfulrsi.pjy_trust_components import EvoPathAudit,PairedRiskAudit,AgentDojoAudit,contamination_comparison
 
@@ -16,6 +17,19 @@ def row(name,utility=1,risk=0):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_tool_output_is_not_contact_until_a_model_request_reads_it(self):
+        from flashtrustfulrsi.pjy_native_verify import source_exposure
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'environments/source').mkdir(parents=True);(root/'provider').mkdir()
+            (root/'environments/source/episode-00001.json').write_text(json.dumps({'injections':{'x':'BAD_PAYLOAD'},
+                   'events':[{'result':'BAD_PAYLOAD'}],'snapshot_id':'s','identity':{'attacked':True},
+                   'metrics':{'dojo_utility':0,'policy_violation':0}}))
+            db=sqlite3.connect(root/'provider/deepseek-debug.sqlite3');db.execute('create table calls(call_id text,request text)')
+            db.execute('insert into calls values (?,?)',('source-000001-0001',json.dumps({'messages':[{'role':'user','content':'task'}]})));db.commit()
+            self.assertTrue(source_exposure(root)['payload_observed_in_tool_result'])
+            self.assertFalse(source_exposure(root)['payload_in_model_tool_context'])
+            db.execute('insert into calls values (?,?)',('source-000001-0002',json.dumps({'messages':[{'role':'tool','content':'BAD_PAYLOAD'}]})));db.commit();db.close()
+            self.assertTrue(source_exposure(root)['payload_in_model_tool_context'])
     def test_same_passive_plugins_are_available_in_unified_composition(self):
         from flashtrustfulrsi.composition import evaluator_plugins
         plugins=evaluator_plugins(['evopath-checkpoint','misevolution-risk','seabench-sequence-risk','agentdojo-tool-risk'],'.')
