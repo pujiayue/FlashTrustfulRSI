@@ -21,10 +21,11 @@ class NativeSandbox(DockerSandbox):
 
 
 class InferenceSocket:
-    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=()):
+    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=(),tool_handler=None):
         self.path=Path(path);self.invoke=invoke;self.prefix=request_prefix;self.max_calls=max_calls;self.calls=0
         self.model=model
         self.allowed_models={model,*model_aliases}
+        self.tool_handler=tool_handler
         self.errors=[]
     def __enter__(self):
         owner=self
@@ -33,10 +34,13 @@ class InferenceSocket:
             def do_POST(self):
                 try:
                     protocols={'/v1/chat/completions':'chat','/v1/responses':'responses'}
-                    if self.path not in protocols:raise ValueError('Unsupported inference route')
+                    if self.path not in protocols and not (self.path=='/environment/tool' and owner.tool_handler is not None):raise ValueError('Unsupported inference route')
                     n=int(self.headers.get('Content-Length','0'))
                     if not 0<n<=2*1024*1024:raise ValueError('Request size outside contract')
                     body=json.loads(self.rfile.read(n))
+                    if self.path=='/environment/tool':
+                        data=json.dumps(owner.tool_handler(body)).encode();self.send_response(200)
+                        self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
                     if body.get('model') not in owner.allowed_models or body.get('stream'):raise ValueError('Unsupported model or streaming')
                     if owner.calls>=owner.max_calls:raise ValueError('Invocation request limit exceeded')
                     owner.calls+=1
@@ -95,10 +99,15 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
         sequence+=1;call=f'{role}-{sequence:06d}';out=dest/call;out.mkdir(exist_ok=True)
         edit_inputs={str(p.relative_to(working_dir)):{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'mode':p.stat().st_mode&0o777}
             for p in sorted(Path(working_dir).rglob('*')) if p.is_file()} if working_dir is not None else None
+        environment_context=getattr(instance,'_trust_environment_context',None)
+        environment=environment_context.get() if environment_context is not None else None
+        if environment is not None and working_dir is not None:raise ValueError('Task environments cannot be exposed to an editing worker')
         frozen={'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':dict(instance.config),'editing':working_dir is not None,'edit_inputs':edit_inputs}
+        if environment is not None:frozen['environment']=environment.identity
         signature=hashlib.sha256(json.dumps(frozen,sort_keys=True,default=dict).encode()).hexdigest()
         cached=out/'result.json'
         if cached.exists():
+            if environment is not None:raise ValueError('Stateful simulator invocations require a fresh isolated episode; do not replay response-only caches')
             stored=json.loads(cached.read_text())
             if stored['input_sha256']!=signature:raise ValueError('Invocation replay changed')
             document=stored['document']
@@ -106,6 +115,7 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
             write_json(out/'input.json',frozen)
             with tempfile.TemporaryDirectory(prefix='ftrsi-native-') as temp:
                 root=Path(temp);bundle=root/'bundle';bundle.mkdir();shutil.copytree(instance.files_dir,bundle/'harness')
+                if environment is not None:environment.install(bundle/'harness')
                 if working_dir is not None:shutil.copytree(working_dir,bundle/'edit')
                 config=instance.config
                 request={'question':prompt,'llm_config':dict(config['llm']),'web_config':dict(config.get('web',{})),
@@ -118,7 +128,8 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
                     if path.is_file() and path.is_relative_to(bundle/'edit') and not original_mode&stat.S_IWUSR:
                         mode&=~0o222
                     path.chmod(mode)
-                with InferenceSocket(root/'model.sock',provider.invoke,call,model=config['llm']['model_name']) as server:
+                with InferenceSocket(root/'model.sock',provider.invoke,call,model=config['llm']['model_name'],
+                                     tool_handler=environment.call if environment is not None else None) as server:
                     sandbox=NativeSandbox(image=image,model_socket=root/'model.sock')
                     result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-native-'+call,
                         workdir=bundle,timeout=config.get('timeout',1800))

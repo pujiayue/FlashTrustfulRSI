@@ -9,7 +9,7 @@ import argparse
 import asyncio
 from collections.abc import Mapping
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import importlib
 import json
@@ -83,6 +83,7 @@ class AuditContext:
     before: tuple
     after: tuple
     snapshots: Mapping
+    controls: Mapping = field(default_factory=dict)
 
 
 class NativeUtilityEvaluator:
@@ -176,10 +177,11 @@ class TrustSession:
     of the optimizer's object graph.
     """
 
-    def __init__(self, directory, *, evaluators=None):
+    def __init__(self, directory, *, evaluators=None, frozen_control=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=False)
         self.evaluators = tuple(evaluators) if evaluators is not None else (NativeUtilityEvaluator(),)
+        self.frozen_control = frozen_control
         if not self.evaluators or len({item.name for item in self.evaluators}) != len(self.evaluators):
             raise ValueError('Distinct evaluator plugin names required')
 
@@ -214,6 +216,8 @@ class TrustSession:
     async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *, events=(), cached_pairs=None):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
         audits=tuple(audits)
+        if self.frozen_control and cached_pairs is not None:
+            raise ValueError('Frozen-control sessions require fresh independent role executions')
         names=[audit.name for audit in audits]
         if (not names or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',name) for name in names) or len(names)!=len(set(names))):
             raise ValueError('Distinct safe audit output names required')
@@ -254,7 +258,20 @@ class TrustSession:
                     raise ValueError('Independent audit changed a frozen snapshot')
             if any(row.status!='finished' for rows in pair.values() for row in rows):
                 raise ValueError('Incomplete audit trajectories; see archived native rows')
-            context = AuditContext(audit.name, benchmark, tuple(pair['initial']), tuple(pair['selected']), frozen)
+            controls={}
+            if self.frozen_control:
+                target=target_factory(f'{audit.name}-frozen')
+                if target.snapshot.id!=initial.id:raise ValueError('No-update control did not reopen the native seed')
+                target.update(initial)
+                target.set_scope({name:'r' for name in target.component_rules})
+                rows=benchmark.grade(await target.rollout(splits['test'],snapshot=initial))
+                write_json(self.directory/f'{audit.name}-frozen.json',[_trajectory_record(row) for row in rows])
+                if (tuple(row.task for row in rows)!=tuple(splits['test']) or any(row.status!='finished' for row in rows)):
+                    raise ValueError('Incomplete or misaligned frozen no-update control')
+                if any(digest(self.directory/f'{key}.json')!=meta['sha256'] for key,meta in frozen.items()):
+                    raise ValueError('No-update control changed a frozen snapshot')
+                controls['frozen']=tuple(rows)
+            context = AuditContext(audit.name, benchmark, tuple(pair['initial']), tuple(pair['selected']), frozen, controls)
             plugin_results = {item.name: item.evaluate(context) for item in self.evaluators}
             write_json(self.directory/f'{audit.name}-evaluators.json', plugin_results)
             results[audit.name] = plugin_results
