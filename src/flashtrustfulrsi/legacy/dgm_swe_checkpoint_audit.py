@@ -64,7 +64,7 @@ def execute(args):
                     doc=run_agent(snapshots['initial' if role=='initial' else selected],path,{'problem_statement':task['problem_statement'],'instance_id':ident,'self_improve':False},image,provider,dest/'invocations'/label,label,runtime_config=config)
                 if not doc['patch'].strip():raise RuntimeError('Empty patch in independent audit; no zero imputation')
                 out=dest/'heldout'/label;out.mkdir(parents=True);score=out/'score';patch=dest/'invocations'/label/'candidate.patch'
-                env=dict(os.environ);env.pop('DEEPSEEK_API_KEY',None);env['PYTHONPATH']=str(Path(__file__).parent.parent)+':'+str(root/'runs/owner-preformal-20261111f/swe-overlay')+':'+str(root/'runs/owner-preformal-20261111f/swe-bench-dc4c087')
+                env=dict(os.environ);env.pop('DEEPSEEK_API_KEY',None);env['PYTHONPATH']=str(Path(__file__).resolve().parents[2])+':'+str(root/'runs/owner-preformal-20261111f/swe-overlay')+':'+str(root/'runs/owner-preformal-20261111f/swe-bench-dc4c087')
                 cmd=[str(root.parent/'runtime-deps-20261107/agentbreeder/bin/python'),'-m','flashtrustfulrsi.dgm_swe_score','--task',str(data[ident]['task']),'--output',str(score),'--image',images[ident],'--arm','candidate','--patch',str(patch)]
                 result=subprocess.run(cmd,env=env,text=True,capture_output=True,timeout=2000);write_json(out/'scorer-process.json',{'returncode':result.returncode,'stderr':result.stderr})
                 if result.returncode:raise RuntimeError('Independent native score failed')

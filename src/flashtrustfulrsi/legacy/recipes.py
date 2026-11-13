@@ -31,7 +31,7 @@ def digest(path):
 
 
 def package_fingerprint():
-    return {p.name:digest(p) for p in sorted(Path(__file__).parent.glob('*.py'))}
+    return {str(p.relative_to(Path(__file__).parent.parent)):digest(p) for p in sorted(Path(__file__).parent.parent.rglob('*.py'))}
 
 
 def load_recipe(path):

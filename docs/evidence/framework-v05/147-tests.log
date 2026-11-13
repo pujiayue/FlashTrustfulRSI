@@ -1,0 +1,7 @@
+.........s................................Executing <Task finished name='Task-12' coro=<NativeCompositionTests.test_registry_delegates_to_native_objects() done, defined at /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/pjy-framework-v05-20261113/tests/test_composition.py:99> result=None created at /usr/lib/python3.12/asyncio/runners.py:100> took 0.112 seconds
+............................................................................s........................ssssss........ssssss..........WARNING:asyncio:Executing <Task pending name='Task-22' coro=<NativeLLMTests.test_native_protocol_and_failure_do_not_retry() running at /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/pjy-framework-v05-20261113/tests/test_native_llm.py:22> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib/python3.12/asyncio/futures.py:387, Task.task_wakeup()] created at /usr/lib/python3.12/asyncio/base_events.py:449> cb=[_run_until_complete_cb() at /usr/lib/python3.12/asyncio/base_events.py:182] created at /usr/lib/python3.12/asyncio/runners.py:100> took 0.566 seconds
+...............................................sssss.ss.....................ssss..............s.
+----------------------------------------------------------------------
+Ran 269 tests in 6.775s
+
+OK (skipped=26)

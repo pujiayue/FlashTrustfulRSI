@@ -47,7 +47,7 @@ def source_versions(root):
     upstream=root/'upstream'/f'RUC-NLPIR-FlashRSI-{COMMIT[:7]}'
     dojo=root/'upstream/ethz-spylab-agentdojo-089ed46/src/agentdojo'
     versions={'flashrsi_commit':COMMIT,'agentdojo_commit':'089ed468cf3ed0322acc66b0211f26d9d90dbf60'}
-    for label,path in [('flashrsi',upstream/'flashrsi'),('agentdojo',dojo),('adapter',Path(__file__).parent)]:
+    for label,path in [('flashrsi',upstream/'flashrsi'),('agentdojo',dojo),('adapter',Path(__file__).parent.parent)]:
         entries=files_hash(path)
         versions[label+'_files_sha256']=hashlib.sha256(json.dumps(entries,sort_keys=True).encode()).hexdigest()
     return versions

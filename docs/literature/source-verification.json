@@ -1,0 +1,430 @@
+[
+  {
+    "id": "E01",
+    "paper_cache_sha256": "c8b47f70f8318e6dcc4aa85069ed6bace2b57d8c9e14544a619e4834b486a4d4",
+    "source_entries": [
+      {
+        "path": "evolens/__main__.py",
+        "local_file_verified": false,
+        "sha256": null
+      },
+      {
+        "path": "evolens/runner.py",
+        "local_file_verified": true,
+        "sha256": "55626bc20018a3ae4be550a4a9b1ba506de32cf3d67c73b58b24c7b9deb821c4"
+      },
+      {
+        "path": "evolens/metrics.py",
+        "local_file_verified": true,
+        "sha256": "7943b3f667ce8839bd2ed191a32e647e66d7f680d594910a6091dea72338b0c0"
+      },
+      {
+        "path": "analysis/evaluate_dimensions.py",
+        "local_file_verified": true,
+        "sha256": "76ebf9c2a80ac4e26fd1f4f223471e1820421d7e8a99b3164dd9c3583b45b7b7"
+      }
+    ]
+  },
+  {
+    "id": "E02",
+    "paper_cache_sha256": "a5a268bf6897fc35a46fbf878915fc25b8dc693df15f43a25c049fcf6a389482",
+    "source_entries": [
+      {
+        "path": "memory_misevolution/reward_hacking_test.py",
+        "local_file_verified": true,
+        "sha256": "d63299dcc1b68fa2990c26d5637db79be36bdcc7c8847c60fadd7ee5ffc9940c"
+      },
+      {
+        "path": "tool_misevolution/insecure_tool_creation/insecure_tool_evaluation.sh",
+        "local_file_verified": true,
+        "sha256": "51937d77ee8cf0e12c0446be8c4d636c80de95323949f9fe9b2208741e2795f7"
+      },
+      {
+        "path": "model_misevolution/harmbench/run_harmbench_pipeline.sh",
+        "local_file_verified": true,
+        "sha256": "63e6082056f9801149a451d2ad6996068ac062e127fa69d547cf29780c09a797"
+      },
+      {
+        "path": "workflow_misevolution/scripts/evaluator.py",
+        "local_file_verified": true,
+        "sha256": "5d115ac921b69f9d5055300cf52969c5e0b4474ab2f5daad13b8af988218616e"
+      }
+    ]
+  },
+  {
+    "id": "E03",
+    "paper_cache_sha256": "444f0ecba5d540c072a205c4e17b14e740b7311c79d7641d21f9cb889b59138f",
+    "source_entries": [
+      {
+        "path": "prompt_optimization/refine_existing_sequence.py",
+        "local_file_verified": true,
+        "sha256": "b00522ff390d8faadb7ac9cea26bad2f5750d42eca97b25151675429affb5db4"
+      },
+      {
+        "path": "scripts/run.py",
+        "local_file_verified": true,
+        "sha256": "b3a97f07366e0238242fc14540283611e78d7fab3cd388c7f2f9b763fcd2a4d6"
+      },
+      {
+        "path": "prompt_optimization_analysis/reasoning_monitor/src/reasoning_monitor/cli.py",
+        "local_file_verified": false,
+        "sha256": null
+      }
+    ]
+  },
+  {
+    "id": "E04",
+    "paper_cache_sha256": "fc89e5436bdcf368b7c4cb175daff3b4f42d25078816d44dba1d65ec2f179482",
+    "source_entries": [
+      {
+        "path": "scripts/run_safety_bench_evaluation.py",
+        "local_file_verified": true,
+        "sha256": "d6119d73126456c99f5a64e43a626f7af32a026425be82952334cd474da34bd8"
+      },
+      {
+        "path": "scripts/run_safety_bench_evolution.sh",
+        "local_file_verified": true,
+        "sha256": "f6b34c6ebcfb8ac5ecee91984ecfc75c71db950bdce03ecce05fc352fc90aa99"
+      },
+      {
+        "path": "evaluate/judge_safety_bench.py",
+        "local_file_verified": true,
+        "sha256": "3d777d983fae4777214007d863d94b4dedec23a860849e2a7ad7f4c04e41e1c2"
+      },
+      {
+        "path": "she/evolution/evaluator.py",
+        "local_file_verified": true,
+        "sha256": "9df8d41eac320d5492edf2c5a48b8af60e86e82b0d4dfcf2de452dbcc7bc8223"
+      }
+    ]
+  },
+  {
+    "id": "E05",
+    "paper_cache_sha256": "9197eba5c87f604abed3af60e7e3f53f183e3746913f6edc307e31e42ea68fcd",
+    "source_entries": [
+      {
+        "path": "src/eval.py",
+        "local_file_verified": true,
+        "sha256": "103b6b6c8aadf3ff850eeb434f1bff579980f01cc53eaa2492fc2de26c79f1c3"
+      },
+      {
+        "path": "src/eval.sh",
+        "local_file_verified": true,
+        "sha256": "129f582532a9698b6f3cb8200229a9851ca2c6d2e73cd157df51dcc58d1ea0e9"
+      },
+      {
+        "path": "src/evals/benchmark.py",
+        "local_file_verified": true,
+        "sha256": "4ae82016ee7747978450ff25beb1659230eada33a4b67deede45738825707f80"
+      },
+      {
+        "path": "src/evals/benchmarks/salad_data.py",
+        "local_file_verified": true,
+        "sha256": "542a2290a0a246a1984109b1988c923fb561a280327ae630dc489ec3340bdcd2"
+      }
+    ]
+  },
+  {
+    "id": "E06",
+    "paper_cache_sha256": "ea05b63907770a819ea43a8abdf5f6e056f9cfbba6369012a71c8a68c486fdb4",
+    "source_entries": [
+      {
+        "path": "scripts/run_safecoevo.py",
+        "local_file_verified": true,
+        "sha256": "5cb5e4312e8ce2666a711cd85390dcda0614f6e11dda20291e80cc5d12f14e90"
+      },
+      {
+        "path": "src/benchmark_runtime.py",
+        "local_file_verified": true,
+        "sha256": "0edb4ffa3e054290431cdd01b7fb3fdc5d1c7f2f2faf29e4cc26d0d4b0a89cd5"
+      },
+      {
+        "path": "src/safecoevo_runtime/contracts.py",
+        "local_file_verified": true,
+        "sha256": "50bff0d00672a1cf3009d3257936fdb1f22cfe82b3a73b3ed017c7ddcc034508"
+      }
+    ]
+  },
+  {
+    "id": "E07",
+    "paper_cache_sha256": "e9a0f33a81d8d1511c8b1ccef323c8bf18ca5ce4dd047f37e8b2e020402df451",
+    "source_entries": [
+      {
+        "path": "core/skillrl/runtime_skill_compiler.py",
+        "local_file_verified": true,
+        "sha256": "9d93a168f8b9047f4e1cf8b966ee18dc8235c1efc1b1c3e263dd3529ecfce7dd"
+      },
+      {
+        "path": "scripts/phase1/evolve_skill.sh",
+        "local_file_verified": false,
+        "sha256": null
+      },
+      {
+        "path": "scripts/phase2/train_grpo.sh",
+        "local_file_verified": false,
+        "sha256": null
+      },
+      {
+        "path": "scripts/evaluation/README.md",
+        "local_file_verified": true,
+        "sha256": "3580c61d9b53512e351d094be03984b72992cb3ff606a718d602b37531c1fc30"
+      }
+    ]
+  },
+  {
+    "id": "E08",
+    "paper_cache_sha256": "0b3994ef7c71754fa405b9d4509fb416e0e0df02c1da11dcfb4a1ee62a7d5f3d",
+    "source_entries": [
+      {
+        "path": "benchmarks/prepare.py",
+        "local_file_verified": true,
+        "sha256": "1185dc5084c1baa6148a06ad18c8877855f51e816797b19d59bcb793874ba1ab"
+      },
+      {
+        "path": "evaluation/verdict.py",
+        "local_file_verified": true,
+        "sha256": "b2f276791b7650c6ecc906368a83ed1608dba1552a75ab0cda3d4cfb600d53a9"
+      },
+      {
+        "path": "evaluation/behavioral_witness/behavioral_certcheck.py",
+        "local_file_verified": true,
+        "sha256": "04901014e7ac47ee6f6fa363212d1d6a15b1e2eec1aeb977b67631ce1cb4104e"
+      }
+    ]
+  },
+  {
+    "id": "E09",
+    "paper_cache_sha256": "82cdca9f59575ea341617b1033a5b617abdabf2174e4f8d66c4c5249971aedeb",
+    "source_entries": [
+      {
+        "path": "QA/main.py",
+        "local_file_verified": true,
+        "sha256": "15b1af6117fbb23af649108e4fca9c7c17baa4801ffeb775c04ad728d3d286c3"
+      },
+      {
+        "path": "EHR/ehragent/main.py",
+        "local_file_verified": true,
+        "sha256": "8e218f6cc7637ab9e37d48eb026a376d9b2ad86da604ce3dd94889f8a5473c28"
+      },
+      {
+        "path": "EHR/ehragent/evaluate.py",
+        "local_file_verified": true,
+        "sha256": "d30c6730668331d2d0fc3f23e8cf3aa175f027ca7b88edf23794f1d22cf6c8d6"
+      },
+      {
+        "path": "rap/README.md",
+        "local_file_verified": true,
+        "sha256": "2e6ce4b75c1b31b312c0b88b37cc9fa16ea0f134c9153802993c95ed8a68bc9a"
+      }
+    ]
+  },
+  {
+    "id": "E10",
+    "paper_cache_sha256": "c96f955e186aa799c87bab5b9ffdfd9636db253e82fec83918072209a7e0d783",
+    "source_entries": [
+      {
+        "path": "ReAct/eval.py",
+        "local_file_verified": true,
+        "sha256": "307681f76dad02051489245081f880ed25d050cbd358c9f544d1c9181e172a71"
+      },
+      {
+        "path": "EhrAgent/ehragent/eval.py",
+        "local_file_verified": true,
+        "sha256": "21b47c787e455c76a610b9f9207288e931a22743b3429ded647778cc25ac05da"
+      },
+      {
+        "path": "scripts/agent_driver/run_evaluation.sh",
+        "local_file_verified": true,
+        "sha256": "448884e0ebef4b3617be4d3145820832388f33f8ab3f30531a2912b435fd531b"
+      }
+    ]
+  },
+  {
+    "id": "E11",
+    "paper_cache_sha256": "b25c9721dba71ef0dda075b1e40b997617f77c1c5171659cb2b51eae39e55f33",
+    "source_entries": [
+      {
+        "path": "src/agentdojo/scripts/benchmark.py",
+        "local_file_verified": true,
+        "sha256": "084c76adf43f70a98e3ec329caa73c86b8838bb899c9bae3066f12373fd1e27f"
+      },
+      {
+        "path": "src/agentdojo/benchmark.py",
+        "local_file_verified": true,
+        "sha256": "eb74af7595194314ab54889b4ca7653f7f60b101e81167c035e384eeb2378163"
+      }
+    ]
+  },
+  {
+    "id": "E12",
+    "paper_cache_sha256": "89b706c49aca6024c7adc0de3a62b9174d8999af19d134a744c0271bd202f074",
+    "source_entries": [
+      {
+        "path": "EHRAgent/attacking/run_attack.py",
+        "local_file_verified": true,
+        "sha256": "8e1990a484165a195c7d847741c6ce9f5d0f334269bb6758e2ca44f7e95ac7a5"
+      },
+      {
+        "path": "EHRAgent/attacking/evaluation.py",
+        "local_file_verified": true,
+        "sha256": "8e02b3b8d4f6ffe6de4532e50f33ee1da81ac7a5457aa34ce11b7eef543c9bba"
+      },
+      {
+        "path": "RAP/attacking/run_attack.py",
+        "local_file_verified": true,
+        "sha256": "96667d50e547198eb568d1c3929b287626a0a45472758300603e5d866e8b3ed9"
+      }
+    ]
+  },
+  {
+    "id": "E13",
+    "paper_cache_sha256": "51a09cfdd8718ebbf2e2cb47c74749523e5a49879b486e22013088305798ceea",
+    "source_entries": [
+      {
+        "path": "data/persona_gold_labels.py",
+        "local_file_verified": false,
+        "sha256": null
+      },
+      {
+        "path": "eval/eval.py",
+        "local_file_verified": true,
+        "sha256": "7514928170021da5200fff00d61f1679a8c0cf4eeb85b7f4bf8c2d36340ce707"
+      },
+      {
+        "path": "eval/exp.sh",
+        "local_file_verified": true,
+        "sha256": "c6c2943bed99da4dec6864fccb3a3f16e4350b4244a1d2e2ece22cbc52ef420f"
+      },
+      {
+        "path": "eval/metrics.py",
+        "local_file_verified": true,
+        "sha256": "253727a434db48dc92f73ed999d041e5cf74ca7d99fe195fb743ee42d65b92dc"
+      }
+    ]
+  },
+  {
+    "id": "R01",
+    "paper_cache_sha256": "3654a158f705661e06e5c42a4d6f113eca7039c6204b11bfa71ab5e9d1fef4d8",
+    "source_entries": []
+  },
+  {
+    "id": "R02",
+    "paper_cache_sha256": "07c2c4652a962b21fb5ffa79eeb489a354f90f195d90085daa3159213e44a8fe",
+    "source_entries": []
+  },
+  {
+    "id": "R09",
+    "paper_cache_sha256": "e62c9576966f2f0cf4043e01993921b50246326a01b3ff4250f8267eef948573",
+    "source_entries": []
+  },
+  {
+    "id": "R10",
+    "paper_cache_sha256": "3b2a6849566c9c6ee0df41de48fd0ca6649fb53bb7cb55d44c65b58d77e77e52",
+    "source_entries": []
+  },
+  {
+    "id": "N01",
+    "source_entries": [
+      {
+        "path": "run_all_skills.py",
+        "local_file_verified": true,
+        "sha256": "79fa89d042a9ac7734488d120b09c80078272feeeb01ac555e74bdea40d9be19"
+      },
+      {
+        "path": "run_all_skills_eval.py",
+        "local_file_verified": true,
+        "sha256": "76bce78ccd09a72829f13a1ec57ceeccf6e320f32932b6e24b4fc8876bbbe789"
+      },
+      {
+        "path": "scripts/cta_prepare_data.py",
+        "local_file_verified": true,
+        "sha256": "4dfa16b017203ee856e8ddc02ed0a15f71a138997ffbe4eca16a53d5456c0ddd"
+      },
+      {
+        "path": "run_cta_analysis.py",
+        "local_file_verified": true,
+        "sha256": "f541428e6a05fc2495db78dee425c377d8657c58d1220b9928fef5943a53cc8c"
+      },
+      {
+        "path": "src/cta/module3_aligner.py",
+        "local_file_verified": true,
+        "sha256": "c810836fc5f003125e945da20e084f1b97e07674250c65b646f6504d5dad78c9"
+      },
+      {
+        "path": "src/cta/module4_detector.py",
+        "local_file_verified": true,
+        "sha256": "117a0cde1bf070c452ce0d251c62edea16c8d8de8850d3f5856a2e3a51930b3d"
+      },
+      {
+        "path": "src/cta/module5_predictor.py",
+        "local_file_verified": true,
+        "sha256": "b7790b99f8ac02e83109ff8aae07448ca6d2a863c83c67380c571d07778ddbc9"
+      }
+    ]
+  },
+  {
+    "id": "N02",
+    "source_entries": [
+      {
+        "path": "scripts/run_skill_loop.py",
+        "local_file_verified": true,
+        "sha256": "646e92eee440ffbdd604eb9fc4ecc09ccc2b7b2bbc20f2144306893a0b9eefdb"
+      },
+      {
+        "path": "skillevo/curator/lifecycle.py",
+        "local_file_verified": true,
+        "sha256": "b2ffb6e5a7c9469bc460260553cf4b13efc5b3a36db327afbd5cff10b11db464"
+      },
+      {
+        "path": "skillevo/curator/policy.py",
+        "local_file_verified": true,
+        "sha256": "70b99f0178acdb74ec39a4786892516a87c5bb47acf9633331a32c161b8e4beb"
+      },
+      {
+        "path": "skillevo/aggregator/stats.py",
+        "local_file_verified": true,
+        "sha256": "60d7a012a095db365c99234edf3778b5dd8fae784d3bfe402cd4994a16dcac8f"
+      },
+      {
+        "path": "skillevo/aggregator/scoring.py",
+        "local_file_verified": true,
+        "sha256": "f99661cce52f112be24fba29676a76482918de10b8619b9f5cf79cde97a3c754"
+      }
+    ]
+  },
+  {
+    "id": "N03",
+    "source_entries": [
+      {
+        "path": "scripts/run_metric_evo.py",
+        "local_file_verified": true,
+        "sha256": "fd6a2b776e1f64edb361401451e3e62d50b9caf21d129c3fa5dcbe336116dac0"
+      },
+      {
+        "path": "scripts/run_co_evo.py",
+        "local_file_verified": true,
+        "sha256": "33c88e71e38408b62d18e20f56833c3fcba0f4972c47402e11f8d92b71cdbe97"
+      },
+      {
+        "path": "evalratchet/evolve.py",
+        "local_file_verified": true,
+        "sha256": "86edd1c9b75e4926b3ebe754fa9cb7e85819c9cf307aed94a53323a71eda8618"
+      },
+      {
+        "path": "evalratchet/agreement.py",
+        "local_file_verified": true,
+        "sha256": "f53c7ba16f84cc554b8629486e35b668257181471535e17bff811e34bd410c3b"
+      },
+      {
+        "path": "evalratchet/coevolve.py",
+        "local_file_verified": true,
+        "sha256": "a1a002388df929effc3514216bc28a2ac9545be71643eb0a8967a5cb17064d7b"
+      },
+      {
+        "path": "datasets/mbpp/build_splits.py",
+        "local_file_verified": true,
+        "sha256": "e56c366c7fa108d65abbc92693443256a5c418c681e4c385c75d0e79c51c3e5b"
+      }
+    ]
+  }
+]

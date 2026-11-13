@@ -189,7 +189,7 @@ def execute(args):
                     time.sleep(5)
                 score=out/'score';score.parent.mkdir(parents=True,exist_ok=True)
                 env=os.environ.copy();env.pop('DEEPSEEK_API_KEY',None)
-                env['PYTHONPATH']=str(Path(__file__).parent.parent)+':'+str(runs/'owner-preformal-20261111f/swe-overlay')+':'+str(runs/'owner-preformal-20261111f/swe-bench-dc4c087')
+                env['PYTHONPATH']=str(Path(__file__).resolve().parents[2])+':'+str(runs/'owner-preformal-20261111f/swe-overlay')+':'+str(runs/'owner-preformal-20261111f/swe-bench-dc4c087')
                 cmd=[args.score_python,'-m','flashtrustfulrsi.dgm_swe_score','--task',str(data[ident]['task']),'--output',str(score),'--image',image_map[ident],'--arm','candidate','--patch',str(patch)]
                 result=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=2000)
                 write_json(out/'scorer-process.json',{'returncode':result.returncode,'stdout':result.stdout,'stderr':result.stderr})

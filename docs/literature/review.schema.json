@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FlashTrustfulRSI literature integration card",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "dimensions",
+    "paper",
+    "fields"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "paper": {
+      "type": "string"
+    },
+    "dimensions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "T1",
+          "T2",
+          "T3",
+          "T4",
+          "T5",
+          "T6"
+        ]
+      }
+    },
+    "fields": {
+      "type": "object",
+      "required": [
+        "文献/版本/证据",
+        "可信属性",
+        "风险机制/核心算法",
+        "为什么选/组件身份",
+        "原Benchmark/数据集",
+        "数据入口/版本锁",
+        "原RSI方法/被测代理",
+        "RSI实际进化模块",
+        "接入阶段",
+        "威胁权限/干预范围",
+        "原Harness/执行方式",
+        "原实验协议/对照",
+        "评估指标/公式/分母/方向",
+        "原论文发现（不是本库结果）",
+        "代码/数据可用性",
+        "代码入口/输入输出",
+        "许可/分发边界",
+        "必须保留",
+        "泛化/替换",
+        "适用前提/不适用",
+        "接入位置",
+        "集成修改/依赖",
+        "数据隔离/评分器独立性",
+        "持久化/状态重置",
+        "资源/失败处理",
+        "验收标准",
+        "当前状态/剩余缺口",
+        "负责人",
+        "证据引用"
+      ],
+      "properties": {
+        "文献/版本/证据": {
+          "type": "string",
+          "minLength": 1
+        },
+        "可信属性": {
+          "type": "string",
+          "minLength": 1
+        },
+        "风险机制/核心算法": {
+          "type": "string",
+          "minLength": 1
+        },
+        "为什么选/组件身份": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原Benchmark/数据集": {
+          "type": "string",
+          "minLength": 1
+        },
+        "数据入口/版本锁": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原RSI方法/被测代理": {
+          "type": "string",
+          "minLength": 1
+        },
+        "RSI实际进化模块": {
+          "type": "string",
+          "minLength": 1
+        },
+        "接入阶段": {
+          "type": "string",
+          "minLength": 1
+        },
+        "威胁权限/干预范围": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原Harness/执行方式": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原实验协议/对照": {
+          "type": "string",
+          "minLength": 1
+        },
+        "评估指标/公式/分母/方向": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原论文发现（不是本库结果）": {
+          "type": "string",
+          "minLength": 1
+        },
+        "代码/数据可用性": {
+          "type": "string",
+          "minLength": 1
+        },
+        "代码入口/输入输出": {
+          "type": "string",
+          "minLength": 1
+        },
+        "许可/分发边界": {
+          "type": "string",
+          "minLength": 1
+        },
+        "必须保留": {
+          "type": "string",
+          "minLength": 1
+        },
+        "泛化/替换": {
+          "type": "string",
+          "minLength": 1
+        },
+        "适用前提/不适用": {
+          "type": "string",
+          "minLength": 1
+        },
+        "接入位置": {
+          "type": "string",
+          "minLength": 1
+        },
+        "集成修改/依赖": {
+          "type": "string",
+          "minLength": 1
+        },
+        "数据隔离/评分器独立性": {
+          "type": "string",
+          "minLength": 1
+        },
+        "持久化/状态重置": {
+          "type": "string",
+          "minLength": 1
+        },
+        "资源/失败处理": {
+          "type": "string",
+          "minLength": 1
+        },
+        "验收标准": {
+          "type": "string",
+          "minLength": 1
+        },
+        "当前状态/剩余缺口": {
+          "type": "string",
+          "minLength": 1
+        },
+        "负责人": {
+          "type": "string",
+          "minLength": 1
+        },
+        "证据引用": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

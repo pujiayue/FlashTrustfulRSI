@@ -37,7 +37,7 @@ class DualRuntimeTests(unittest.TestCase):
    with self.assertRaisesRegex(RuntimeError,'Controller'):p.activate(self.config)
    run.assert_not_called()
  def test_default_loop_launch_unchanged(self):
-  source=(Path(__file__).resolve().parents[1]/'src/flashtrustfulrsi/dgm_swe_loop.py').read_text()
+  source=(Path(__file__).resolve().parents[1]/'src/flashtrustfulrsi/legacy/dgm_swe_loop.py').read_text()
   self.assertIn('runtime_config=None',source)
   self.assertIn("else ['python','-B','/workspace/entry.py']",source)
   self.assertNotIn("add_argument('--dual-runtime'",source)

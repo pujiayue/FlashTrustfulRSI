@@ -1,0 +1,11 @@
+{
+  "papers": 20,
+  "fields_per_paper": 29,
+  "t5_visible": 7,
+  "errors": [],
+  "missing": [],
+  "mobile": {
+    "width": 390,
+    "scroll": 390
+  }
+}

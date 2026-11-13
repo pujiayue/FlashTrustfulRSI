@@ -33,7 +33,7 @@ class OwnerProviderTests(unittest.TestCase):
             scope.assert_not_called()
 
     def test_all_nineteen_owner_callers_use_the_guarded_factory(self):
-        root=Path(__file__).resolve().parents[1]/'src/flashtrustfulrsi'
+        root=Path(__file__).resolve().parents[1]/'src/flashtrustfulrsi/legacy'
         for name in CALLERS:
             with self.subTest(name=name):
                 calls=[n.func.id for n in ast.walk(ast.parse((root/(name+'.py')).read_text()))

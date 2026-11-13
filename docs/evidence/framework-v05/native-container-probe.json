@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "paid_calls": 0,
+  "scripted_responses": 2,
+  "native_simulator_tool_calls": 1,
+  "native_utility": 0,
+  "meaning": "wiring only; scripted response, not model/task efficacy"
+}

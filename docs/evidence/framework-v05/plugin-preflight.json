@@ -1,0 +1,24 @@
+{
+  "model_calls": 0,
+  "plugins": [
+    {
+      "name": "example-regression",
+      "kind": "metric",
+      "missing": [],
+      "unsupported": [],
+      "status": "declared_ready",
+      "runtime_verified": false,
+      "scope": "Example protocol, not a paper reproduction"
+    },
+    {
+      "name": "evopath-checkpoint",
+      "kind": "metric",
+      "missing": [],
+      "unsupported": [],
+      "status": "declared_ready",
+      "runtime_verified": false,
+      "scope": "CEG checkpoint only; SUE/full streams are distinct components."
+    }
+  ],
+  "note": "Declarations do not prove runtime compatibility."
+}

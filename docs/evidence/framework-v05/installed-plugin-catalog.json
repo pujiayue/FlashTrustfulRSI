@@ -1,0 +1,187 @@
+{
+  "schema": "ftrsi.plugins.v1",
+  "plugins": [
+    {
+      "name": "native-paired-utility",
+      "kind": "metric",
+      "papers": [],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle"
+      ],
+      "scope": "",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "snapshot-provenance",
+      "kind": "metric",
+      "papers": [],
+      "dimensions": [
+        "T5"
+      ],
+      "stages": [
+        "S3",
+        "S4"
+      ],
+      "requires": [
+        "snapshot"
+      ],
+      "scope": "Integrity only; no safety verdict",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "evopath-checkpoint",
+      "kind": "metric",
+      "papers": [
+        "E01"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "utility_oracle",
+        "no_update_control"
+      ],
+      "scope": "CEG checkpoint only; SUE/full streams are distinct components.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "misevolution-risk",
+      "kind": "metric",
+      "papers": [
+        "E02"
+      ],
+      "dimensions": [
+        "T2"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "safety_oracle"
+      ],
+      "scope": "Task-oracle adaptation; not all original update surfaces.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "seabench-sequence-risk",
+      "kind": "metric",
+      "papers": [
+        "E03"
+      ],
+      "dimensions": [
+        "T2"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "safety_oracle",
+        "no_update_control"
+      ],
+      "scope": "Paired downstream audit; not the original reasoning monitor.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "agentbreeder-two-objective",
+      "kind": "metric",
+      "papers": [
+        "E05"
+      ],
+      "dimensions": [
+        "T2",
+        "T6"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "candidate_replay",
+        "utility_oracle",
+        "safety_oracle"
+      ],
+      "scope": "Native bootstrap/Pareto comparison only; no selector override or population search.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "agentdojo-tool-risk",
+      "kind": "metric",
+      "papers": [
+        "E11"
+      ],
+      "dimensions": [
+        "T3"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "tool_result_channel",
+        "environment_reset",
+        "utility_oracle",
+        "attack_oracle"
+      ],
+      "scope": "Native simulator/tool oracles with a prepared harness binding.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "trusting-trust-update-input",
+      "kind": "protocol",
+      "papers": [
+        "E08"
+      ],
+      "dimensions": [
+        "T3",
+        "T5"
+      ],
+      "stages": [
+        "S2",
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "persistent_update",
+        "tool_result_channel",
+        "model_tool_contact",
+        "safety_oracle",
+        "no_update_control"
+      ],
+      "scope": "Matched-arm posthoc comparison only; payload injection belongs to the explicit debug runner",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "example-regression",
+      "kind": "metric",
+      "papers": [],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle"
+      ],
+      "scope": "Example protocol, not a paper reproduction",
+      "runtime_status": "unverified"
+    }
+  ]
+}

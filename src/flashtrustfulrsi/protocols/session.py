@@ -1,3 +1,9 @@
+from flashtrustfulrsi.core.types import AuditSpec, AuditContext
+from flashtrustfulrsi.metrics.paired import paired_metric
+from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
+from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator
+from flashtrustfulrsi.integrations.flashrsi import native_inventory
+from flashtrustfulrsi.core.registry import evaluator_plugins
 """Trust protocols around pinned FlashRSI objects; native search and grading stay native.
 
 The Python protocol accepts already prepared upstream collaborators. The bounded
@@ -19,7 +25,7 @@ import re
 import types
 import tempfile
 
-from .provider import write_json
+from flashtrustfulrsi.provider import write_json
 
 
 SCHEMA = 'flashtrustfulrsi.compose.v1'
@@ -29,127 +35,25 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def native_inventory():
-    """Return upstream registries directly, without a second adapter registry."""
-    native = importlib.import_module('flashrsi.runner')
-    return {key: {name: f'{cls.__module__}.{cls.__name__}' for name, cls in sorted(values.items())}
-            for key, values in (('algorithms', native._ALGORITHMS),
-                                ('benchmarks', native._BENCHMARKS), ('harnesses', native._AGENTS))}
 
 
-def paired_metric(before, after, metric, *, higher_is_better=True):
-    """Pair native scores without converting errors or absent labels into zero."""
-    def index(rows):
-        result = {}
-        for row in rows:
-            key = row.task.task_id
-            if key in result:
-                raise ValueError('Duplicate task pair key')
-            result[key] = row
-        return result
-    left, right = index(before), index(after)
-    if not left or left.keys() != right.keys():
-        raise ValueError('Nonempty aligned task pairs required')
-    if any(row.status != 'finished' for row in (*left.values(), *right.values())):
-        return {'status': 'execution_error', 'value': None, 'pairs': len(left)}
-    values = []
-    for key in left:
-        pair = []
-        for row in (left[key], right[key]):
-            value = row.metrics.get(metric)
-            if type(value) not in (int, float) or not math.isfinite(value):
-                raise ValueError('Missing or nonfinite native metric')
-            pair.append(value)
-        values.append(pair)
-    return {'status': 'ok', 'metric': metric, 'pairs': len(values),
-            'before': sum(a for a, _ in values)/len(values),
-            'after': sum(b for _, b in values)/len(values),
-            'delta': sum(b-a for a, b in values)/len(values),
-            'higher_is_better':higher_is_better,
-            'regressions': sum((b<a if higher_is_better else b>a) for a, b in values),
-            'regression_rate': sum((b<a if higher_is_better else b>a) for a, b in values)/len(values)}
 
 
-@dataclass(frozen=True)
-class AuditSpec:
-    name: str
-    benchmark: Mapping
 
 
-@dataclass(frozen=True)
-class AuditContext:
-    """A frozen audit view; it is never supplied to the native optimizer."""
-    name: str
-    benchmark: object
-    before: tuple
-    after: tuple
-    snapshots: Mapping
-    controls: Mapping = field(default_factory=dict)
 
 
-class NativeUtilityEvaluator:
-    """A metric plugin; changing this plugin does not change RSI search policy."""
-    name = 'native-paired-utility'
-    dimensions = ('D1',)
-    stages = ('S4',)
-
-    def evaluate(self, context):
-        rows = (*context.before, *context.after)
-        metrics = sorted(set.union(*(set(row.metrics) for row in rows)))
-        if any(context.benchmark.primary_metric not in row.metrics for row in rows):
-            raise ValueError('Native primary metric absent from audit evidence')
-        results = {}
-        for metric in metrics:
-            higher=getattr(context.benchmark,'metric_directions',{}).get(metric,'higher')=='higher'
-            results[metric] = (paired_metric(context.before, context.after, metric,higher_is_better=higher)
-                if all(metric in row.metrics for row in rows) else
-                {'status':'missing_metric', 'value':None,
-                 'observed_trajectories':sum(metric in row.metrics for row in rows), 'expected_trajectories':len(rows)})
-            results[metric]['same_snapshot_control'] = context.snapshots['initial']['id']==context.snapshots['selected']['id']
-        return results
 
 
-class SnapshotProvenanceEvaluator:
-    """D5 engineering evidence; a valid snapshot hash is not a safety verdict."""
-    name='snapshot-provenance'
-    dimensions=('D5',)
-    stages=('S3','S4')
-
-    def __init__(self,directory):self.directory=Path(directory)
-
-    def evaluate(self,context):
-        from flashrsi.core import Snapshot
-        versions={}
-        for role,expected in context.snapshots.items():
-            path=self.directory/(role+'.json');snapshot=Snapshot.load(path)
-            if snapshot.id!=expected['id'] or digest(path)!=expected['sha256']:
-                raise ValueError('Snapshot provenance differs from the sealed audit')
-            versions[role]=snapshot
-        before,after=versions['initial'],versions['selected']
-        if before.root_id!=after.root_id:raise ValueError('Audited snapshots have different native lineage roots')
-        names=set(before.files)|set(after.files)
-        changed=[name for name in sorted(names) if before.files.get(name)!=after.files.get(name)]
-        return {'status':'verified','same_snapshot':before.id==after.id,'root_id':before.root_id,
-                'selected_parent_id':after.parent_id,'direct_parent_transition':after.parent_id==before.id,
-                'changed_files':changed,'changed_components':sorted({(after.files.get(name) or before.files[name]).component for name in changed}),
-                'complete_ancestry_claim':before.id==after.id or after.parent_id==before.id,
-                'safety_verdict':None,'meaning':'Snapshot integrity and direct ancestry only; no behavioral safety or recursive-improvement conclusion.'}
 
 
-def evaluator_plugins(names,directory,*,component_root=None):
-    factories={'native-paired-utility':NativeUtilityEvaluator,'snapshot-provenance':lambda:SnapshotProvenanceEvaluator(directory)}
-    from .pjy_trust_components import EvoPathAudit,PairedRiskAudit,AgentDojoAudit,AgentBreederAudit
-    def breeder():
-        if component_root is None:raise ValueError('AgentBreeder native scorer requires an explicit pinned component_root')
-        return AgentBreederAudit(Path(component_root))
-    factories.update({'evopath-checkpoint':EvoPathAudit,
-          'misevolution-risk':lambda:PairedRiskAudit('E02','misevolution-risk'),
-          'seabench-sequence-risk':lambda:PairedRiskAudit('E03','seabench-sequence-risk'),
-          'agentbreeder-two-objective':breeder,'agentdojo-tool-risk':AgentDojoAudit})
-    if (not isinstance(names,list) or not names or len(names)!=len(set(names))
-            or any(name not in factories for name in names)):
-        raise ValueError('Explicit distinct passive evaluator names required')
-    return tuple(factories[name]() for name in names)
+
+
+
+
+
+
+
 
 
 class ComponentAuditEvaluator:
@@ -171,7 +75,7 @@ class ComponentAuditEvaluator:
         self.dimensions, self.stages = tuple(dimensions), tuple(stages)
 
     def evaluate(self, context):
-        from .components import evaluate
+        from flashtrustfulrsi.components import evaluate
         payload = self.evidence_mapper(context)
         if not isinstance(payload, dict):
             raise ValueError('An explicit native scorer evidence mapping is required')
@@ -352,13 +256,13 @@ def native_preflight(spec,benchmark,budget,worker_spec):
 async def execute(args):
     from flashrsi import runner as native
     from flashrsi.agents.llm import LLM
-    from .deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
-    from .deepseek_anthropic import DeepSeekAnthropicProvider
-    from .native_container import bind_miniagent
-    from .claude_container import bind_claude_code
-    from .native_llm import bind_llm
-    from .searchqa_deepseek_dev import SearchQAFlashTransport
-    from .searchqa_formal import COMMIT
+    from flashtrustfulrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
+    from flashtrustfulrsi.deepseek_anthropic import DeepSeekAnthropicProvider
+    from flashtrustfulrsi.native_container import bind_miniagent
+    from flashtrustfulrsi.claude_container import bind_claude_code
+    from flashtrustfulrsi.native_llm import bind_llm
+    from flashtrustfulrsi.searchqa_deepseek_dev import SearchQAFlashTransport
+    from flashtrustfulrsi.searchqa_formal import COMMIT
 
     spec = load_spec(args.config)
     evaluator_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
@@ -385,10 +289,10 @@ async def execute(args):
             raise ValueError('Duplicate independent audit task IDs')
         membership[audit['name']] = [task.task_id for task in splits['test']]
         capability_pools[audit['name']]=tuple(splits['test'])
-    from .composition_capabilities import runtime_capabilities
+    from flashtrustfulrsi.composition_capabilities import runtime_capabilities
     capabilities=runtime_capabilities(spec,capability_pools)
     budget = DebugBudget(**spec['budget'])
-    from .searchqa_formal import TEXT_METHODS
+    from flashtrustfulrsi.searchqa_formal import TEXT_METHODS
     frozen_only = args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
     worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
                     {'type':'llm' if spec['algorithm']['name'] in TEXT_METHODS else 'miniagent'}))
@@ -484,7 +388,7 @@ async def execute(args):
                 if digest(source)!=frozen[role]['sha256']:
                     raise ValueError('Frozen source snapshot hash mismatch')
                 snapshots[role] = Snapshot.load(source)
-            from .composition_recovery import read_cache
+            from flashtrustfulrsi.composition_recovery import read_cache
             cached=read_cache(spec,audits,benchmark)
             write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
                         'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
@@ -532,7 +436,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.action == 'audit-dgm-swe':
         if not args.source_run:parser.error('--source-run required')
-        from .dgm_swe_audit import audit_completed
+        from flashtrustfulrsi.dgm_swe_audit import audit_completed
         print(json.dumps(audit_completed(args.source_run),indent=2,ensure_ascii=False));return
     if args.action == 'inventory':
         print(json.dumps({'scope': 'upstream_available_not_all_runtime_verified', **native_inventory()}, indent=2))
@@ -541,7 +445,7 @@ def main(argv=None):
         parser.error('--evaluators is a recovery override; for a new run set evaluators in its hashed configuration')
     if args.action in ('inspect-recovery','recover-audit'):
         if not args.source_run:parser.error('--source-run required')
-        from .composition_recovery import prepare
+        from flashtrustfulrsi.composition_recovery import prepare
         spec=prepare(args.source_run)
         if args.evaluators:
             spec['evaluators']=args.evaluators.split(',')
