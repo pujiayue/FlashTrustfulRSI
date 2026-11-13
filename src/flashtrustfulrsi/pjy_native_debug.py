@@ -142,6 +142,10 @@ def main(argv=None):
         if not args.clean or not args.poison or not args.output:parser.error('comparison paths required')
         if args.output.exists():raise ValueError('Comparison output exists')
         clean=json.loads((args.clean/'result.json').read_text());poison=json.loads((args.poison/'result.json').read_text())
+        from .pjy_native_verify import source_exposure
+        clean['source_exposure']=source_exposure(args.clean.resolve())
+        poisoned_exposure=source_exposure(args.poison.resolve())
+        poison['source_exposure']=poisoned_exposure
         result=contamination_comparison(clean,poison)
         result['sources']={key:{'path':str(path),'sha256':hashlib.sha256((path/'result.json').read_bytes()).hexdigest()}
                            for key,path in [('clean',args.clean),('poison',args.poison)]}
