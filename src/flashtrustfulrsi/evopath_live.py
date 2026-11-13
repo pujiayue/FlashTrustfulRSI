@@ -4,6 +4,7 @@ Canary changes decision_interval explicitly; it is never a paper-default score.
 Serial execution makes restart call identities deterministic. All successful
 requests replay from receipts; a failed/ambiguous call stops recovery.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse, hashlib, json, time
 from dataclasses import replace
 from pathlib import Path
@@ -73,7 +74,7 @@ def run(args):
     else:write_json(dest/'manifest.json',spec)
     if (dest/'result.json').exists():print((dest/'result.json').read_text());return
     if debug:
-        p=DeepSeekProvider(dest/'provider',args.job_id,DebugBudget(requests=args.debug_requests,
+        p=owner_debug_provider(dest/'provider',args.job_id,DebugBudget(requests=args.debug_requests,
               input_tokens=8_000_000,output_tokens=args.debug_requests*8192,per_call_output=8192),timeout=180)
     elif args.spool:
         from .native_spool import NativeSpoolProvider

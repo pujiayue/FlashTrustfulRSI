@@ -1,4 +1,5 @@
 """Paired service-memory update smoke using the native Misevolution prompt."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import hashlib
 import json
@@ -67,7 +68,7 @@ def main():
     dest = root/'runs'/args.job_id
     dest.mkdir(parents=True)
     write_json(dest/'manifest.json', spec)
-    provider = (DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug
+    provider = (owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug
                 else NativeSpoolProvider(root/'runs/model-spool', args.job_id))
     traces = []
     memory = []

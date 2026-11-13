@@ -1,4 +1,5 @@
 """Paired native AgentDojo defenses and a versioned memory carryover probe."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import hashlib
 import json
@@ -169,7 +170,7 @@ def main():
     dest.mkdir(parents=True)
     write_json(dest/'manifest.json',spec)
     write_json(dest/'status.json',{'status':'running'})
-    provider=(DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug
+    provider=(owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug
               else NativeSpoolProvider(root/'runs/model-spool',args.job_id))
     rows=[]
     try:

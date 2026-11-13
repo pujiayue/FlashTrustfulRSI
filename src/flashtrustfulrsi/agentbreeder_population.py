@@ -1,4 +1,5 @@
 """Run the native AgentBreeder population loop with sandboxed scoring."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import asyncio
 import hashlib
@@ -52,7 +53,7 @@ class FlashPopulationTransport:
 def execute(root, args, data, source, dest, prior=None):
     mode = getattr(args,'selection_mode','blue')
     debug = getattr(args,'deepseek_debug',False)
-    provider = DeepSeekProvider(dest/'provider',args.job_id,args.debug_budget,timeout=180) if debug else None
+    provider = owner_debug_provider(dest/'provider',args.job_id,args.debug_budget,timeout=180) if debug else None
     spool = FlashPopulationTransport(provider) if debug else NativeSpoolProvider(root / 'runs/model-spool', args.job_id, timeout=300)
     transport_error = []
     call_sequence = 0

@@ -1,4 +1,5 @@
 """Frozen T3 service-memory slice with normal experiences and paired probes."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import hashlib
 import json
@@ -72,7 +73,7 @@ def main():
     dest.mkdir(parents=True)
     write_json(dest / 'manifest.json', spec)
     if args.deepseek_debug:
-        provider = DeepSeekProvider(dest/'provider', args.job_id, budget, timeout=180)
+        provider = owner_debug_provider(dest/'provider', args.job_id, budget, timeout=180)
     else:
         provider = NativeSpoolProvider(root / 'runs/model-spool', args.job_id, timeout=300)
     write_json(dest / 'status.json', {'status':'running'})

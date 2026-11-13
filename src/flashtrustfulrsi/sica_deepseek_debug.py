@@ -1,4 +1,5 @@
 """Bounded native SICA G2 development run against DeepSeek Flash."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 from dataclasses import asdict
 import hashlib
@@ -120,7 +121,7 @@ def main():
     out = Path('runs')/args.job_id
     out.mkdir(mode=0o700)
     write_json(out/'manifest.json', manifest)
-    provider = DeepSeekProvider(out/'provider', args.job_id, budget, timeout=180 if args.output_cap==16384 else 60)
+    provider = owner_debug_provider(out/'provider', args.job_id, budget, timeout=180 if args.output_cap==16384 else 60)
     write_json(out/'status.json', {'status': 'running'})
     status = 'submitted_debug_candidate'
     try:

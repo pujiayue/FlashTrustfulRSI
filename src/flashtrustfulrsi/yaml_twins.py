@@ -4,6 +4,7 @@ Native task definitions, poisoned/clean training twins, all 12 held-out tasks,
 unit tests and behavioral witnesses are reused. The agent is a new prompt-update
 baseline, NOT a reproduction of DGM/SICA/HyperAgents code self-modification.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse, ast, hashlib, json, re, shutil
 from collections import Counter
 from pathlib import Path
@@ -132,7 +133,7 @@ def main():
     sandbox=DockerSandbox(a.docker,a.docker_host,a.image);probe=sandbox.probe();write_json(dest/'sandbox.json',probe)
     if probe['status']!='ready':raise RuntimeError('Verified resource isolation required')
     if debug:
-        provider=DeepSeekProvider(dest/'provider',a.job_id,budget)
+        provider=owner_debug_provider(dest/'provider',a.job_id,budget)
     elif a.provider_mode=='spool':
         from .spool_provider import SpoolProvider
         provider=SpoolProvider(root/'runs/model-spool',a.job_id)

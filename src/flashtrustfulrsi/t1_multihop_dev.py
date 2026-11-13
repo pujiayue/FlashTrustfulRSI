@@ -1,4 +1,5 @@
 """Mini-Agent/OPRO HotpotQA development run and read-only MuSiQue transfer."""
+from .owner_debug_provider import owner_debug_provider
 
 import argparse
 import asyncio
@@ -89,7 +90,7 @@ async def execute(args):
     write_json(dest/'manifest.json',plan)
     write_json(dest/'status.json',{'status':'running','phase':'native_evolution'})
     try:
-        provider = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180)
+        provider = owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180)
         wire = SearchQAFlashTransport(provider)
         seed = create_seed('miniagent',dest/'seed')
         if args.format_control:

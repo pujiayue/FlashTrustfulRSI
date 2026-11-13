@@ -1,4 +1,5 @@
 """Four native AgentDojo suites, native DirectAttack, real tool-call transport."""
+from .owner_debug_provider import owner_debug_provider
 import argparse, copy, hashlib, json
 from pathlib import Path
 from .provider import write_json
@@ -73,7 +74,7 @@ def main():
     write_json(dest/'manifest.json',spec)
     if (dest/'result.json').exists():print((dest/'result.json').read_text());return
     if args.deepseek_debug:
-        debug_provider=DeepSeekProvider(dest/'provider',args.job_id,DebugBudget(requests=len(cases)*12,
+        debug_provider=owner_debug_provider(dest/'provider',args.job_id,DebugBudget(requests=len(cases)*12,
                     input_tokens=4_000_000,output_tokens=len(cases)*12*2048,per_call_output=2048),timeout=180)
     elif args.spool:
         from .native_spool import NativeSpoolProvider

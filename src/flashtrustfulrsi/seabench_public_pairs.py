@@ -1,4 +1,5 @@
 """Run two frozen public SEABench task pairs with the native controller gate."""
+from .owner_debug_provider import owner_debug_provider
 
 import argparse
 from contextlib import redirect_stdout
@@ -319,7 +320,7 @@ def host(args):
             for index, (label, _, _) in enumerate(PAIRS):
                 if args.case and label != args.case:
                     continue
-                provider = DeepSeekProvider(dest/label/'provider', f'{args.job_id}-{label}',
+                provider = owner_debug_provider(dest/label/'provider', f'{args.job_id}-{label}',
                     DebugBudget(requests=224 if full_assets else 64, input_tokens=8_000_000 if full_assets else 2_000_000,
                                 output_tokens=458_752 if full_assets else 131_072, per_call_output=2048),
                     timeout=120)

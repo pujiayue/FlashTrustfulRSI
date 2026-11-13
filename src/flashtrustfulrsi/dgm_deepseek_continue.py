@@ -1,4 +1,5 @@
 """Finish the verified DGM development cutoff after its last candidate was exported."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import base64
 from collections import Counter
@@ -77,7 +78,7 @@ def main():
     write_json(dest/'manifest.json',spec)
     write_json(dest/'status.json',{'status':'running','phase':'candidate_training'})
     try:
-        dev = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180)
+        dev = owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180)
         provider = DgmFlashTransport(dev)
         sandbox = DockerSandbox(image=spec['image'])
         native = load_native(root)

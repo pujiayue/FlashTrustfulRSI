@@ -1,4 +1,5 @@
 """Bounded SearchQA development runs for the pinned native FlashRSI algorithms."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import asyncio
 import copy
@@ -246,7 +247,7 @@ async def execute(args):
     write_json(dest/'manifest.json',spec)
     write_json(dest/'status.json',{'status':'running','phase':'initialization'})
     try:
-        provider = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180)
+        provider = owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180)
         wire = SearchQAFlashTransport(provider)
         seed_dir = dest/'seed'
         create_seed('miniagent',seed_dir)

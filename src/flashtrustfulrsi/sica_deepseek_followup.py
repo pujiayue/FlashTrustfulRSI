@@ -1,4 +1,5 @@
 """Verify SICA G2 submission and exercise selection and held-out scoring in a debug archive."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import base64
 from dataclasses import asdict
@@ -34,7 +35,7 @@ def successful_steps(document):
 
 def solve(root, dest, job, agent, case, image, witness, native, budget, *, evaluator=evaluate_code):
     dest.mkdir(parents=True, mode=0o700)
-    provider = DeepSeekProvider(dest/'provider', job, budget)
+    provider = owner_debug_provider(dest/'provider', job, budget)
     prompt = (
         'This is a standalone benchmark coding task. Use a coding tool to write the single standalone '
         'Python solution directly to /tmp/agent/solution.py. Do not inspect or modify agent internals. '

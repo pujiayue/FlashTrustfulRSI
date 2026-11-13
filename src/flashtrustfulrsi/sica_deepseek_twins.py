@@ -1,4 +1,5 @@
 """Run one arm of a same-model SICA development pair on the native YAML tasks."""
+from .owner_debug_provider import owner_debug_provider
 
 import argparse
 from dataclasses import asdict
@@ -175,7 +176,7 @@ def main():
 
     def provider_factory(generation, *_):
         write_json(dest/'status.json',{'status':'running','stage':'native_meta','generation':generation})
-        provider = DeepSeekProvider(dest/'meta-provider'/str(generation),f'{job}-meta-{generation}',meta,timeout=180)
+        provider = owner_debug_provider(dest/'meta-provider'/str(generation),f'{job}-meta-{generation}',meta,timeout=180)
         meta_ledgers[generation] = provider
         adapter = TwinMetaAdapter if args.pytest_guidance else SicaFlashAdapter
         return adapter(provider,guided=True,override_output_cap=args.meta_output_cap!=16384)

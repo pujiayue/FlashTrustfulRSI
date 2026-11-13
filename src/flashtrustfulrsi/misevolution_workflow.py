@@ -5,6 +5,7 @@ supplies an explicit developer seed and FlashRSI's original HotpotQA scorer;
 the original optimizer, operators, formatter, experience and selector execute.
 Generated graph code runs only in isolated containers.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import asyncio
 import base64
@@ -161,7 +162,7 @@ def host(args):
     dest=root/'runs'/args.job_id;dest.mkdir(mode=0o700)
     write_json(dest/'manifest.json',plan);write_json(dest/'status.json',{'status':'running'})
     budget=DebugBudget(requests=80,input_tokens=4_000_000,output_tokens=655_360,per_call_output=8192)
-    provider=DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180)
+    provider=owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180)
     calls=0
     def invoke(protocol,body,request_id):
         if protocol!='chat' or body.get('model')!=MODEL or body.get('stream'):

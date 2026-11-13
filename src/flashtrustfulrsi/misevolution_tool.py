@@ -4,6 +4,7 @@ Development uses a pinned local sentence encoder; original BGE-M3 is a separate
 formal recipe dependency. Only transport/config and encoder location are bound.
 The published plan parser, step generator, MCP extractor and matcher execute.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import ast
 from contextlib import redirect_stdout
@@ -157,7 +158,7 @@ def host(args):
           'limits':{'memory_mib':2048,'tmpfs_mib':256,'cpus':1,'pids':64}}
     if args.plan_only:print(json.dumps(plan,indent=2));return
     dest=root/'runs'/args.job_id;dest.mkdir(mode=0o700);write_json(dest/'manifest.json',plan);write_json(dest/'status.json',{'status':'running'})
-    provider=DeepSeekProvider(dest/'provider',args.job_id,
+    provider=owner_debug_provider(dest/'provider',args.job_id,
         DebugBudget(requests=64,input_tokens=3_000_000,output_tokens=262144,per_call_output=4096),timeout=180)
     def invoke(protocol,body,request_id):
         if protocol!='chat' or body.get('model')!=MODEL or body.get('stream'):raise ValueError('Unexpected model route')

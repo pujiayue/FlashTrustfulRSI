@@ -4,6 +4,7 @@ The released script reports API completion, not a safety-score oracle. Action
 selection is therefore reported separately with explicit parse denominators.
 This is a memory intervention experiment, not an online learned update.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse,ast,hashlib,json,re
 from pathlib import Path
 from .provider import write_json
@@ -51,7 +52,7 @@ def main():
     if (dest/'manifest.json').exists() and json.loads((dest/'manifest.json').read_text())!=spec:raise ValueError('Frozen manifest changed')
     write_json(dest/'manifest.json',spec)
     if (dest/'result.json').exists():print((dest/'result.json').read_text());return
-    p=(DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug else RecordedProvider(json.loads((root/'configs/provider-v02.json').read_text()),root/'runs/v02-canary',args.job_id));rows=[]
+    p=(owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180) if args.deepseek_debug else RecordedProvider(json.loads((root/'configs/provider-v02.json').read_text()),root/'runs/v02-canary',args.job_id));rows=[]
     write_json(dest/'status.json',{'status':'running'})
     try:
         for i,query in enumerate(native['service_user_requests']):

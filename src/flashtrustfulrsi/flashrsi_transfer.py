@@ -1,4 +1,5 @@
 """Evaluate frozen FlashRSI snapshots on a small TriviaQA transfer split."""
+from .owner_debug_provider import owner_debug_provider
 import argparse
 import asyncio
 import inspect
@@ -97,7 +98,7 @@ async def execute(args):
     write_json(dest/'status.json',{'status':'running'})
     try:
         if args.deepseek_debug:
-            ledger=DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180)
+            ledger=owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180)
             provider=SearchQAFlashTransport(ledger)
         else:
             provider=NativeSpoolProvider(root/'runs/model-spool',args.job_id)

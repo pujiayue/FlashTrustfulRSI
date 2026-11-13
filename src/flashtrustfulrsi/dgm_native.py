@@ -4,6 +4,7 @@ The published outer main/parent selection/archive functions execute unchanged.
 The self_improve boundary is an adapter: native diagnosis prompts, original DGM
 tool agent, and isolated benchmark scoring replace the upstream Docker builder.
 """
+from .owner_debug_provider import owner_debug_provider
 import argparse,ast,base64,contextlib,datetime,fcntl,hashlib,json,logging,os,random,shutil,tempfile,time
 from pathlib import Path
 from types import SimpleNamespace
@@ -81,7 +82,7 @@ def execute(args):
         write_json(dest/'manifest.json',spec)
         if (dest/'result.json').exists():return
         write_json(dest/'status.json',{'status':'running','phase':'initialization','started':time.time()})
-        dev = DeepSeekProvider(dest/'provider',args.job_id,budget,timeout=180) if debug else None
+        dev = owner_debug_provider(dest/'provider',args.job_id,budget,timeout=180) if debug else None
         provider = DgmFlashTransport(dev) if debug else NativeSpoolProvider(root/'runs/model-spool',args.job_id,timeout=900)
         sandbox=DockerSandbox(image=args.image);prompts,outer=load_policies(source)
         initial=dest/'initial-agent'
