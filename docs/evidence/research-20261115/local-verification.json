@@ -3,7 +3,7 @@
   "scope": "five-attribute taxonomy, proposal/docs, 34 JSONL paper records",
   "local_verification": {
     "plugin_registry_tests": 10,
-    "taxonomy_tests": 4,
+    "taxonomy_tests": 5,
     "json_schema_records": 34,
     "field_count_per_record": 46,
     "primary_counts": {
@@ -21,5 +21,5 @@
   "model_calls": 0,
   "formal_experiments_started": false,
   "historical_evidence_rewritten": false,
-  "remote_verification": "to be recorded separately after deployment"
+  "remote_verification": "147-first-verification.json records successful first deployment; final metadata check recorded in shared/research-update-20261115-final-verification.json"
 }

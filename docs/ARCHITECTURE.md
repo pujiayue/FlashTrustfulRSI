@@ -98,3 +98,5 @@ flowchart LR
 `research/trustworthiness/T*/`是文献分类。各文件里的`integration.integration_modules`决定代码归属：原数据/风险标签→benchmarks；纯计算→metrics；顺序/对照/冻结→protocols；受限投毒→attacks；修复/筛选→defenses；决定提交→gates；工具和状态桥→harnesses；来源/报告→evidence。
 
 跨Benchmark泛化是复用接口与协议，原评分、标签、环境、工具语义仍要有适配。跨Harness泛化需要相应可观测/可控制能力。跨RSI方法泛化至少要有两种机制不同方法的同组件真实证据，不从注册表库存推断全组合已运行。
+
+新`catalog`与`check`输出携带`taxonomy_version=ftrsi.trust.v2.2026-11-15`，避免新五属性与旧六属性在下游报告中被混读。历史兼容CLI仍保留原契约。

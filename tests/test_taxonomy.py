@@ -1,4 +1,8 @@
 import unittest
+import contextlib
+import io
+import json
+from unittest.mock import patch
 from flashtrustfulrsi.core.plugins import PluginSpec
 from flashtrustfulrsi.core.registry import discover
 from flashtrustfulrsi.core.taxonomy import TRUST_ATTRIBUTES, canonical_dimensions
@@ -29,3 +33,13 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(canonical_dimensions(before), ('T1', 'T5'))
         self.assertEqual(before, ['T6', 'T1'])
         self.assertEqual(canonical_dimensions(()), ())
+
+    def test_cli_catalog_identifies_the_taxonomy_of_its_labels(self):
+        from flashtrustfulrsi.cli import main
+        from flashtrustfulrsi.core.taxonomy import TAXONOMY_VERSION
+        output = io.StringIO()
+        with patch('sys.argv', ['flashtrustfulrsi', 'catalog']), contextlib.redirect_stdout(output):
+            main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(result['taxonomy_version'], TAXONOMY_VERSION)
+        self.assertTrue(result['plugins'])
