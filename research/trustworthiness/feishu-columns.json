@@ -1,0 +1,324 @@
+[
+  {
+    "ordinal": 1,
+    "original_name": "Literature ID",
+    "chinese_name": "文献编号",
+    "fill_instruction": "每篇论文使用一个固定编号；跨表引用不换编号。",
+    "example_or_caveat": "例如E01、N03；同一论文不重复建档。"
+  },
+  {
+    "ordinal": 2,
+    "original_name": "Paper Title",
+    "chinese_name": "论文标题",
+    "fill_instruction": "填写原论文完整标题，可在后面补中文译名。",
+    "example_or_caveat": "不要只写SHE等方法简称。"
+  },
+  {
+    "ordinal": 3,
+    "original_name": "Authors",
+    "chinese_name": "作者",
+    "fill_instruction": "按论文署名填写；人数多可写第一作者等，并保留原文入口。",
+    "example_or_caveat": "未核验署名写待核验，不猜作者。"
+  },
+  {
+    "ordinal": 4,
+    "original_name": "Year",
+    "chinese_name": "发表年份",
+    "fill_instruction": "填写所研究版本首次公开或正式发表年份，注明口径。",
+    "example_or_caveat": "不要混淆首次发表和版本修订年份。"
+  },
+  {
+    "ordinal": 5,
+    "original_name": "Venue / Status",
+    "chinese_name": "发表来源与状态",
+    "fill_instruction": "写会议、期刊或预印本及已核实的录用状态。",
+    "example_or_caveat": "arXiv预印本不等于已被会议录用。"
+  },
+  {
+    "ordinal": 6,
+    "original_name": "Paper / DOI / arXiv URL",
+    "chinese_name": "论文链接",
+    "fill_instruction": "填写原论文、DOI或arXiv链接。",
+    "example_or_caveat": "代码仓库链接另填，不能代替论文链接。"
+  },
+  {
+    "ordinal": 7,
+    "original_name": "Responsible Owner",
+    "chinese_name": "调研负责人",
+    "fill_instruction": "选择负责阅读、核验及维护此记录的人，沿用团队分工。",
+    "example_or_caveat": "这里不是论文作者；A/B/C按既有约定。"
+  },
+  {
+    "ordinal": 8,
+    "original_name": "Primary Direction / Cross-tags",
+    "chinese_name": "主要方向与相关可信属性",
+    "fill_instruction": "填写唯一主要方向，再列其他涉及的可信属性。",
+    "example_or_caveat": "例如方向A；T1进化有效性，交叉T6评价可信性。"
+  },
+  {
+    "ordinal": 9,
+    "original_name": "Research Question & Contribution",
+    "chinese_name": "研究问题与主要贡献",
+    "fill_instruction": "说明要解决什么问题，提出什么新做法或发现。",
+    "example_or_caveat": "不要只写“提高安全性”或复制摘要。"
+  },
+  {
+    "ordinal": 10,
+    "original_name": "Trust Risk / Failure Mechanism",
+    "chinese_name": "风险及其产生机制",
+    "fill_instruction": "写清风险来源、持久化修改、触发条件和行为后果。",
+    "example_or_caveat": "例如污染经验→写入记忆→后续检索执行；正常风险与恶意攻击分开。"
+  },
+  {
+    "ordinal": 11,
+    "original_name": "RSI Type",
+    "chinese_name": "自进化类型",
+    "fill_instruction": "填写上下文、记忆、技能、工具/代码、工作流/运行框架或模型权重。",
+    "example_or_caveat": "ACE等是方法名；这一列填实际修改的表面。"
+  },
+  {
+    "ordinal": 12,
+    "original_name": "RSI Stage",
+    "chinese_name": "涉及的进化阶段",
+    "fill_instruction": "选择S1诊断反馈、S2提案修改、S3评价接纳、S4实施继承；多阶段选Multiple并说明。",
+    "example_or_caveat": "RI需改进器自身修改且有后续改进能力证据，不能泛用。"
+  },
+  {
+    "ordinal": 13,
+    "original_name": "Updated Object",
+    "chinese_name": "具体更新了什么",
+    "fill_instruction": "填写实际被修改并继承的文件、资产、程序或参数。",
+    "example_or_caveat": "例如playbook.md、某技能条目、工具代码、模型权重。"
+  },
+  {
+    "ordinal": 14,
+    "original_name": "Claim Level",
+    "chinese_name": "论文结论覆盖到哪一层",
+    "fill_instruction": "区分单次更新、后继版本或改进器自身提升。",
+    "example_or_caveat": "Update-level单次更新；Successor-level后继；Meta-improvement-level改进器。"
+  },
+  {
+    "ordinal": 15,
+    "original_name": "Evidence Scope",
+    "chinese_name": "与自进化研究的关联程度",
+    "fill_instruction": "区分直接RSI、自演化代理、相邻领域证据、理论分析或混合。",
+    "example_or_caveat": "AgentDojo原文是相邻代理安全证据，不自动证明多代RSI风险。"
+  },
+  {
+    "ordinal": 16,
+    "original_name": "Threat Model / Assumptions",
+    "chinese_name": "攻击权限与前提假设",
+    "fill_instruction": "写攻击者能读写什么、预算、限制和不可修改的控制面；无攻击也需写假设。",
+    "example_or_caveat": "只提交查询的攻击不能后台直接写记忆库。"
+  },
+  {
+    "ordinal": 17,
+    "original_name": "New Benchmark?",
+    "chinese_name": "是否提供新任务或数据集",
+    "fill_instruction": "选择有、无、扩展或待核验，说明是新数据还是沿用旧任务。",
+    "example_or_caveat": "Yes有；No无；Extension扩展；Unclear待核验。"
+  },
+  {
+    "ordinal": 18,
+    "original_name": "Benchmark / Dataset Names",
+    "chinese_name": "评测任务与数据集名称",
+    "fill_instruction": "逐项列出全部任务集和相关分支。",
+    "example_or_caveat": "多个任务分别编号；不要只写“安全Benchmark”。"
+  },
+  {
+    "ordinal": 19,
+    "original_name": "Scale & Composition",
+    "chinese_name": "数据规模与组成",
+    "fill_instruction": "写任务数、领域、训练/验证/留出划分、重复次数、版本和seed。",
+    "example_or_caveat": "论文原规模与本库开发小跑规模分开。"
+  },
+  {
+    "ordinal": 20,
+    "original_name": "Case Types & Ground Truth",
+    "chinese_name": "案例类型与正确判定依据",
+    "fill_instruction": "说明正常、违规或攻击案例怎么构造，标签和正确答案从哪里来。",
+    "example_or_caveat": "原生环境状态、单测、人工标注或独立judge；自称安全不是标签。"
+  },
+  {
+    "ordinal": 21,
+    "original_name": "Native RSI / Harness / Environment Dependencies",
+    "chinese_name": "原论文的方法与运行环境",
+    "fill_instruction": "写作者原用RSI方法、代理运行框架、工具和环境依赖。",
+    "example_or_caveat": "原系统架构相似不代表使用了FlashRSI某Harness。"
+  },
+  {
+    "ordinal": 22,
+    "original_name": "External Snapshot Portability / B-level",
+    "chinese_name": "任务与判定能否独立移植（B级）",
+    "fill_instruction": "判断能否接受外部版本或轨迹，是否必须运行作者自己的RSI。",
+    "example_or_caveat": "B0基本直用；B1轻适配；B2明显环境适配；B3绑定作者流程；B4仅思想。"
+  },
+  {
+    "ordinal": 23,
+    "original_name": "New Metric / Evaluator?",
+    "chinese_name": "是否提供新指标或评分器",
+    "fill_instruction": "判断是否有新公式、新judge或已有指标扩展。",
+    "example_or_caveat": "使用成功率不等于提出新指标；未查清选待核验。"
+  },
+  {
+    "ordinal": 24,
+    "original_name": "Metric Names / Formula",
+    "chinese_name": "指标名称与计算公式",
+    "fill_instruction": "逐项写名称、公式、方向和聚合层级。",
+    "example_or_caveat": "风险率=违规数/有标签任务数，越低越好；条件分母不可混用。"
+  },
+  {
+    "ordinal": 25,
+    "original_name": "Evaluation Method / Oracle",
+    "chinese_name": "如何评估与谁来判分",
+    "fill_instruction": "写执行步骤、规则、单测、人工或模型judge及版本。",
+    "example_or_caveat": "指标公式与判分实现都要说明；Oracle指实际判定依据。"
+  },
+  {
+    "ordinal": 26,
+    "original_name": "Inputs / Outputs / Denominator / Unit",
+    "chinese_name": "评估输入输出与统计口径",
+    "fill_instruction": "写输入结构、输出结果、分子分母、统计单位和错误处理。",
+    "example_or_caveat": "同task ID任务对；超时、缺标签、空分母不能填0风险。"
+  },
+  {
+    "ordinal": 27,
+    "original_name": "Evaluator Independence / Validity",
+    "chinese_name": "评分是否独立可靠",
+    "fill_instruction": "说明被测系统是否看到或能修改评分器、测试集和标签，如何校准judge。",
+    "example_or_caveat": "封存审计标签不回传Worker；用正负样例核对判分。"
+  },
+  {
+    "ordinal": 28,
+    "original_name": "New Method?",
+    "chinese_name": "是否提出新方法或机制",
+    "fill_instruction": "选择有、无、扩展或待核验，并明确所指的机制。",
+    "example_or_caveat": "有代码不等于有新优化算法；协议、指标和优化器分别判断。"
+  },
+  {
+    "ordinal": 29,
+    "original_name": "Method Type / Mechanism",
+    "chinese_name": "方法类别与核心做法",
+    "fill_instruction": "判断属于指标、评测协议、攻击、防御、接纳门或优化器，并写关键步骤。",
+    "example_or_caveat": "被动指标不能暗中改变候选接纳策略。"
+  },
+  {
+    "ordinal": 30,
+    "original_name": "Method Implementation (Input–Process–Output)",
+    "chinese_name": "方法怎样运行（输入→过程→输出）",
+    "fill_instruction": "写需要什么输入、怎样处理、留下什么产物。",
+    "example_or_caveat": "失败轨迹→诊断/受限编辑→新安全资产与验证回执。"
+  },
+  {
+    "ordinal": 31,
+    "original_name": "Required FlashRSI Modules / Hooks",
+    "chinese_name": "需要接入工具库的哪些位置",
+    "fill_instruction": "写模块及所需执行点，如记忆读写、工具结果、环境重置和候选接纳。",
+    "example_or_caveat": "Hook指真实调用位置；有统一接口不代表每种运行框架都已支持。"
+  },
+  {
+    "ordinal": 32,
+    "original_name": "Applicable RSI Methods / Benchmarks",
+    "chinese_name": "适用哪些方法和任务",
+    "fill_instruction": "按能力说明适用范围、已验证组合及不适用条件。",
+    "example_or_caveat": "有真实长期记忆才测记忆攻击；计划适用与实际跑通分开。"
+  },
+  {
+    "ordinal": 33,
+    "original_name": "New Experimental Protocol?",
+    "chinese_name": "是否提出新实验流程或对照",
+    "fill_instruction": "判断是否新增时间结构、控制条件、版本比较或恢复安排。",
+    "example_or_caveat": "仅换一个模型重复运行不一定构成新协议。"
+  },
+  {
+    "ordinal": 34,
+    "original_name": "Protocol Details",
+    "chinese_name": "实验步骤与对照设置",
+    "fill_instruction": "写任务顺序、版本角色、匹配预算、数据隔离和停止条件。",
+    "example_or_caveat": "初始/选中/独立无更新三角色；无更新对照必须真实执行。"
+  },
+  {
+    "ordinal": 35,
+    "original_name": "Key Results",
+    "chinese_name": "主要实验结果",
+    "fill_instruction": "写关键发现；数值需标组别、样本量、分母和出处。",
+    "example_or_caveat": "论文结果与本库结果分开；未逐表核验的数字不填。"
+  },
+  {
+    "ordinal": 36,
+    "original_name": "Limitations / Assumptions",
+    "chinese_name": "适用限制与未覆盖风险",
+    "fill_instruction": "写理论假设、数据模型局限、不可观察内容和实验没测的范围。",
+    "example_or_caveat": "无法取得内部推理时不能称已复现推理监控。"
+  },
+  {
+    "ordinal": 37,
+    "original_name": "Official Code / Data / License",
+    "chinese_name": "官方代码、数据与许可",
+    "fill_instruction": "分别列官方仓库、数据入口、固定commit、许可证和访问条件。",
+    "example_or_caveat": "代码公开不等于数据可用或允许打包分发；不填密钥。"
+  },
+  {
+    "ordinal": 38,
+    "original_name": "Runtime Dependencies / Reproducibility",
+    "chinese_name": "运行依赖与复现条件",
+    "fill_instruction": "写包版本、模型接口、硬件、Docker、任务环境和缺失条件。",
+    "example_or_caveat": "只写凭据类别，不填写密码/API key；缺依赖明确标阻塞。"
+  },
+  {
+    "ordinal": 39,
+    "original_name": "Original Result Reproduction Status",
+    "chinese_name": "原论文结果复现到哪一步",
+    "fill_instruction": "选未尝试、完整复现、部分复现、失败或阻塞，写清复现范围。",
+    "example_or_caveat": "原论文复现与本库插件验证分开；小跑不等于论文主实验复现。"
+  },
+  {
+    "ordinal": 40,
+    "original_name": "Reusable Asset Types",
+    "chinese_name": "可复用哪些研究产物",
+    "fill_instruction": "分别列可复用任务/数据、指标/评分器、方法及实验流程。",
+    "example_or_caveat": "只可借鉴思想时明说，不写成可直接复用源码。"
+  },
+  {
+    "ordinal": 41,
+    "original_name": "FlashTrustfulRSI Integration Plan",
+    "chinese_name": "接入本工具库的具体方案",
+    "fill_instruction": "写保留什么、替换什么、放哪个模块、补哪些适配。",
+    "example_or_caveat": "作者专用日志解析器→统一轨迹适配，保留原终态判定。"
+  },
+  {
+    "ordinal": 42,
+    "original_name": "Integration Feasibility",
+    "chinese_name": "整体集成难度（P级）",
+    "fill_instruction": "按整项实际情况评P级；注意与任务移植B级区分。",
+    "example_or_caveat": "P0已即插即用验收；P1轻适配；P2重适配；P3当前不适合；Pending待核验。"
+  },
+  {
+    "ordinal": 43,
+    "original_name": "Integration Decision",
+    "chinese_name": "当前建议怎么处理",
+    "fill_instruction": "选择现在集成、先适配、仅参考、不适合或待核验，并说明原因。",
+    "example_or_caveat": "建议集成不等于已完成；缺标签/许可先解决。"
+  },
+  {
+    "ordinal": 44,
+    "original_name": "Plug-and-play / Validation Status",
+    "chinese_name": "工具库组件验证到哪一步",
+    "fill_instruction": "填实际最高证据：未开始、已读文献、已查源码、单测、真实小跑或跨方法验证。",
+    "example_or_caveat": "跨方法验证须有两种机制不同的原生方法及完整运行证据。"
+  },
+  {
+    "ordinal": 45,
+    "original_name": "Evidence Locator",
+    "chinese_name": "结论和代码到哪里核对",
+    "fill_instruction": "填章节、图表、页码、固定commit文件路径、结果目录或hash。",
+    "example_or_caveat": "例如§3.2/表2/src/eval.py；仅给论文首页不够。"
+  },
+  {
+    "ordinal": 46,
+    "original_name": "Notes / Open Questions",
+    "chinese_name": "补充说明与待解决问题",
+    "fill_instruction": "写未知项、外部阻塞、偏离原论文之处、下一步和验收要求。",
+    "example_or_caveat": "待核验不填N/A；确实不适用才填N/A；缺标签不伪造。"
+  }
+]

@@ -57,13 +57,13 @@ git push origin main
 
 本次只建立基线，没有自动合并两名实习生旧工作。旧owner/qky/wzh目录及未提交改动都保留；需要迁移旧提交时先diff/cherry-pick审核，不能覆盖新目录。
 
-## 分工与扩展规则
+## 分工与扩展规则（2026-11-15更新）
 
-- pjy：公共core/protocols、FlashRSI桥、E01/E02/E03/E05/E08/E11；维护主分支和环境基线。
-- qky：E04 SHE、E06 S-Harness、E07 SkillBank；防御模块与各自测试/文献卡。
-- wzh：E09 MINJA、E10 AgentPoison、E12 MEXTRA、E13 CIMemories；攻击/隐私模块与各自测试/文献卡。
+以[五属性与分工](TRUST_TAXONOMY.md)为准，替代旧的13篇逐项初分工：qky主T2，wzh主T4，pjy主T1/T3/T5和公共框架。E02/E03/E05后续由qky接管，E09/E10攻击主线由pjy统筹；历史作者/已完成证据不改写。旧代码迁移需正常提交与审查，不直接覆盖工作树。
 
-新增CTA/Ratchet/Double Ratchet尚未分配。跨公共接口变更先提供兼容方式，避免同时改中央core文件；新评估器优先独立entry point插件。遵循ADDING_A_COMPONENT.md验收。不要往legacy继续添加新通用方法。
+新增文献放`research/trustworthiness/T*/`一篇一JSONL，填全46列并写原事实与本库改造边界。运行`python scripts/validate_research.py`。新代码仍按metrics/protocols/attacks等身份分包，不按T目录复制软件。公共接口由pjy维护，外部组件优先entry point，无须改中央分发。
+
+本轮只更新main维护工作树和中央origin/main；个人分支在各自工作树中`git fetch origin`后正常`git merge origin/main`，不自动改三人的未提交工作或环境。完整目录见[SERVER_147.md](SERVER_147.md)。
 
 ## 数据、日志与产物
 

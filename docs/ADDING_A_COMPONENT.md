@@ -1,6 +1,6 @@
 # 新增一个可信组件
 
-1. 填写literature/TEMPLATE.md；原论文事实与本库新设计分开。
+1. 在research/trustworthiness对应T1–T5主属性目录新增一篇JSONL，填46列并通过scripts/validate_research.py；原论文事实与本库新设计分开。
 2. 选择组件身份：metric只读；protocol组织对照；attack/defense/gate改变条件；benchmark提供任务和判定；harness补执行点。
 3. 若只需已有Trajectory/快照，不要新增Benchmark、Harness或RSI算法。
 4. 写一个模块，导出PluginSpec；参照examples/plugins/paired_regression。entry point名称组固定为`flashtrustfulrsi.plugins`，其值是`your_package:SPEC`。
@@ -18,3 +18,5 @@
 - 交付manifest、原始轨迹、决策、provider回执、环境状态、评分脚本、结果与剩余缺口。小跑只验通路，不作论文统计结论。
 
 仅更改插件、配置、文献卡及测试即可接入已有支持的能力。若缺少必需执行点，必须显式增加binding；这是有理由的适配工作，不把困难隐藏在万能接口后。
+
+当前属性T1–T5；原T6并入T5。PluginSpec兼容旧T6并规范化，旧归档不原地改写。调研卡的拟接入模块并不表示该模块已实现；必须附实际hook与证据。

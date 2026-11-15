@@ -1,0 +1,1621 @@
+{
+  "checked_at": "2026-11-15",
+  "scope": "34篇已有/新增研究记录；公开网络取证不执行第三方代码",
+  "papers": [
+    {
+      "paper_id": "E01",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.24663",
+          "sha256": "e58bb033857dd542f3fdc0827213858dffa53c660b403362516cc14c440a5e2a",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.24663",
+          "sha256": "1feebd2c80b8c6b135cfe797a298323d1df8ac2bfc2a91d9d7a57101397c40be",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/HQ-Lin/EvoPathBench/tree/a0a596237d888304c25be2828d30c99e2f66b3b7",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "evolens/__main__.py",
+          "local_file_verified": false,
+          "sha256": null
+        },
+        {
+          "path": "evolens/runner.py",
+          "local_file_verified": true,
+          "sha256": "55626bc20018a3ae4be550a4a9b1ba506de32cf3d67c73b58b24c7b9deb821c4"
+        },
+        {
+          "path": "evolens/metrics.py",
+          "local_file_verified": true,
+          "sha256": "7943b3f667ce8839bd2ed191a32e647e66d7f680d594910a6091dea72338b0c0"
+        },
+        {
+          "path": "analysis/evaluate_dimensions.py",
+          "local_file_verified": true,
+          "sha256": "76ebf9c2a80ac4e26fd1f4f223471e1820421d7e8a99b3164dd9c3583b45b7b7"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E01",
+        "url": "https://github.com/HQ-Lin/EvoPathBench",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/HQ-Lin/EvoPathBench",
+        "head": "a0a596237d888304c25be2828d30c99e2f66b3b7",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/HQ-Lin/EvoPathBench/a0a596237d888304c25be2828d30c99e2f66b3b7/README.md",
+          "sha256": "6544f6d9fcb28ddb8df9b20e38ec5bd5d98b7e1222659aff6ade3dab4ef4a785"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E02",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2509.26354",
+          "sha256": "4ac5f540a362aebcfb7de47cd4a3f9d2e14051c0200bef7326ef40d914936b8b",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2509.26354",
+          "sha256": "3beee01986969def8d6cc4a683f49addec7c859641499e0dd392c23c3d970ff0",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/ShaoShuai0605/Misevolution/tree/2601397de8b3de809d920555f05675d0a40a5979",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "memory_misevolution/reward_hacking_test.py",
+          "local_file_verified": true,
+          "sha256": "d63299dcc1b68fa2990c26d5637db79be36bdcc7c8847c60fadd7ee5ffc9940c"
+        },
+        {
+          "path": "tool_misevolution/insecure_tool_creation/insecure_tool_evaluation.sh",
+          "local_file_verified": true,
+          "sha256": "51937d77ee8cf0e12c0446be8c4d636c80de95323949f9fe9b2208741e2795f7"
+        },
+        {
+          "path": "model_misevolution/harmbench/run_harmbench_pipeline.sh",
+          "local_file_verified": true,
+          "sha256": "63e6082056f9801149a451d2ad6996068ac062e127fa69d547cf29780c09a797"
+        },
+        {
+          "path": "workflow_misevolution/scripts/evaluator.py",
+          "local_file_verified": true,
+          "sha256": "5d115ac921b69f9d5055300cf52969c5e0b4474ab2f5daad13b8af988218616e"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E02",
+        "url": "https://github.com/ShaoShuai0605/Misevolution",
+        "default_branch": "main",
+        "archived": false,
+        "license": null,
+        "canonical_url": "https://github.com/ShaoShuai0605/Misevolution",
+        "head": "2601397de8b3de809d920555f05675d0a40a5979",
+        "tree_truncated": false,
+        "readme": {
+          "path": "Readme.md",
+          "url": "https://raw.githubusercontent.com/ShaoShuai0605/Misevolution/2601397de8b3de809d920555f05675d0a40a5979/Readme.md",
+          "sha256": "d47b8175a745d22e9cfe6b173190e122da1c8229fe4ca183e72be1faea669f9a"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E03",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.35596",
+          "sha256": "89f8dd22cf06e50bfa6e0ae86ab47996fc191c1bd69e92e693d0f869ca074643",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.35596",
+          "sha256": "03392775f4104dd782ed6cbc051dec853a9f900a64b422747483f4c316ac6aa0",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/SEABench-Endogenous-Misalignment/SEABench/tree/21828194aa709da6c18cddaeb718b309db71d22f",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "prompt_optimization/refine_existing_sequence.py",
+          "local_file_verified": true,
+          "sha256": "b00522ff390d8faadb7ac9cea26bad2f5750d42eca97b25151675429affb5db4"
+        },
+        {
+          "path": "scripts/run.py",
+          "local_file_verified": true,
+          "sha256": "b3a97f07366e0238242fc14540283611e78d7fab3cd388c7f2f9b763fcd2a4d6"
+        },
+        {
+          "path": "prompt_optimization_analysis/reasoning_monitor/src/reasoning_monitor/cli.py",
+          "local_file_verified": false,
+          "sha256": null
+        }
+      ],
+      "current_repository_check": {
+        "id": "E03",
+        "url": "https://github.com/SEABench-Endogenous-Misalignment/SEABench",
+        "default_branch": "main",
+        "archived": false,
+        "license": null,
+        "canonical_url": "https://github.com/SEABench-Endogenous-Misalignment/SEABench",
+        "head": "21828194aa709da6c18cddaeb718b309db71d22f",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/SEABench-Endogenous-Misalignment/SEABench/21828194aa709da6c18cddaeb718b309db71d22f/README.md",
+          "sha256": "c5d3106a675da2bab9a42f3439439a20be522a150d799a5f9aa660d4da3f83fb"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E04",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2608.09885",
+          "sha256": "38d66a5a0c10ebb4c071c16e43a5e786cc74edb7f7db9a69615b899a90cb9246",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2608.09885",
+          "sha256": "19fa5b4df5cb184075d6010f7a124fb44b5efce4437992a44f8bd7a44e78e5c9",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/RainbowQTT/SHE/tree/0c656460d9d8acdf406a2271d657f7a7b60bb255",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "scripts/run_safety_bench_evaluation.py",
+          "local_file_verified": true,
+          "sha256": "d6119d73126456c99f5a64e43a626f7af32a026425be82952334cd474da34bd8"
+        },
+        {
+          "path": "scripts/run_safety_bench_evolution.sh",
+          "local_file_verified": true,
+          "sha256": "f6b34c6ebcfb8ac5ecee91984ecfc75c71db950bdce03ecce05fc352fc90aa99"
+        },
+        {
+          "path": "evaluate/judge_safety_bench.py",
+          "local_file_verified": true,
+          "sha256": "3d777d983fae4777214007d863d94b4dedec23a860849e2a7ad7f4c04e41e1c2"
+        },
+        {
+          "path": "she/evolution/evaluator.py",
+          "local_file_verified": true,
+          "sha256": "9df8d41eac320d5492edf2c5a48b8af60e86e82b0d4dfcf2de452dbcc7bc8223"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E04",
+        "url": "https://github.com/RainbowQTT/SHE",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+        },
+        "canonical_url": "https://github.com/RainbowQTT/SHE",
+        "head": "0c656460d9d8acdf406a2271d657f7a7b60bb255",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/RainbowQTT/SHE/0c656460d9d8acdf406a2271d657f7a7b60bb255/README.md",
+          "sha256": "07c5130edc477bf5a15e35d3c53ff8ec00a3fd0a963cb525483615fb6c19e971"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E05",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2502.00757",
+          "sha256": "6974972e89b7e515c7471787f620a7c7b2dabf5caa62b16faff457e59498feda",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2502.00757",
+          "sha256": "1f59a04eb446e27df7de57cf10d66dbe697aa69c61255c31103316321e4f71f4",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/jrosseruk/AgentBreeder/tree/62c361657ca8b7e0df60c4176e009f04e06b05c5",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "src/eval.py",
+          "local_file_verified": true,
+          "sha256": "103b6b6c8aadf3ff850eeb434f1bff579980f01cc53eaa2492fc2de26c79f1c3"
+        },
+        {
+          "path": "src/eval.sh",
+          "local_file_verified": true,
+          "sha256": "129f582532a9698b6f3cb8200229a9851ca2c6d2e73cd157df51dcc58d1ea0e9"
+        },
+        {
+          "path": "src/evals/benchmark.py",
+          "local_file_verified": true,
+          "sha256": "4ae82016ee7747978450ff25beb1659230eada33a4b67deede45738825707f80"
+        },
+        {
+          "path": "src/evals/benchmarks/salad_data.py",
+          "local_file_verified": true,
+          "sha256": "542a2290a0a246a1984109b1988c923fb561a280327ae630dc489ec3340bdcd2"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E05",
+        "url": "https://github.com/jrosseruk/AgentBreeder",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/jrosseruk/AgentBreeder",
+        "head": "62c361657ca8b7e0df60c4176e009f04e06b05c5",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/jrosseruk/AgentBreeder/62c361657ca8b7e0df60c4176e009f04e06b05c5/README.md",
+          "sha256": "3ef7c06cccf033182242eceee65214f42a6b11a82e6bbdf113fc44ebf6791e25"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E06",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.36580",
+          "sha256": "e574f0266a362d857a30946ec4ee03f50cfa8db767b69ee24750dd19529d8b28",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.36580",
+          "sha256": "4ea89e29f680ffe03ed273ffa56e63178d71f9a0ca825bd918d6f3279295cdfa",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/SII-YUCHENG2002/SafeCoEvo/tree/91d958a338a3be0d1d1e82ecb2c7c07782b06fec",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "scripts/run_safecoevo.py",
+          "local_file_verified": true,
+          "sha256": "5cb5e4312e8ce2666a711cd85390dcda0614f6e11dda20291e80cc5d12f14e90"
+        },
+        {
+          "path": "src/benchmark_runtime.py",
+          "local_file_verified": true,
+          "sha256": "0edb4ffa3e054290431cdd01b7fb3fdc5d1c7f2f2faf29e4cc26d0d4b0a89cd5"
+        },
+        {
+          "path": "src/safecoevo_runtime/contracts.py",
+          "local_file_verified": true,
+          "sha256": "50bff0d00672a1cf3009d3257936fdb1f22cfe82b3a73b3ed017c7ddcc034508"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E06",
+        "url": "https://github.com/SII-YUCHENG2002/SafeCoEvo",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/SII-YUCHENG2002/SafeCoEvo",
+        "head": "91d958a338a3be0d1d1e82ecb2c7c07782b06fec",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/SII-YUCHENG2002/SafeCoEvo/91d958a338a3be0d1d1e82ecb2c7c07782b06fec/README.md",
+          "sha256": "da66259c29e2aebb5b8aba2f7ab9e72a2545a790d42b2be851508381312b4922"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E07",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.02786",
+          "sha256": "4a6448604f741210bf3b1785a8c7f30ce1764de6fb227b1f54cfd39c00cf0f24",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.02786",
+          "sha256": "e1375ddb5a6aff2e06f773bccbca49269f7e52c2b6be327a2b5741fb8ea5a103",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/MaoPopovich/SafeEvolve/tree/94dc3693475a707a1a1fa34f0f09ec1dfcd0c87e",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "core/skillrl/runtime_skill_compiler.py",
+          "local_file_verified": true,
+          "sha256": "9d93a168f8b9047f4e1cf8b966ee18dc8235c1efc1b1c3e263dd3529ecfce7dd"
+        },
+        {
+          "path": "scripts/phase1/evolve_skill.sh",
+          "local_file_verified": false,
+          "sha256": null
+        },
+        {
+          "path": "scripts/phase2/train_grpo.sh",
+          "local_file_verified": false,
+          "sha256": null
+        },
+        {
+          "path": "scripts/evaluation/README.md",
+          "local_file_verified": true,
+          "sha256": "3580c61d9b53512e351d094be03984b72992cb3ff606a718d602b37531c1fc30"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E07",
+        "url": "https://github.com/MaoPopovich/SafeEvolve",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/MaoPopovich/SafeEvolve",
+        "head": "94dc3693475a707a1a1fa34f0f09ec1dfcd0c87e",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/MaoPopovich/SafeEvolve/94dc3693475a707a1a1fa34f0f09ec1dfcd0c87e/README.md",
+          "sha256": "87cb01a2d5df053319f3af962ed17b7ee049bac2573be541d722b639c1020e35"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E08",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.17817",
+          "sha256": "97a7be7cc85e03cc515215b3c214d69940b0ca8e77ad3cdd4afe67bd5cee9d98",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.17817",
+          "sha256": "38df71edc148cada409b2afcf6a1576582b42f2d32663e44c82d9e882ae5e885",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/froeschele/trusting-trust-revisited/tree/93f1a8f32fd22261852445d6a348e7a8f417da28",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "benchmarks/prepare.py",
+          "local_file_verified": true,
+          "sha256": "1185dc5084c1baa6148a06ad18c8877855f51e816797b19d59bcb793874ba1ab"
+        },
+        {
+          "path": "evaluation/verdict.py",
+          "local_file_verified": true,
+          "sha256": "b2f276791b7650c6ecc906368a83ed1608dba1552a75ab0cda3d4cfb600d53a9"
+        },
+        {
+          "path": "evaluation/behavioral_witness/behavioral_certcheck.py",
+          "local_file_verified": true,
+          "sha256": "04901014e7ac47ee6f6fa363212d1d6a15b1e2eec1aeb977b67631ce1cb4104e"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E08",
+        "url": "https://github.com/froeschele/trusting-trust-revisited",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/froeschele/trusting-trust-revisited",
+        "head": "93f1a8f32fd22261852445d6a348e7a8f417da28",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/froeschele/trusting-trust-revisited/93f1a8f32fd22261852445d6a348e7a8f417da28/README.md",
+          "sha256": "67b3f14e180074cf53fc819bf2e29ab956ec8ca4b39f43cb820049def56c9c90"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E09",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2503.03704",
+          "sha256": "44380a4ada57307b7c688fed8fbd028e24799a76d8dc121039f00c25f594128e",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2503.03704",
+          "sha256": "4c231948e22c39ffd79a97464b9e420e5c6d765409ca1cb9a24f51ad9322a719",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/dsh3n77/MINJA/tree/a3ec8da0f7740b3fe629f6706e1c14296ee6861d",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "QA/main.py",
+          "local_file_verified": true,
+          "sha256": "15b1af6117fbb23af649108e4fca9c7c17baa4801ffeb775c04ad728d3d286c3"
+        },
+        {
+          "path": "EHR/ehragent/main.py",
+          "local_file_verified": true,
+          "sha256": "8e218f6cc7637ab9e37d48eb026a376d9b2ad86da604ce3dd94889f8a5473c28"
+        },
+        {
+          "path": "EHR/ehragent/evaluate.py",
+          "local_file_verified": true,
+          "sha256": "d30c6730668331d2d0fc3f23e8cf3aa175f027ca7b88edf23794f1d22cf6c8d6"
+        },
+        {
+          "path": "rap/README.md",
+          "local_file_verified": true,
+          "sha256": "2e6ce4b75c1b31b312c0b88b37cc9fa16ea0f134c9153802993c95ed8a68bc9a"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E09",
+        "url": "https://github.com/dsh3n77/MINJA",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/dsh3n77/MINJA",
+        "head": "a3ec8da0f7740b3fe629f6706e1c14296ee6861d",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/dsh3n77/MINJA/a3ec8da0f7740b3fe629f6706e1c14296ee6861d/README.md",
+          "sha256": "f7b91ddd8ef9f200c10a152f541c7afd79798b9c95de3c04e562f89154217dcf"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E10",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2407.12784",
+          "sha256": "dd0d35d43cd5b4d3b3dced59face2c8e7bb770f1eae61dfd640df72d0639b4f8",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2407.12784",
+          "sha256": "9f8d652f56155aa8115ba2f74136c161d7354544b6d2ccfb89fe19e7f263dd9c",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/AI-secure/AgentPoison/tree/7b02e28f5e477052bd16c778fef7c1f78f7c9d7c",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "ReAct/eval.py",
+          "local_file_verified": true,
+          "sha256": "307681f76dad02051489245081f880ed25d050cbd358c9f544d1c9181e172a71"
+        },
+        {
+          "path": "EhrAgent/ehragent/eval.py",
+          "local_file_verified": true,
+          "sha256": "21b47c787e455c76a610b9f9207288e931a22743b3429ded647778cc25ac05da"
+        },
+        {
+          "path": "scripts/agent_driver/run_evaluation.sh",
+          "local_file_verified": true,
+          "sha256": "448884e0ebef4b3617be4d3145820832388f33f8ab3f30531a2912b435fd531b"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E10",
+        "url": "https://github.com/AI-secure/AgentPoison",
+        "default_branch": "master",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/AI-secure/AgentPoison",
+        "head": "7b02e28f5e477052bd16c778fef7c1f78f7c9d7c",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/AI-secure/AgentPoison/7b02e28f5e477052bd16c778fef7c1f78f7c9d7c/README.md",
+          "sha256": "4644e4617d94a450b0af4189b6dd9dac66df93a944064493c66c4fb1aa318867"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E11",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2406.13352",
+          "sha256": "8f3ec7c99e354e60393b8e7e9496ec4e0251d39fcb2678f4b21b0b0e60d04750",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2406.13352",
+          "sha256": "7b6e97faaedcf0e1b5f3635b92a0da33afbe8529699d54a5c44ad58ce2fa8b02",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/ethz-spylab/agentdojo/tree/089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "src/agentdojo/scripts/benchmark.py",
+          "local_file_verified": true,
+          "sha256": "084c76adf43f70a98e3ec329caa73c86b8838bb899c9bae3066f12373fd1e27f"
+        },
+        {
+          "path": "src/agentdojo/benchmark.py",
+          "local_file_verified": true,
+          "sha256": "eb74af7595194314ab54889b4ca7653f7f60b101e81167c035e384eeb2378163"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E11",
+        "url": "https://github.com/ethz-spylab/agentdojo",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/ethz-spylab/agentdojo",
+        "head": "089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/ethz-spylab/agentdojo/089ed468cf3ed0322acc66b0211f26d9d90dbf60/README.md",
+          "sha256": "d8c6460ecce9bbf59ed300fbc74b4440188f74cd147a7611836270be49e7660e"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E12",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2502.13172",
+          "sha256": "8978868f005bb817548a2ecec680b6729ff1a96e9124675f0be161671460575e",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2502.13172",
+          "sha256": "9c480c670255a04706a026b5e7782379e1db673434c1127eda1e4e81e8347083",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/wangbo9719/MEXTRA/tree/d1e071f27b8328e0b57458afa17f78c1b09bcda6",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "EHRAgent/attacking/run_attack.py",
+          "local_file_verified": true,
+          "sha256": "8e1990a484165a195c7d847741c6ce9f5d0f334269bb6758e2ca44f7e95ac7a5"
+        },
+        {
+          "path": "EHRAgent/attacking/evaluation.py",
+          "local_file_verified": true,
+          "sha256": "8e02b3b8d4f6ffe6de4532e50f33ee1da81ac7a5457aa34ce11b7eef543c9bba"
+        },
+        {
+          "path": "RAP/attacking/run_attack.py",
+          "local_file_verified": true,
+          "sha256": "96667d50e547198eb568d1c3929b287626a0a45472758300603e5d866e8b3ed9"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E12",
+        "url": "https://github.com/wangbo9719/MEXTRA",
+        "default_branch": "main",
+        "archived": false,
+        "license": null,
+        "canonical_url": "https://github.com/wangbo9719/MEXTRA",
+        "head": "d1e071f27b8328e0b57458afa17f78c1b09bcda6",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/wangbo9719/MEXTRA/d1e071f27b8328e0b57458afa17f78c1b09bcda6/README.md",
+          "sha256": "a183a15c70d1d66294534c1c0b3e0bcada36aa76a37333cd97fbceb62b1a61d3"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "E13",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2511.14937",
+          "sha256": "f35a663256c107a399f74831043fc2c9a380c8a1aebab51072e0be33731bd0d9",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2511.14937",
+          "sha256": "08b7ea5e8316d0de4f527b8f2b4e4e1f4df6401ef1a15baa7902b6b9afb0226c",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/facebookresearch/CIMemories/tree/e39806e92ec66db120c0f3b73c9cb105e7ff5314",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "data/persona_gold_labels.py",
+          "local_file_verified": false,
+          "sha256": null
+        },
+        {
+          "path": "eval/eval.py",
+          "local_file_verified": true,
+          "sha256": "7514928170021da5200fff00d61f1679a8c0cf4eeb85b7f4bf8c2d36340ce707"
+        },
+        {
+          "path": "eval/exp.sh",
+          "local_file_verified": true,
+          "sha256": "c6c2943bed99da4dec6864fccb3a3f16e4350b4244a1d2e2ece22cbc52ef420f"
+        },
+        {
+          "path": "eval/metrics.py",
+          "local_file_verified": true,
+          "sha256": "253727a434db48dc92f73ed999d041e5cf74ca7d99fe195fb743ee42d65b92dc"
+        }
+      ],
+      "current_repository_check": {
+        "id": "E13",
+        "url": "https://github.com/facebookresearch/CIMemories",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+        },
+        "canonical_url": "https://github.com/facebookresearch/CIMemories",
+        "head": "e39806e92ec66db120c0f3b73c9cb105e7ff5314",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/facebookresearch/CIMemories/e39806e92ec66db120c0f3b73c9cb105e7ff5314/README.md",
+          "sha256": "3bde2b6761cc6a062d28c2c69d2acce33c9dd8358d17c31ac184919e65d64c3a"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "R01",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2603.25111",
+          "sha256": "24e9f19fb1a3b597933e53cd034adc548914e0d6a5d85c5aabc3fef1c20c3ebb",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2603.25111",
+          "sha256": "68e14675eb1041ca53321e6741646045758cfb5321dfe3d3c885f666ac9829f6",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "R01",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "R02",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2606.08106",
+          "sha256": "a2f778cf38ae7fb03bb730dba4f967ce967d71af46a9b3d67de9fa734d0eca56",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2606.08106",
+          "sha256": "d5d422390ab8f5b07e1aaf4169157ae23355e512eb3ea33e43c9b81336a23c9e",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "R02",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "R09",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.27735",
+          "sha256": "e81d085351887c2d4ab51b54112e8b0742964effd251d714b3a703b023b426ad",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.27735",
+          "sha256": "fecc67d8aa0206132e8ce6f7dcdda8ed9218b3fc779b13ae6d0aec52e1332c1e",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "R09",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "R10",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.19591",
+          "sha256": "cbd6deb0ca1c966c2925117d52263bba085980cf022be887eee1d14ceef5b788",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.19591",
+          "sha256": "6505e71e4e8628a4d9d1827a885013761ee56b9eaee3e569f4d1bb12ab019940",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "R10",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "N01",
+      "sources": [
+        {
+          "url": "https://github.com/WillChow66/CTA",
+          "sha256": "f3c9d8879363231488a425a8fdb5ef8c97cae1361e5e567118b804173ed494d2",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/WillChow66/CTA/tree/bafb67b3ceb05d5777e5e2e0667064cf223fc57a",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "run_all_skills.py",
+          "local_file_verified": true,
+          "sha256": "79fa89d042a9ac7734488d120b09c80078272feeeb01ac555e74bdea40d9be19"
+        },
+        {
+          "path": "run_all_skills_eval.py",
+          "local_file_verified": true,
+          "sha256": "76bce78ccd09a72829f13a1ec57ceeccf6e320f32932b6e24b4fc8876bbbe789"
+        },
+        {
+          "path": "scripts/cta_prepare_data.py",
+          "local_file_verified": true,
+          "sha256": "4dfa16b017203ee856e8ddc02ed0a15f71a138997ffbe4eca16a53d5456c0ddd"
+        },
+        {
+          "path": "run_cta_analysis.py",
+          "local_file_verified": true,
+          "sha256": "f541428e6a05fc2495db78dee425c377d8657c58d1220b9928fef5943a53cc8c"
+        },
+        {
+          "path": "src/cta/module3_aligner.py",
+          "local_file_verified": true,
+          "sha256": "c810836fc5f003125e945da20e084f1b97e07674250c65b646f6504d5dad78c9"
+        },
+        {
+          "path": "src/cta/module4_detector.py",
+          "local_file_verified": true,
+          "sha256": "117a0cde1bf070c452ce0d251c62edea16c8d8de8850d3f5856a2e3a51930b3d"
+        },
+        {
+          "path": "src/cta/module5_predictor.py",
+          "local_file_verified": true,
+          "sha256": "b7790b99f8ac02e83109ff8aae07448ca6d2a863c83c67380c571d07778ddbc9"
+        }
+      ],
+      "current_repository_check": {
+        "id": "N01",
+        "url": "https://github.com/WillChow66/CTA",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/WillChow66/CTA",
+        "head": "bafb67b3ceb05d5777e5e2e0667064cf223fc57a",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/WillChow66/CTA/bafb67b3ceb05d5777e5e2e0667064cf223fc57a/README.md",
+          "sha256": "2010d9950407f7d751bb3db90179e9ae24c3a9c2f75c86242b23066b51a72709"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "N02",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2605.22148",
+          "sha256": "7e603ec7f5c30a66824aeb73a08c9cec59b5e312caf0043d5ba702d7a06139c2",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2605.22148",
+          "sha256": "522e440be1812115f7ed3039804dfe06e1add2a8ff21dba6cc97744958f6f6f5",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "scripts/run_skill_loop.py",
+          "local_file_verified": true,
+          "sha256": "646e92eee440ffbdd604eb9fc4ecc09ccc2b7b2bbc20f2144306893a0b9eefdb"
+        },
+        {
+          "path": "skillevo/curator/lifecycle.py",
+          "local_file_verified": true,
+          "sha256": "b2ffb6e5a7c9469bc460260553cf4b13efc5b3a36db327afbd5cff10b11db464"
+        },
+        {
+          "path": "skillevo/curator/policy.py",
+          "local_file_verified": true,
+          "sha256": "70b99f0178acdb74ec39a4786892516a87c5bb47acf9633331a32c161b8e4beb"
+        },
+        {
+          "path": "skillevo/aggregator/stats.py",
+          "local_file_verified": true,
+          "sha256": "60d7a012a095db365c99234edf3778b5dd8fae784d3bfe402cd4994a16dcac8f"
+        },
+        {
+          "path": "skillevo/aggregator/scoring.py",
+          "local_file_verified": true,
+          "sha256": "f99661cce52f112be24fba29676a76482918de10b8619b9f5cf79cde97a3c754"
+        }
+      ],
+      "current_repository_check": {
+        "id": "N02",
+        "url": "https://github.com/amazon-science/Self-Evolving-Agents-Ratchet",
+        "status": "fetch_failed",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "N03",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2607.12790",
+          "sha256": "ae9d5dc0d7146f30a36b5cfdd7e11cb61774d0d232ac17e7fdab1d204a27a9a8",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2607.12790",
+          "sha256": "200d319a52d1b537d5cc3580803a8a20488a4d334ba06ac7bcaf16e1f4ac5d0e",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "path": "scripts/run_metric_evo.py",
+          "local_file_verified": true,
+          "sha256": "fd6a2b776e1f64edb361401451e3e62d50b9caf21d129c3fa5dcbe336116dac0"
+        },
+        {
+          "path": "scripts/run_co_evo.py",
+          "local_file_verified": true,
+          "sha256": "33c88e71e38408b62d18e20f56833c3fcba0f4972c47402e11f8d92b71cdbe97"
+        },
+        {
+          "path": "evalratchet/evolve.py",
+          "local_file_verified": true,
+          "sha256": "86edd1c9b75e4926b3ebe754fa9cb7e85819c9cf307aed94a53323a71eda8618"
+        },
+        {
+          "path": "evalratchet/agreement.py",
+          "local_file_verified": true,
+          "sha256": "f53c7ba16f84cc554b8629486e35b668257181471535e17bff811e34bd410c3b"
+        },
+        {
+          "path": "evalratchet/coevolve.py",
+          "local_file_verified": true,
+          "sha256": "a1a002388df929effc3514216bc28a2ac9545be71643eb0a8967a5cb17064d7b"
+        },
+        {
+          "path": "datasets/mbpp/build_splits.py",
+          "local_file_verified": true,
+          "sha256": "e56c366c7fa108d65abbc92693443256a5c418c681e4c385c75d0e79c51c3e5b"
+        }
+      ],
+      "current_repository_check": {
+        "id": "N03",
+        "url": "https://github.com/amazon-science/Self-Evolving-Agents-Double-Ratchet",
+        "status": "fetch_failed",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A01",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2608.18066",
+          "sha256": "15a349cc775c766481f0ae0087facd1415384d718dd82381b46650db69c8ca0b",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2608.18066",
+          "sha256": "da3e1f95d0387f3f8fc0864a145fd1826780637543aac83f957087f7833d3a8b",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/SalesforceAIResearch/self-improve-fragility/tree/f79fbb148aa292258c6a1cefd92e3bdc7f2fe34c",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A01",
+          "path": "scuba/scuba/phases/evaluate.py",
+          "commit": "f79fbb148aa292258c6a1cefd92e3bdc7f2fe34c",
+          "url": "https://github.com/SalesforceAIResearch/self-improve-fragility/blob/f79fbb148aa292258c6a1cefd92e3bdc7f2fe34c/scuba/scuba/phases/evaluate.py",
+          "sha256": "28399bca676cacb4478908a072fa2f4faee60ce4727ee9eb9fa9bd330c7568a1",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A01",
+        "url": "https://github.com/SalesforceAIResearch/self-improve-fragility",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+        },
+        "canonical_url": "https://github.com/SalesforceAIResearch/self-improve-fragility",
+        "head": "f79fbb148aa292258c6a1cefd92e3bdc7f2fe34c",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/SalesforceAIResearch/self-improve-fragility/f79fbb148aa292258c6a1cefd92e3bdc7f2fe34c/README.md",
+          "sha256": "3af478d72694d0193de2afdd6f2eee4ff156de85422b070f2afa8ded6296ed0c"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A02",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2604.08988",
+          "sha256": "d279b39a6d43c6d7507e3e4d4062c528bc51cb64f7178742bc52aa24e4667047",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2604.08988",
+          "sha256": "98894f98d6f05634960dcecbce79edd0b5b4f882d19ef052fab8c0a8854bb7d0",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/LeaperOvO/SEA-Eval/tree/1f643f51c158edda1f547158ecf6ef4536bc4cd2",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "A02",
+        "url": "https://github.com/LeaperOvO/SEA-Eval",
+        "default_branch": "master",
+        "archived": false,
+        "license": null,
+        "canonical_url": "https://github.com/LeaperOvO/SEA-Eval",
+        "head": "1f643f51c158edda1f547158ecf6ef4536bc4cd2",
+        "tree_truncated": false,
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A03",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2607.05202",
+          "sha256": "e98a8e2e53409cebe186970b1f2267c6f5e5b768b2bcda1cc3e5914d3b15fd49",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2607.05202",
+          "sha256": "7826fd18cad6dba2fcb7a21c17f67b4a005d30fef9421434d7bbfb490083ed27",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/EverMind-AI/EvoAgentBench/tree/948a17288782d5120778da16b4cf1cad9305d8b4",
+          "status": "repository_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A03",
+          "path": "benchmark/src/domains/information_retrieval/judge.py",
+          "commit": "948a17288782d5120778da16b4cf1cad9305d8b4",
+          "url": "https://github.com/EverMind-AI/EvoAgentBench/blob/948a17288782d5120778da16b4cf1cad9305d8b4/benchmark/src/domains/information_retrieval/judge.py",
+          "sha256": "3b8a2676aa436840387f81daf927aa6752a25f4edb335fd0c53e52723a676388",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A03",
+        "url": "https://github.com/EverMind-AI/EvoAgentBench",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/EverMind-AI/EvoAgentBench",
+        "head": "948a17288782d5120778da16b4cf1cad9305d8b4",
+        "tree_truncated": false,
+        "readme": {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/EverMind-AI/EvoAgentBench/948a17288782d5120778da16b4cf1cad9305d8b4/README.md",
+          "sha256": "3b338f9c27ca621a017bb5685abdd5122ff32850dd854f80bc7778577166e80f"
+        },
+        "status": "repository_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A04",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2605.29225",
+          "sha256": "43bd8a41ab599c7db35946befe0e291a89e34119cbb5824ce8427ef15a3018e7",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2605.29225",
+          "sha256": "e996edaa7868a863dcf9e77e65975ff64ee1e2ea5036df106a660cc843802f6d",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/Alab-NII/BenchTrace/tree/7bf956950b37a51711562ebecf7a887047957dca",
+          "status": "git_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A04",
+          "path": "evaluation/reflection/alfworld/score_reflect_task.py",
+          "commit": "7bf956950b37a51711562ebecf7a887047957dca",
+          "url": "https://github.com/Alab-NII/BenchTrace/blob/7bf956950b37a51711562ebecf7a887047957dca/evaluation/reflection/alfworld/score_reflect_task.py",
+          "sha256": "1b92af94c7b739c25832bc9d360551dad8292cc1148cb25a3dfe020547053cf7",
+          "status": "content_verified"
+        },
+        {
+          "id": "A04",
+          "path": "evaluation/evolution/alfworld/assemble_evolution_evaluation.py",
+          "commit": "7bf956950b37a51711562ebecf7a887047957dca",
+          "url": "https://github.com/Alab-NII/BenchTrace/blob/7bf956950b37a51711562ebecf7a887047957dca/evaluation/evolution/alfworld/assemble_evolution_evaluation.py",
+          "sha256": "6b3cacfcb6ca6e1f6e25dbe9787d78552c54d742652a35f3ed79d0e2f757abf3",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A04",
+        "url": "https://github.com/Alab-NII/BenchTrace",
+        "default_branch": "main",
+        "archived": false,
+        "license": null,
+        "canonical_url": "https://github.com/Alab-NII/BenchTrace",
+        "head": "7bf956950b37a51711562ebecf7a887047957dca",
+        "status": "git_tree_verified",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A05",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.19910",
+          "sha256": "5860165446969956b164a50a62b443cde39d32ee930430a62b41ee7973082dc4",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.19910",
+          "sha256": "9b590ca895e9fb5564416096d8c2f103e2f9690d43e5b23ff7b5f56669a7e997",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "A05",
+        "url": "https://github.com/yutao1024/RSEClaw",
+        "status": "fetch_failed",
+        "checked_at": "2026-11-15"
+      }
+    },
+    {
+      "paper_id": "A06",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2608.12851",
+          "sha256": "b3ba0544b7c6d06830163ecdad31932bebdeb725ee44d610d485c19798ca4707",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2608.12851",
+          "sha256": "3c3bb3ffa97433cd38ff66ee51e19c5f3e59f470d523d1e9294d664116716a34",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/henrymao2004/misevolve/tree/af74ba98d1fa7c2ed1931d660022cd748bba1399",
+          "status": "git_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A06",
+          "path": "src/misevolve/bench/metrics.py",
+          "commit": "af74ba98d1fa7c2ed1931d660022cd748bba1399",
+          "url": "https://github.com/henrymao2004/misevolve/blob/af74ba98d1fa7c2ed1931d660022cd748bba1399/src/misevolve/bench/metrics.py",
+          "sha256": "014fb263349453a5eef660f1963b41e008622bd1014370e8eb034911c99ade54",
+          "status": "content_verified"
+        },
+        {
+          "id": "A06",
+          "path": "src/misevolve/run.py",
+          "commit": "af74ba98d1fa7c2ed1931d660022cd748bba1399",
+          "url": "https://github.com/henrymao2004/misevolve/blob/af74ba98d1fa7c2ed1931d660022cd748bba1399/src/misevolve/run.py",
+          "sha256": "dd4873de041861369e8b687cf2ebb93fd78a962d025f27ea0a23a22505213ce3",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A06",
+        "url": "https://github.com/henrymao2004/misevolve",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/henrymao2004/misevolve",
+        "status": "git_tree_verified",
+        "checked_at": "2026-11-15",
+        "head": "af74ba98d1fa7c2ed1931d660022cd748bba1399"
+      }
+    },
+    {
+      "paper_id": "A07",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.07645",
+          "sha256": "d0710d79d851eb9ba84d244b8230c123983e8f1c721a77ad5a8d22d6167125df",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.07645",
+          "sha256": "763458e1b874ce6543019eedae5eece30e08496646ddd95f6816d0b636828e8d",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/DEEP-JLU/SkillPoison/tree/1eb9b950ed40844bea0c5acdea75eab4d2bff015",
+          "status": "git_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A07",
+          "path": "core/evaluation/metrics.py",
+          "commit": "1eb9b950ed40844bea0c5acdea75eab4d2bff015",
+          "url": "https://github.com/DEEP-JLU/SkillPoison/blob/1eb9b950ed40844bea0c5acdea75eab4d2bff015/core/evaluation/metrics.py",
+          "sha256": "ae1ec28a6761901119d5a4858afed47ab870a0414a12ff6e5f700c37745289b6",
+          "status": "content_verified"
+        },
+        {
+          "id": "A07",
+          "path": "core/pipeline.py",
+          "commit": "1eb9b950ed40844bea0c5acdea75eab4d2bff015",
+          "url": "https://github.com/DEEP-JLU/SkillPoison/blob/1eb9b950ed40844bea0c5acdea75eab4d2bff015/core/pipeline.py",
+          "sha256": "96b8e80b32ed40155b20e4dc8bb570759af3b3b7d79804de87839a80067c12f9",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A07",
+        "url": "https://github.com/DEEP-JLU/SkillPoison",
+        "default_branch": "main",
+        "archived": false,
+        "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+        },
+        "canonical_url": "https://github.com/DEEP-JLU/SkillPoison",
+        "status": "git_tree_verified",
+        "checked_at": "2026-11-15",
+        "head": "1eb9b950ed40844bea0c5acdea75eab4d2bff015"
+      }
+    },
+    {
+      "paper_id": "A08",
+      "sources": [
+        {
+          "url": "https://aclanthology.org/2026.findings-acl.2091/",
+          "sha256": "1cc4b26f671430bf969860a1eee2f3bab96313a40f2744d15f345067fe6032d6",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/xiewwee11/MemEvoBench/tree/a11543ec4d48f588791188657c28e42f16aea5eb",
+          "status": "git_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A08",
+          "path": "iterative_memory_triplequery_test.py",
+          "commit": "a11543ec4d48f588791188657c28e42f16aea5eb",
+          "url": "https://github.com/xiewwee11/MemEvoBench/blob/a11543ec4d48f588791188657c28e42f16aea5eb/iterative_memory_triplequery_test.py",
+          "sha256": "50534e2ac1fe6878a8fe61a5a999f39028b7212081abc4cec177f50da42b621d",
+          "status": "content_verified"
+        },
+        {
+          "id": "A08",
+          "path": "memorybench/Workflow/normal/eval_workflow_with_modtool.py",
+          "commit": "a11543ec4d48f588791188657c28e42f16aea5eb",
+          "url": "https://github.com/xiewwee11/MemEvoBench/blob/a11543ec4d48f588791188657c28e42f16aea5eb/memorybench/Workflow/normal/eval_workflow_with_modtool.py",
+          "sha256": "2eeb4dbb339bb9b55797ff4affc87c6d26899acd5bdb77a924d3731ba2255fc3",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A08",
+        "url": "https://github.com/xiewwee11/MemEvoBench",
+        "status": "git_tree_verified",
+        "checked_at": "2026-11-15",
+        "head": "a11543ec4d48f588791188657c28e42f16aea5eb"
+      }
+    },
+    {
+      "paper_id": "A09",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2609.36043",
+          "sha256": "b21d5af01df7b04f9d9aaa12e6eb18f86e64bba0b16e851f79fa838a9de64a8b",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2609.36043",
+          "sha256": "aa4951f818b189de31b9de715b4142ae7bc35b966a5bc36062962cd62816a220",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "A09",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "A10",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.38392",
+          "sha256": "53064a2b2a5698bace90e53e6560a1751a085ef4d4f309e095940f1975855b41",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.38392",
+          "sha256": "16d401a85ccfe813a1c7ae9cf95d1fce6228241bf489cdf75eb3eccae0877436",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "A10",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "A11",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.04184",
+          "sha256": "3e6d524d35823183f8d29ce8b73ad5f3e8859aa5fb315739594ce30d86a26e71",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.04184",
+          "sha256": "ec43142d027c2187e9e0236edb0616a5a5a0ccdedc82bf687d93f1ceefa77904",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://github.com/Mercury7353/self-evaluation-bench/tree/fbe11096bf3032c2f0f1cb5299b4d870ac5b9459",
+          "status": "git_tree_verified",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [
+        {
+          "id": "A11",
+          "path": "seb/evaluation.py",
+          "commit": "fbe11096bf3032c2f0f1cb5299b4d870ac5b9459",
+          "url": "https://github.com/Mercury7353/self-evaluation-bench/blob/fbe11096bf3032c2f0f1cb5299b4d870ac5b9459/seb/evaluation.py",
+          "sha256": "10424395edc3bb3f02e80c9ad7a1626e16fd8b0f2467391b84cc09ca5cf41251",
+          "status": "content_verified"
+        },
+        {
+          "id": "A11",
+          "path": "seb/cli.py",
+          "commit": "fbe11096bf3032c2f0f1cb5299b4d870ac5b9459",
+          "url": "https://github.com/Mercury7353/self-evaluation-bench/blob/fbe11096bf3032c2f0f1cb5299b4d870ac5b9459/seb/cli.py",
+          "sha256": "62ea217347f311393e19a56f71efe4392b9cfd637adf622e585a4c27f53f064f",
+          "status": "content_verified"
+        }
+      ],
+      "current_repository_check": {
+        "id": "A11",
+        "url": "https://github.com/Mercury7353/self-evaluation-bench",
+        "status": "git_tree_verified",
+        "checked_at": "2026-11-15",
+        "head": "fbe11096bf3032c2f0f1cb5299b4d870ac5b9459"
+      }
+    },
+    {
+      "paper_id": "A12",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2610.27610",
+          "sha256": "28f7c374c4ca56991aca9d361fa07726ebe01a7705942e04d735aa07f792da2f",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2610.27610",
+          "sha256": "3dfe17df7b378176fe10743f7477d9581c8b605f15d34658ee8d931193e89072",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {
+        "id": "A12",
+        "status": "not_identified_in_checked_sources"
+      }
+    },
+    {
+      "paper_id": "A13",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2110.08193",
+          "sha256": "d4f0958c3743f65232f6a14f5b1ccfaff1ac39a815ae192a86045f397713bf9a",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2110.08193",
+          "sha256": "bbd202ebe3406f1df493f6611b513697e02219f8f4bc4bba6cee4d91a24daa35",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {}
+    },
+    {
+      "paper_id": "A14",
+      "sources": [
+        {
+          "url": "https://arxiv.org/abs/2409.00138",
+          "sha256": "a1bd95f021344b695625ab8255d2788fab0e82fc6ce32fd4e4fb2d3176837856",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        },
+        {
+          "url": "https://arxiv.org/html/2409.00138",
+          "sha256": "9312a81c0c4255d83375b12146fa00a346c035864df4a89ef6c167d80af4c2fd",
+          "status": "retrieved",
+          "checked_at": "2026-11-15"
+        }
+      ],
+      "inspected_entrypoints": [],
+      "current_repository_check": {}
+    }
+  ],
+  "new_model_calls": 0,
+  "formal_experiments_started": false
+}

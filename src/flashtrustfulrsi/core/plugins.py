@@ -1,6 +1,7 @@
 """Extension contracts. Registration is not runtime acceptance evidence."""
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Any
+from .taxonomy import canonical_dimensions
 
 KINDS = frozenset({'metric','protocol','attack','defense','gate','benchmark','harness'})
 @dataclass(frozen=True)
@@ -22,8 +23,7 @@ class PluginSpec:
     def __post_init__(self):
         if not self.name or self.kind not in KINDS or not callable(self.factory):
             raise ValueError('Plugin needs a name, a known kind and callable factory')
-        if set(self.dimensions)-{f'T{i}' for i in range(1,7)}:
-            raise ValueError('Use canonical T1–T6 trust dimensions')
+        object.__setattr__(self, 'dimensions', canonical_dimensions(self.dimensions))
 
 class Evaluator(Protocol):
     name: str

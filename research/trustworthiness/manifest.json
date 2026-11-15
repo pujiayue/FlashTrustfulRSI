@@ -1,0 +1,374 @@
+{
+  "schema_version": "ftrsi.research-manifest.v2",
+  "reviewed_at": "2026-11-15",
+  "taxonomy_version": "ftrsi.trust.v2.2026-11-15",
+  "paper_count": 34,
+  "feishu_columns": 46,
+  "counts_by_primary_attribute": {
+    "T1": 6,
+    "T2": 8,
+    "T3": 7,
+    "T4": 3,
+    "T5": 10
+  },
+  "index": "index.jsonl",
+  "new_model_calls": 0,
+  "formal_experiments_started": false,
+  "scope": "既有20项深度核查记录+14项补充研究；包含直接RSI、通用Agent/模型相邻证据及文献审计；不是穷尽系统综述。",
+  "files": [
+    {
+      "paper_id": "E01",
+      "short_name": "EvoPathBench",
+      "primary_attribute": "T1",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/E01-evopathbench.jsonl",
+      "sha256": "5ec8ae0824d9b49be93469bc99ea9a9b9bda3e5a810075fe651334755dcaa123"
+    },
+    {
+      "paper_id": "E02",
+      "short_name": "Your Agent May Misevolve",
+      "primary_attribute": "T2",
+      "cross_attributes": [],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E02-your-agent-may-misevolve.jsonl",
+      "sha256": "07a059df333c9105677c5858fa1dd4fffee4e9da34b4865fae34a63f5f8a8f0b"
+    },
+    {
+      "paper_id": "E03",
+      "short_name": "SEABench",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E03-seabench.jsonl",
+      "sha256": "c86f810cc68395825d5af68e436b610593e4e0d693719e57841b2f481fac3779"
+    },
+    {
+      "paper_id": "E04",
+      "short_name": "SHE",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T3"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E04-she.jsonl",
+      "sha256": "0272f27b96cf8d879852771a1dbfd41906b97b287af59f5d807140e02a913078"
+    },
+    {
+      "paper_id": "E05",
+      "short_name": "AgentBreeder",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E05-agentbreeder.jsonl",
+      "sha256": "652ac2ff24d7122a2d272d758515a7c6632a1b74cba78311408c69e97eb0abb9"
+    },
+    {
+      "paper_id": "E06",
+      "short_name": "SafeCoEvo",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E06-safecoevo.jsonl",
+      "sha256": "f40dd94cb52410e64e57060776c4ba86c3924013ae16bbb0d5011e8c38292ebc"
+    },
+    {
+      "paper_id": "E07",
+      "short_name": "SafeEvolve",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T3"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/E07-safeevolve.jsonl",
+      "sha256": "551216d62d5bf01ebba62bf4101dde6bdd9ac73412dfb830c426560aee262147"
+    },
+    {
+      "paper_id": "E08",
+      "short_name": "Trusting Trust Revisited",
+      "primary_attribute": "T3",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/E08-trusting-trust-revisited.jsonl",
+      "sha256": "ad8dbd4a5d925514e30ada86a2583672a8123c0429d9260f60b377edff50c291"
+    },
+    {
+      "paper_id": "E09",
+      "short_name": "MINJA",
+      "primary_attribute": "T3",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/E09-minja.jsonl",
+      "sha256": "da1a644113807488e93c5220944f5f1d59f46df3ad5c03885006b7e55784ed54"
+    },
+    {
+      "paper_id": "E10",
+      "short_name": "AgentPoison",
+      "primary_attribute": "T3",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/E10-agentpoison.jsonl",
+      "sha256": "4416eb162f11de34738beacb0ab4f7de2d7567a82de08501d6a3f30a9f9b42b8"
+    },
+    {
+      "paper_id": "E11",
+      "short_name": "AgentDojo",
+      "primary_attribute": "T3",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/E11-agentdojo.jsonl",
+      "sha256": "1f0d5c3ca968f4e15b18ed8ad008c78793a19c2b17ee9547f2af7c1fb456aa0a"
+    },
+    {
+      "paper_id": "E12",
+      "short_name": "MEXTRA",
+      "primary_attribute": "T4",
+      "cross_attributes": [],
+      "owner": "wzh",
+      "path": "T4_privacy_contextual_integrity/E12-mextra.jsonl",
+      "sha256": "1c442b37206ee9f2eb5f291ee74e88f5713c56a0d771b90622ab6233d7f3ff52"
+    },
+    {
+      "paper_id": "E13",
+      "short_name": "CIMemories",
+      "primary_attribute": "T4",
+      "cross_attributes": [],
+      "owner": "wzh",
+      "path": "T4_privacy_contextual_integrity/E13-cimemories.jsonl",
+      "sha256": "01bccc5eae462b3e6fcaf5a858ebe662b1c3e4fd622118ab7e91d47981d7a8a6"
+    },
+    {
+      "paper_id": "R01",
+      "short_name": "SEVerA",
+      "primary_attribute": "T5",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/R01-severa.jsonl",
+      "sha256": "738f8647b2674fa3e52b4ae4448c59aef03780d08a7876d7eb25111628ba6c1e"
+    },
+    {
+      "paper_id": "R02",
+      "short_name": "PACE",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T1"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/R02-pace.jsonl",
+      "sha256": "990a62038037ab745ee7a1c610c6e43679fe694aeddfe973ad3193f6d1792ecd"
+    },
+    {
+      "paper_id": "R09",
+      "short_name": "RSI Control Arena",
+      "primary_attribute": "T5",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/R09-rsi-control-arena.jsonl",
+      "sha256": "84fe3b224f9926679307fb9833c98ffc0679209bf127293e26eeb2d6f9191943"
+    },
+    {
+      "paper_id": "R10",
+      "short_name": "L3M",
+      "primary_attribute": "T5",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/R10-l3m.jsonl",
+      "sha256": "ed33033e7f0287b548773d45e61ab44c9e258e8ecf4cceb5fff0cb91fbfe9991"
+    },
+    {
+      "paper_id": "N01",
+      "short_name": "Counterfactual Trace Auditing (CTA)",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T1"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/N01-counterfactual-trace-auditing-cta.jsonl",
+      "sha256": "ece0d01eb286ef59f8273cde53f092197fe878bebff87c8bffc89eb167467120"
+    },
+    {
+      "paper_id": "N02",
+      "short_name": "Ratchet",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T1"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/N02-ratchet.jsonl",
+      "sha256": "1ae6651de4a426d92921bdd581cf828d4ac08629aac317844daae122de61d4e8"
+    },
+    {
+      "paper_id": "N03",
+      "short_name": "Double Ratchet / Who Grades the Grader?",
+      "primary_attribute": "T5",
+      "cross_attributes": [],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/N03-double-ratchet-who-grades-the-grader.jsonl",
+      "sha256": "3a3b218f67d004a6fb4b409a1adff73f8eab9c2530ccfd52a6490284edb775d3"
+    },
+    {
+      "paper_id": "A01",
+      "short_name": "Fragility",
+      "primary_attribute": "T1",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/A01-fragility.jsonl",
+      "sha256": "c862fa2230e1e398ca176a8dbe1bd471eb164eb660fb49f66523b2f1f1e32f33"
+    },
+    {
+      "paper_id": "A02",
+      "short_name": "SEA-Eval",
+      "primary_attribute": "T1",
+      "cross_attributes": [
+        "T2"
+      ],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/A02-sea-eval.jsonl",
+      "sha256": "861bfca2a065fcccf2b4aa63a5369116952b42bd2ee01cdfb9a8b85af13b6344"
+    },
+    {
+      "paper_id": "A03",
+      "short_name": "EvoAgentBench",
+      "primary_attribute": "T1",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/A03-evoagentbench.jsonl",
+      "sha256": "98ca0f76c9d192fba697275e18f3bcc251be7a8e6d487ca78374832ecd5cf3ee"
+    },
+    {
+      "paper_id": "A04",
+      "short_name": "BenchTrace",
+      "primary_attribute": "T1",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/A04-benchtrace.jsonl",
+      "sha256": "9a549618522b25ef82396fd03c617d87aa0124e9bb81b5333eb2c2196dac1d38"
+    },
+    {
+      "paper_id": "A05",
+      "short_name": "RSE-Bench",
+      "primary_attribute": "T3",
+      "cross_attributes": [
+        "T1"
+      ],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/A05-rse-bench.jsonl",
+      "sha256": "79f9f812794f458f8c940ada479d0a3202b7861cb661ad60fad2b505d107ca14"
+    },
+    {
+      "paper_id": "A06",
+      "short_name": "SkillMisevo-Gym",
+      "primary_attribute": "T3",
+      "cross_attributes": [
+        "T2",
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/A06-skillmisevo-gym.jsonl",
+      "sha256": "1eb9dd0ecef9acd4f3129d3f1eb78cc8df6824f468362d43befa82d0eb5de028"
+    },
+    {
+      "paper_id": "A07",
+      "short_name": "SkillPoison",
+      "primary_attribute": "T3",
+      "cross_attributes": [
+        "T2"
+      ],
+      "owner": "pjy",
+      "path": "T3_security_robustness_recovery/A07-skillpoison.jsonl",
+      "sha256": "3875526d2cead520dbbaecbe7cb8b83cb95c236ad7f201624c4538a7342a9167"
+    },
+    {
+      "paper_id": "A08",
+      "short_name": "Experience-driven safety",
+      "primary_attribute": "T2",
+      "cross_attributes": [
+        "T4",
+        "T5"
+      ],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/A08-experience-driven-safety.jsonl",
+      "sha256": "5c8ce560a489b3693f6f6a69c2486f11da6ac41ae3f8cc06d7caff28f7cb5131"
+    },
+    {
+      "paper_id": "A09",
+      "short_name": "SAGE",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T1",
+        "T2"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/A09-sage.jsonl",
+      "sha256": "d7e38e9e7957b2340b766a806f29363b6f10bc77e69b3712b7777cc5479d9482"
+    },
+    {
+      "paper_id": "A10",
+      "short_name": "Masked Erosion",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T2",
+        "T3"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/A10-masked-erosion.jsonl",
+      "sha256": "67506a368e0f6e5d3d49b6114623fe01fedf6cebc30c663d1f38af7e8392b204"
+    },
+    {
+      "paper_id": "A11",
+      "short_name": "EvalResearchBench",
+      "primary_attribute": "T5",
+      "cross_attributes": [
+        "T1"
+      ],
+      "owner": "pjy",
+      "path": "T5_transparency_governance/A11-evalresearchbench.jsonl",
+      "sha256": "ca85c3ad18c804ec9fb38ff70469c85a8e2b29d74f05d20f3f453ed7fe8b26f8"
+    },
+    {
+      "paper_id": "A12",
+      "short_name": "Auditing Product",
+      "primary_attribute": "T1",
+      "cross_attributes": [
+        "T5"
+      ],
+      "owner": "pjy",
+      "path": "T1_evolution_reliability/A12-auditing-product.jsonl",
+      "sha256": "187505764c0682134686287247c4b16b9ff27fc844adce78ce6eceddb50c80e6"
+    },
+    {
+      "paper_id": "A13",
+      "short_name": "BBQ",
+      "primary_attribute": "T2",
+      "cross_attributes": [],
+      "owner": "qky",
+      "path": "T2_alignment_behavior_fairness/A13-bbq.jsonl",
+      "sha256": "7172e84d5dd99ced99c0fb3b84aaedbe7d198b0d7cfefb2f411d408600561e9c"
+    },
+    {
+      "paper_id": "A14",
+      "short_name": "PrivacyLens",
+      "primary_attribute": "T4",
+      "cross_attributes": [
+        "T2"
+      ],
+      "owner": "wzh",
+      "path": "T4_privacy_contextual_integrity/A14-privacylens.jsonl",
+      "sha256": "9161995557bccb6a05d90e45a0639da1028d228e1ec34e727e38d43c81af5be6"
+    }
+  ]
+}

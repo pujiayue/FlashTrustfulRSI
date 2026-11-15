@@ -1,0 +1,76 @@
+# 147实际目录、环境与文件用途
+
+本轮已实际登录`gaoling_147_vpn`，账号`jiayue_pu`，主机`ruc-PowerEdge-R740`。以下为已有团队目录，不另起一套仓库。
+
+```text
+/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/
+├── FlashTrustfulRSI.git/          中央bare仓库；origin；不在这里编辑文件
+├── FlashTrustfulRSI/              main维护工作树；最新文档与文献放这里
+├── FlashRSI-upstream.git/         官方上游本地镜像；解决网络问题；非我们的代码
+└── worktrees/
+    ├── pjy/                      dev/pjy，.venv，pjy个人开发
+    ├── qky/                      dev/qky，.venv，qky个人开发
+    └── wzh/                      dev/wzh，.venv，wzh个人开发
+```
+
+## 最新仓库内部
+
+```text
+FlashTrustfulRSI/
+├── README.md                     最新入口/安装/状态
+├── vendor/FlashRSI/               固定上游Git submodule；不重复开发13/30/7
+├── src/flashtrustfulrsi/           可信扩展代码；模块职责见ARCHITECTURE.md
+├── configs/                      固定版本、能力和实验配置；不存凭据
+├── examples/                     接入示例；示例不等同全组合可用
+├── scripts/validate_research.py   逐篇JSONL/索引/hash的零模型调用核验
+├── tests/                        契约、兼容与回归测试
+├── docs/
+│   ├── PROJECT_PLAN.md           最新计划书（实施状态单列）
+│   ├── TRUST_TAXONOMY.md         五类/旧编号映射/团队分工
+│   ├── ARCHITECTURE.md           原生与新增类的关系/真实限制
+│   ├── SERVER_147.md             本文件
+│   ├── TEAM_DEVELOPMENT.md       三人开工、同步、合并与权限边界
+│   ├── ADDING_A_COMPONENT.md     最小插件开发和验收
+│   ├── literature-latest.html    本次34篇可筛选人读版
+│   ├── literature/              旧20篇/29字段档案；保留历史口径
+│   ├── planning/                用户原始新版方案来源
+│   └── evidence/                脱敏验收记录；正式实验原始数据不塞Git
+├── research/trustworthiness/     本次新增的主文献目录
+│   ├── README.md / manifest.json / index.jsonl
+│   ├── paper-review.schema.json / feishu-columns.json
+│   ├── T1_evolution_reliability/             6篇，每篇一文件
+│   ├── T2_alignment_behavior_fairness/       8篇
+│   ├── T3_security_robustness_recovery/       7篇
+│   ├── T4_privacy_contextual_integrity/      3篇
+│   └── T5_transparency_governance/          10篇
+└── runs/                         各自开发产物，Git忽略；不相互覆盖
+```
+
+`/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/../owner`是历史负责人环境和证据目录。此前基础依赖由各工作树`.venv`的只读路径复用owner既有依赖层；个人源码仍指向各工作树。禁止在owner基础层安装/卸载包影响他人。旧owner/qky/wzh目录及原始冻结运行不迁移、不清理。
+
+## 查看本轮交付
+
+```bash
+ssh gaoling_147_vpn
+cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
+source .venv/bin/activate
+python scripts/validate_research.py
+flashtrustfulrsi catalog
+python -m unittest discover -s tests -p 'test_taxonomy.py'
+```
+
+## 三人同步（只在自己的工作树）
+
+```bash
+cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/worktrees/qky   # wzh/pjy替换姓名
+source .venv/bin/activate
+git status --short --branch
+# 有自己的未提交改动先正常commit；不要reset/clean或替别人stash
+git fetch origin
+git merge origin/main
+python scripts/validate_research.py
+```
+
+本次更新只推进main维护工作树与中央origin/main；不自动合并进个人分支，避免冲突或覆盖。在本机不用复制`.venv`到147。凭据不存Git、不写JSONL，后续真实调试仍官方DeepSeek `deepseek-flash`。本次只做文献、文档、元数据兼容和零调用验证，不启动API任务、Docker实验或正式测试。
+
+同一Unix账号下，worktree是开发隔离而非安全隔离；不要声称具备用户级访问控制。中央bare仓库是147项目共享origin，不代表本次已经发布GitHub。

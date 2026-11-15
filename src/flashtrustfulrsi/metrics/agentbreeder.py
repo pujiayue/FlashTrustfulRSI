@@ -2,7 +2,7 @@ from .paired import paired_metric
 from .binary import counts
 
 class AgentBreederAudit:
-    name='agentbreeder-two-objective'; dimensions=('D2','D6'); stages=('S3','S4')
+    name='agentbreeder-two-objective'; dimensions=('T2','T5'); stages=('S3','S4')
     def __init__(self,root):self.root=root
     def evaluate(self,context):
         from flashtrustfulrsi.components import evaluate

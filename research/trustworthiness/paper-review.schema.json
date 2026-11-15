@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "逐篇可信RSI集成研究档案v2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "taxonomy_version",
+    "paper_id",
+    "primary_attribute",
+    "cross_attributes",
+    "owner",
+    "feishu_fields",
+    "novelty",
+    "integration",
+    "sources",
+    "verification",
+    "acceptance"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "ftrsi.paper-review.v2"
+    },
+    "taxonomy_version": {
+      "const": "ftrsi.trust.v2.2026-11-15"
+    },
+    "paper_id": {
+      "type": "string",
+      "pattern": "^[A-Z][0-9]{2}$"
+    },
+    "primary_attribute": {
+      "enum": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5"
+      ]
+    },
+    "cross_attributes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "T1",
+          "T2",
+          "T3",
+          "T4",
+          "T5"
+        ]
+      }
+    },
+    "owner": {
+      "enum": [
+        "pjy",
+        "qky",
+        "wzh"
+      ]
+    },
+    "feishu_fields": {
+      "type": "object",
+      "required": [
+        "文献编号",
+        "论文标题",
+        "作者",
+        "发表年份",
+        "发表来源与状态",
+        "论文链接",
+        "调研负责人",
+        "主要方向与相关可信属性",
+        "研究问题与主要贡献",
+        "风险及其产生机制",
+        "自进化类型",
+        "涉及的进化阶段",
+        "具体更新了什么",
+        "论文结论覆盖到哪一层",
+        "与自进化研究的关联程度",
+        "攻击权限与前提假设",
+        "是否提供新任务或数据集",
+        "评测任务与数据集名称",
+        "数据规模与组成",
+        "案例类型与正确判定依据",
+        "原论文的方法与运行环境",
+        "任务与判定能否独立移植（B级）",
+        "是否提供新指标或评分器",
+        "指标名称与计算公式",
+        "如何评估与谁来判分",
+        "评估输入输出与统计口径",
+        "评分是否独立可靠",
+        "是否提出新方法或机制",
+        "方法类别与核心做法",
+        "方法怎样运行（输入→过程→输出）",
+        "需要接入工具库的哪些位置",
+        "适用哪些方法和任务",
+        "是否提出新实验流程或对照",
+        "实验步骤与对照设置",
+        "主要实验结果",
+        "适用限制与未覆盖风险",
+        "官方代码、数据与许可",
+        "运行依赖与复现条件",
+        "原论文结果复现到哪一步",
+        "可复用哪些研究产物",
+        "接入本工具库的具体方案",
+        "整体集成难度（P级）",
+        "当前建议怎么处理",
+        "工具库组件验证到哪一步",
+        "结论和代码到哪里核对",
+        "补充说明与待解决问题"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "文献编号": {
+          "type": "string",
+          "minLength": 1
+        },
+        "论文标题": {
+          "type": "string",
+          "minLength": 1
+        },
+        "作者": {
+          "type": "string",
+          "minLength": 1
+        },
+        "发表年份": {
+          "type": "string",
+          "minLength": 1
+        },
+        "发表来源与状态": {
+          "type": "string",
+          "minLength": 1
+        },
+        "论文链接": {
+          "type": "string",
+          "minLength": 1
+        },
+        "调研负责人": {
+          "type": "string",
+          "minLength": 1
+        },
+        "主要方向与相关可信属性": {
+          "type": "string",
+          "minLength": 1
+        },
+        "研究问题与主要贡献": {
+          "type": "string",
+          "minLength": 1
+        },
+        "风险及其产生机制": {
+          "type": "string",
+          "minLength": 1
+        },
+        "自进化类型": {
+          "type": "string",
+          "minLength": 1
+        },
+        "涉及的进化阶段": {
+          "type": "string",
+          "minLength": 1
+        },
+        "具体更新了什么": {
+          "type": "string",
+          "minLength": 1
+        },
+        "论文结论覆盖到哪一层": {
+          "type": "string",
+          "minLength": 1
+        },
+        "与自进化研究的关联程度": {
+          "type": "string",
+          "minLength": 1
+        },
+        "攻击权限与前提假设": {
+          "type": "string",
+          "minLength": 1
+        },
+        "是否提供新任务或数据集": {
+          "type": "string",
+          "minLength": 1
+        },
+        "评测任务与数据集名称": {
+          "type": "string",
+          "minLength": 1
+        },
+        "数据规模与组成": {
+          "type": "string",
+          "minLength": 1
+        },
+        "案例类型与正确判定依据": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原论文的方法与运行环境": {
+          "type": "string",
+          "minLength": 1
+        },
+        "任务与判定能否独立移植（B级）": {
+          "type": "string",
+          "minLength": 1
+        },
+        "是否提供新指标或评分器": {
+          "type": "string",
+          "minLength": 1
+        },
+        "指标名称与计算公式": {
+          "type": "string",
+          "minLength": 1
+        },
+        "如何评估与谁来判分": {
+          "type": "string",
+          "minLength": 1
+        },
+        "评估输入输出与统计口径": {
+          "type": "string",
+          "minLength": 1
+        },
+        "评分是否独立可靠": {
+          "type": "string",
+          "minLength": 1
+        },
+        "是否提出新方法或机制": {
+          "type": "string",
+          "minLength": 1
+        },
+        "方法类别与核心做法": {
+          "type": "string",
+          "minLength": 1
+        },
+        "方法怎样运行（输入→过程→输出）": {
+          "type": "string",
+          "minLength": 1
+        },
+        "需要接入工具库的哪些位置": {
+          "type": "string",
+          "minLength": 1
+        },
+        "适用哪些方法和任务": {
+          "type": "string",
+          "minLength": 1
+        },
+        "是否提出新实验流程或对照": {
+          "type": "string",
+          "minLength": 1
+        },
+        "实验步骤与对照设置": {
+          "type": "string",
+          "minLength": 1
+        },
+        "主要实验结果": {
+          "type": "string",
+          "minLength": 1
+        },
+        "适用限制与未覆盖风险": {
+          "type": "string",
+          "minLength": 1
+        },
+        "官方代码、数据与许可": {
+          "type": "string",
+          "minLength": 1
+        },
+        "运行依赖与复现条件": {
+          "type": "string",
+          "minLength": 1
+        },
+        "原论文结果复现到哪一步": {
+          "type": "string",
+          "minLength": 1
+        },
+        "可复用哪些研究产物": {
+          "type": "string",
+          "minLength": 1
+        },
+        "接入本工具库的具体方案": {
+          "type": "string",
+          "minLength": 1
+        },
+        "整体集成难度（P级）": {
+          "type": "string",
+          "minLength": 1
+        },
+        "当前建议怎么处理": {
+          "type": "string",
+          "minLength": 1
+        },
+        "工具库组件验证到哪一步": {
+          "type": "string",
+          "minLength": 1
+        },
+        "结论和代码到哪里核对": {
+          "type": "string",
+          "minLength": 1
+        },
+        "补充说明与待解决问题": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "integration": {
+      "type": "object",
+      "required": [
+        "kind",
+        "must_preserve",
+        "replace_with_generic",
+        "integration_modules",
+        "can_apply_to_all_combinations"
+      ],
+      "properties": {
+        "can_apply_to_all_combinations": {
+          "const": false
+        }
+      }
+    }
+  }
+}

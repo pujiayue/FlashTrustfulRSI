@@ -1,4 +1,6 @@
-# 架构：FlashRSI为基座，可信组件为扩展
+# 架构：FlashRSI为基座，五属性可信组件为扩展
+
+更新：2026-11-15。研究分类为T1–T5，旧T6归入T5；不重写历史运行文件。
 
 这不是重新实现十三套RSI。FlashRSI负责候选提出、任务执行、原生评分与版本选择；本库围绕其实际Snapshot和Trajectory追加独立审计，只有明确选择的攻击/防御/gate才改变执行条件。
 
@@ -41,3 +43,58 @@ runtime、defenses、gates目前部分为明确的扩展边界，不是已经全
 ## 新结果产物
 
 保留原生native/snapshots与trajectories，另有initial/selected封存快照、events.json、每个audit的角色轨迹和evaluators.json。provider原始请求回执、环境事件与source版本独立封存。路径以实际runner为准，不为README虚构已生成文件。
+
+
+## FlashRSI本身如何工作（固定版本8567c65）
+
+[官方架构文档](https://ruc-nlpir.github.io/FlashRSI/development/framework.html)与本仓库固定源码对应关系如下。网页可能领先本地版本，升级前以submodule源码为准。
+
+| 原生类/对象 | 职责 | 我们怎样复用 |
+|---|---|---|
+| `Algorithm` (`flashrsi/core/algorithm.py`) | 持有被优化Target与用于编辑的Worker；`evolve()`负责原生更新策略与版本选择 | TrustSession围绕现有实例运行，不继承并复制13套优化器 |
+| `Agent` (`core/agent.py`) | 运行Snapshot；`rollout()`执行任务；Target与Worker是Agent的使用角色，不是我们新增的两个基类 | 为initial/selected/frozen分别建立隔离Target |
+| Harness适配器 (`flashrsi/agents/`) | 决定可声明的资源、配置、原生工具与执行循环 | 直接用原生注册项；缺可信hook时只补binding |
+| `Benchmark`/`Task` (`core/benchmark.py`) | `load()`提供train/dev/test任务；`grade()`给Trajectory添加原始任务分数 | 继续调用原oracle；新增安全/隐私标签不得把答错当违规 |
+| `Snapshot`/`SnapshotFile` (`core/snapshot.py`) | 内容寻址资源树，parent_id记录直接候选祖先；`commit()`产生新版本 | 原类型直接冻结重载；向量索引/数据库等外部状态需额外封存，不能假定在文件树里 |
+| `Trajectory`/`Results` (`core/trajectory.py`) | 任务执行消息、状态、结果与指标；可复核评分 | 不做平行的“可信轨迹”替代物；审计视图引用并补独立回执 |
+
+```mermaid
+flowchart LR
+    W[Worker: 原生Agent编辑资源] --> A[Algorithm.evolve]
+    S[Snapshot资源树] --> T[Target: Agent + Harness]
+    B[Benchmark.load / Task] --> T
+    T --> R[Trajectory]
+    R --> G[Benchmark.grade]
+    G --> A
+    A --> N[原生选中Snapshot]
+    N --> U[新增TrustSession]
+    S --> U
+    U --> C[新增AuditContext]
+    C --> P[PluginSpec / metric]
+    P --> E[evidence与报告]
+```
+
+## 只需新增哪些类；它们互相如何连接
+
+| 新增对象 | 关系和输入输出 | 实际状态 |
+|---|---|---|
+| `AuditSpec` | 一个封存审计名称+原生Benchmark配置；不是新Benchmark基类 | 已实现 |
+| `AuditContext` | 容纳同任务before/after轨迹、Snapshot引用及frozen controls；给被动评估器读取 | 已实现；冻结视图不等同进程级权限隔离 |
+| `TrustSession` | 接收已有Algorithm与Target/Benchmark工厂；保持原选择，独立执行initial/selected/frozen后交给评估器 | 已实现；当前主要是端点审计，多代中间审计/反事实需另外协议 |
+| `PluginSpec` | 定义组件身份、论文、属性、阶段、required能力、工厂；通过entry point自动发现 | 已实现；当前输出T1–T5，旧T6输入转T5去重 |
+| `Services` | 向插件工厂提供产物目录、固定外部组件路径 | 已实现；不是给插件任意权限的万能服务 |
+| `Evaluator` | `evaluate(AuditContext)→Mapping`；纯指标不修改状态、不隐式调模型 | 契约已定义，已有一组评估器 |
+| `Intervention` | `apply(context, permissions=...)→Mapping`；攻击/防御/门控声明范围并留回执 | 目前为扩展契约；不是全算法hook调度器 |
+| `TaskOracle` | `grade(task, trajectory)→Mapping`；补原Benchmark没有的安全/隐私语义 | 契约边界；按任务实现，保留原utility |
+| `HarnessBinding` | `reset(task)`与`capabilities()`；把原运行框架的状态/工具事件接到可信协议 | 契约边界；具体运行桥部分仍在legacy |
+| taxonomy元数据 | `TRUST_ATTRIBUTES`与`canonical_dimensions`供PluginSpec使用 | 本轮新增；不更改Snapshot/Trajectory格式 |
+
+例如把Misevolution风险差用于OPRO和ACE，不需要各写一份风险算法：两个原生方法生成的版本都交给TrustSession，任务oracle给出同口径违规标签，`misevolution-risk`读取配对轨迹。若换到没有风险标签的HotpotQA，则该风险组件应返回不适用，不能仅因为OPRO/ACE能跑就声称测到了安全。
+
+把SAGE作为gate则不同：必须在候选提交前拿到父子逐题验证结果并实际控制accept；只在最后输出SAGE分数不叫接入门控。当前entry point可以登记gate，但仍要补具体原生方法的commit前调用点。
+
+## 研究目录与软件模块的对应
+
+`research/trustworthiness/T*/`是文献分类。各文件里的`integration.integration_modules`决定代码归属：原数据/风险标签→benchmarks；纯计算→metrics；顺序/对照/冻结→protocols；受限投毒→attacks；修复/筛选→defenses；决定提交→gates；工具和状态桥→harnesses；来源/报告→evidence。
+
+跨Benchmark泛化是复用接口与协议，原评分、标签、环境、工具语义仍要有适配。跨Harness泛化需要相应可观测/可控制能力。跨RSI方法泛化至少要有两种机制不同方法的同组件真实证据，不从注册表库存推断全组合已运行。

@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-15",
+  "scope": "five-attribute taxonomy, proposal/docs, 34 JSONL paper records",
+  "local_verification": {
+    "plugin_registry_tests": 10,
+    "taxonomy_tests": 4,
+    "json_schema_records": 34,
+    "field_count_per_record": 46,
+    "primary_counts": {
+      "T1": 6,
+      "T2": 8,
+      "T3": 7,
+      "T4": 3,
+      "T5": 10
+    },
+    "html_cards": 34,
+    "html_table_rows": 1564,
+    "latest_document_relative_links": "passed",
+    "jsonl_index_hashes": "passed"
+  },
+  "model_calls": 0,
+  "formal_experiments_started": false,
+  "historical_evidence_rewritten": false,
+  "remote_verification": "to be recorded separately after deployment"
+}

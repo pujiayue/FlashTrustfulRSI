@@ -1,3 +1,5 @@
+> 最新研究方案为[2026-11-15五属性](TRUST_TAXONOMY.md)，[34篇逐篇JSONL](../research/trustworthiness/README.md)与[人读版](literature-latest.html)。下文保留历史分类/实施状态，T6按旧taxonomy解释。
+
 # FlashTrustfulRSI：按可信属性调研与集成填写表
 
 本表覆盖已选13项工作，新增CTA、Ratchet、Double Ratchet三项公开代码候选，并增加4项用于T5/T6缺口定位的参考；不是穷尽全部文献的系统综述。原论文方法、可用代码、通用化方案、已验收状态分别记录。2026-11-13重新核对官方仓库页面，算法细节来自此前固定commit源码和本地论文缓存（附SHA）。公开仓库不等于数据可用，不等于原论文完全复现。

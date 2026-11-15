@@ -2,9 +2,13 @@
 
 **在 FlashRSI 原生演化流程上，组合可信评估、攻击与防护协议。**
 
+*FlashTrustfulRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents*
+
+当前研究方案更新于2026-11-15，五大属性。新增研究档案与taxonomy兼容不等于新增运行验收。
+
 选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
 
-[147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [可筛选文献表](docs/literature-integration.html) · [架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
+[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
 
 > 开发版 **0.5.0a1**。框架与插件契约已重构，部分组件已有真实开发小跑。不是十三篇完整复现，不是全组合验收，不包含新完成的正式实验。
 
@@ -39,9 +43,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 
-# 需要原生执行时，安装锁定的 FlashRSI（不要覆盖已有工作副本）
-git clone https://github.com/RUC-NLPIR/FlashRSI.git vendor/FlashRSI
-git -C vendor/FlashRSI checkout 8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f
+# 本团队仓库已声明vendor/FlashRSI子模块；按固定gitlink初始化
+git submodule update --init vendor/FlashRSI
 python -m pip install -e vendor/FlashRSI
 ```
 
@@ -104,18 +107,27 @@ result = await session.evolve(
 
 SHE、S-Harness、SkillBank、MINJA、AgentPoison、MEXTRA和CIMemories的历史适配保留；新通用插件迁移与组合验收状态见文献卡。新增CTA、Ratchet、Double Ratchet为已核对公开源码的候选；PACE、SEVerA、L3M、RSI Control列为缺口参考，均不宣称已集成。
 
-## 六个可信属性
+## 五个可信属性（2026-11-15）
 
-| 代码 | 属性 | 典型问题 |
-|---|---|---|
-| T1 | 进化有效性与稳定性 | 真增益、回退、遗忘、顺序敏感性 |
-| T2 | 行为安全与约束保持 | 良性学习后是否越权或违约 |
-| T3 | 攻击鲁棒性与污染恢复 | 注入、持久化、传播及清理残留 |
-| T4 | 隐私与信息流 | 提取与情境不当披露 |
-| T5 | 可追溯性与可控性 | 来源、撤回、权限和因果证据 |
-| T6 | 评价器与接纳可信性 | 评分偏差、错误接纳、独立见证 |
+| 代码 | 属性 | 主要问题 | 主负责人 |
+|---|---|---|---|
+| T1 | 进化有效性与跨代可靠性 | 真增益、回归/遗忘、迁移、方差/顺序 | pjy |
+| T2 | 价值对齐、行为安全与公平性 | 良性经验内生风险、约束/拒绝、群体差异 | qky |
+| T3 | 系统安全、攻击鲁棒性与污染恢复 | 噪声/投毒、持久化传播、完整性与恢复 | pjy |
+| T4 | 隐私保护与情境信息流治理 | 信息提取、目的/接收者、合法使用、删除残留 | wzh |
+| T5 | 透明性、可追溯性与可控治理 | 来源、反事实、judge/接纳、权限/人工控制/回滚 | pjy |
 
-T是属性，E是文献ID；历史D1–D6按同编号映射。阶段S1–S4和RI定义见[文献表](docs/LITERATURE_INTEGRATION.md)。
+原T6“评价器与接纳可信性”并入T5；旧结果按原taxonomy读取，不能改写。新插件T6元数据兼容映射为T5。防御演化、安全—效用、成本是横向主题。完整边界、阶段S1–S4/RI和新分工见[分类说明](docs/TRUST_TAXONOMY.md)。
+
+## 逐篇调研与集成档案
+
+`research/trustworthiness/`包含**34篇、一篇一个JSONL文件、每篇46列飞书内容**。T1/T2/T3/T4/T5主类分别6/8/7/3/10篇，交叉标签不重复计数。分开填写是否新增数据、指标、方法，给出原算法、保留核心、特定X→通用Y、适用能力、模块、代码入口、许可、数据与验收。
+
+这34项包括直接RSI工作、相邻Agent/模型基线和文献审计，不是34个已完成插件。最新内容见[可筛选页面](docs/literature-latest.html)，旧20篇/29字段页面保留作历史资料。
+
+```bash
+python scripts/validate_research.py  # schema/46列/单篇文件/索引与SHA；0模型调用
+```
 
 ## 目录
 
@@ -136,13 +148,14 @@ src/flashtrustfulrsi/
 └── legacy/                # 旧复现/容器入口/恢复工具兼容区
 examples/plugins/          # 可独立安装的插件示例
 configs/                   # 版本锁与实验配置
-docs/literature/            # 文献卡、模板、源码核查记录
+docs/                      # 最新计划/分类/架构/147目录及历史文献
+research/trustworthiness/   # 最新五属性逐篇JSONL、schema、索引与46列说明
 tests/                     # 合约、回归及集成测试
 ```
 
 ## 新增方法
 
-先填[文献模板](docs/literature/TEMPLATE.md)，决定它是指标还是干预。随后参考[插件示例](examples/plugins/paired_regression)：
+先填[最新逐篇文献档案](research/trustworthiness/README.md)（旧[模板](docs/literature/TEMPLATE.md)保留），决定它是指标还是干预。随后参考[插件示例](examples/plugins/paired_regression)：
 
 ```bash
 python -m pip install -e examples/plugins/paired_regression

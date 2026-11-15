@@ -1,3 +1,5 @@
+> 最新研究方案为[2026-11-15五属性](TRUST_TAXONOMY.md)，[34篇逐篇JSONL](../research/trustworthiness/README.md)与[人读版](literature-latest.html)。下文保留历史分类/实施状态，T6按旧taxonomy解释。
+
 # v0.5框架迁移与当前验收
 
 2026-11-13，从已验收的43d3a22独立建立refactor/trust-modules-20261113工作分支。旧分支、冻结运行源码、原始轨迹和qky/wzh工作区未改。
