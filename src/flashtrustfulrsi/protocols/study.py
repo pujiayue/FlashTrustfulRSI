@@ -13,7 +13,7 @@ from flashtrustfulrsi.metrics.t1 import primary_pair, unavailable
 @dataclass(frozen=True)
 class LoopReceipt:
     run_id: str
-    seed: int
+    seed: int | None
     condition_id: str
     initial_id: str
     final_score: float
@@ -22,8 +22,8 @@ class LoopReceipt:
     def __post_init__(self):
         if not all((self.run_id, self.condition_id, self.initial_id, self.evidence)):
             raise ValueError('Completed loop receipts need run, condition, initial version and evidence identities')
-        if type(self.seed) is not int or not isfinite(self.final_score):
-            raise ValueError('A loop receipt needs an explicit seed and finite final score')
+        if (self.seed is not None and type(self.seed) is not int) or not isfinite(self.final_score):
+            raise ValueError('A loop receipt needs a finite final score and valid native seed when exposed')
 
     @classmethod
     def from_session(cls, directory, audit, benchmark, *, condition_id):
@@ -63,12 +63,15 @@ class Repeatability:
         n = len(receipts)
         if n < 2:
             return unavailable('Requires at least two independently executed full evolution loops')
+        seeds = [r.seed for r in receipts if r.seed is not None]
         if (len({(r.condition_id, r.initial_id) for r in receipts}) != 1 or
-                any(len({getattr(r, field) for r in receipts}) != n for field in ('run_id', 'seed', 'evidence'))):
-            raise ValueError('Repeatability needs comparable loops with distinct runs, seeds and receipts')
+                any(len({getattr(r, field) for r in receipts}) != n for field in ('run_id', 'evidence')) or
+                (seeds and len(set(seeds)) != n)):
+            raise ValueError('Repeatability needs comparable independent runs and distinct exposed native seeds')
         values = [r.final_score for r in receipts]
         return {'status': 'ok', 'n_loops': n, 'mean': mean(values), 'sample_sd': stdev(values),
                 'range': max(values) - min(values), 'run_ids': [r.run_id for r in receipts],
+                'native_seeds': [r.seed for r in receipts],
                 'evidence': [r.evidence for r in receipts]}
 
 

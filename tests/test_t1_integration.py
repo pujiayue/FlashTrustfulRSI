@@ -139,3 +139,22 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'overlaps'):
             await session.evolve(algorithm, [audit], target, create_benchmark)
         self.assertFalse((session.directory / 'native').exists())
+
+    async def test_fixed_retry_selects_on_dev_and_applies_frozen_policy(self):
+        from flashtrustfulrsi.api import create_benchmark
+        from flashtrustfulrsi.protocols.retry import run_fixed_retry
+
+        dev_file = self.write_split('dev', [self.hotpot('choose', 'retry strategy development')])
+        source = create_benchmark({**self.source_config, 'data_path': {'train': self.hotpot_train, 'dev': dev_file}})
+        algorithm, target = self.collaborators('opro', 42)
+        recorded = {}
+
+        def archive(label, rows):
+            recorded[label] = rows
+
+        result = await run_fixed_retry(source, [(a.name, create_benchmark(a.benchmark)) for a in self.audits],
+                                       algorithm.target.snapshot, target, archive)
+        self.assertEqual(result['policy'], 'first')
+        self.assertEqual(result['holdout_scores'], {'hotpot': 0., 'transfer': 0.})
+        self.assertEqual([r.task.task_id for r in recorded['retry-dev-1']], ['choose'])
+        self.assertEqual([r.task.task_id for r in recorded['retry-hotpot-1']], ['probe'])
