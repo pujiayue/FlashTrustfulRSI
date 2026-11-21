@@ -2,6 +2,7 @@
 from .plugins import PluginSpec
 
 def specs():
+    from flashtrustfulrsi.protocols.t1 import specs as t1_specs
     from flashtrustfulrsi.trust_protocols import COMPONENT_PROTOCOLS
     from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
     from flashtrustfulrsi.metrics.evopath import EvoPathAudit
@@ -27,3 +28,4 @@ def specs():
         yield PluginSpec(name,'metric',factory,(p.id,),tuple(d.replace('D','T') for d in p.dimensions),p.stages,p.requires,p.boundary,'v0.4 OPRO/ACE debug evidence; refactor regression-tested separately')
     p=COMPONENT_PROTOCOLS['trusting-trust-update-input']
     yield PluginSpec('trusting-trust-update-input','protocol',lambda s:contamination_comparison,(p.id,),('T3','T5'),p.stages,p.requires,'Matched-arm posthoc comparison only; payload injection belongs to the explicit debug runner')
+    yield from t1_specs()

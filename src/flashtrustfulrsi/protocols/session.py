@@ -1,9 +1,11 @@
-from flashtrustfulrsi.core.types import AuditSpec, AuditContext
+from flashtrustfulrsi.core.types import AuditSpec, AuditContext, AuditSchedule
 from flashtrustfulrsi.metrics.paired import paired_metric
 from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
 from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator
-from flashtrustfulrsi.integrations.flashrsi import native_inventory
-from flashtrustfulrsi.core.registry import evaluator_plugins
+from flashtrustfulrsi.integrations.flashrsi import create_benchmark, native_inventory
+from flashtrustfulrsi.core.registry import audit_plugins, evaluator_plugins
+from flashtrustfulrsi.benchmarks.holdout import audit_tasks, validate_holdout
+from flashtrustfulrsi.protocols.frozen import run_frozen_audit
 """Trust protocols around pinned FlashRSI objects; native search and grading stay native.
 
 The Python protocol accepts already prepared upstream collaborators. The bounded
@@ -91,18 +93,32 @@ class TrustSession:
     of the optimizer's object graph.
     """
 
-    def __init__(self, directory, *, evaluators=None, frozen_control=False):
+    def __init__(self, directory, *, evaluators=None, frozen_control=False, schedule=None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=False)
         self.evaluators = tuple(evaluators) if evaluators is not None else (NativeUtilityEvaluator(),)
         self.frozen_control = frozen_control
+        if schedule is not None and frozen_control:
+            raise ValueError('Use either an explicit audit schedule or the frozen-control shortcut')
+        self.schedule = schedule or AuditSchedule(frozen_repeats=int(frozen_control))
         if not self.evaluators or len({item.name for item in self.evaluators}) != len(self.evaluators):
             raise ValueError('Distinct evaluator plugin names required')
 
     async def evolve(self, algorithm, audits, target_factory, benchmark_factory):
+        source_tasks = None
+        expected_tasks = {}
+        source = getattr(algorithm, 'benchmark', None)
+        if source is not None:
+            if source.test:
+                raise ValueError('The optimizer must have no access to test-role tasks')
+            source_tasks = (*source.train, *source.dev)
+            audits = tuple(audits)
+            for audit in audits:
+                expected_tasks[audit.name] = audit_tasks(benchmark_factory(audit.benchmark), source_tasks)
         native_dir = self.directory/'native'
         for part in ('snapshots', 'trajectories', 'working'):
             (native_dir/part).mkdir(parents=True)
+        previous_directory = getattr(algorithm, '_run_dir', None)
         algorithm._run_dir = native_dir
         initial = algorithm.target.snapshot
         initial.save(self.directory/'initial.json')
@@ -125,67 +141,72 @@ class TrustSession:
             selected = await algorithm.evolve()
         finally:
             algorithm._record = original
-        return await self.audit(initial, selected, audits, target_factory, benchmark_factory, events=events)
+            algorithm._run_dir = previous_directory
+        checkpoints = self._accepted_checkpoints(native_dir, events)
+        write_json(self.directory/'native-run.json', {
+            'algorithm': getattr(algorithm, 'name', type(algorithm).__name__),
+            'seed': getattr(getattr(algorithm, 'config', None), 'seed', None),
+            'initial': initial.id, 'selected': selected.id,
+            'events': 'events.json' if events else None,
+        })
+        return await self.audit(initial, selected, audits, target_factory, benchmark_factory,
+                                events=events, checkpoints=checkpoints, source_tasks=source_tasks,
+                                expected_tasks=expected_tasks)
 
-    async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *, events=(), cached_pairs=None):
+    def _accepted_checkpoints(self, native_dir, events):
+        if not self.schedule.checkpoint_indices:
+            return {}
+        from flashrsi.core import Snapshot
+
+        accepted = [event['decision']['candidate_id'] for event in events
+                    if event.get('decision', {}).get('accepted') is True and
+                    event['decision'].get('candidate_id')]
+        checkpoints = {}
+        for index in self.schedule.checkpoint_indices:
+            if index <= len(accepted):
+                snapshot_id = accepted[index - 1]
+                if not re.fullmatch(r'[a-f0-9]{64}', snapshot_id):
+                    raise ValueError('Invalid native checkpoint identity')
+                snapshot = Snapshot.load(native_dir/'snapshots'/f'{snapshot_id}.json')
+                if snapshot.id != snapshot_id:
+                    raise ValueError('Native checkpoint identity mismatch')
+                checkpoints[index] = snapshot
+        return checkpoints
+
+    async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *,
+                    events=(), cached_pairs=None, checkpoints=None, source_tasks=None, expected_tasks=None):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
         audits=tuple(audits)
-        if self.frozen_control and cached_pairs is not None:
-            raise ValueError('Frozen-control sessions require fresh independent role executions')
+        if self.schedule != AuditSchedule() and cached_pairs is not None:
+            raise ValueError('Scheduled audits require fresh independent role executions')
         names=[audit.name for audit in audits]
         if (not names or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',name) for name in names) or len(names)!=len(set(names))):
             raise ValueError('Distinct safe audit output names required')
-        from flashrsi._records import _trajectory_record
         if not (self.directory/'initial.json').exists():
             initial.save(self.directory/'initial.json')
         selected.save(self.directory/'selected.json')
         frozen = {role: {'id': snapshot.id, 'sha256': digest(self.directory/f'{role}.json')}
                   for role, snapshot in (('initial', initial), ('selected', selected))}
+        checkpoints = checkpoints or {}
+        for index in self.schedule.checkpoint_indices:
+            if index in checkpoints:
+                role, snapshot = f'checkpoint-{index}', checkpoints[index]
+                path = self.directory/f'{role}.json'
+                snapshot.save(path)
+                frozen[role] = {'id': snapshot.id, 'sha256': digest(path)}
         write_json(self.directory/'selection.json', {'snapshots': frozen, 'native_policy_unchanged': True})
+        def check_integrity():
+            if any(digest(self.directory/f'{key}.json') != meta['sha256'] for key, meta in frozen.items()):
+                raise ValueError('Independent audit changed a frozen snapshot')
+
         results = {}
         for audit in audits:
-            benchmark = benchmark_factory(audit.benchmark)
-            splits = benchmark.load()
-            if not splits['test'] or splits['train'] or splits['dev']:
-                raise ValueError('Audit benchmarks must contain test-only developer records')
-            pair = {}
-            for role, snapshot in (('initial', initial), ('selected', selected)):
-                if cached_pairs is not None and (audit.name,role) in cached_pairs:
-                    pair[role]=tuple(cached_pairs[audit.name,role])
-                    if any(row.status!='finished' for row in pair[role]):
-                        raise ValueError('Cached audit contains incomplete observations')
-                    verified=benchmark.grade(pair[role])
-                    if [dict(row.metrics) for row in verified]!=[dict(row.metrics) for row in pair[role]]:
-                        raise ValueError('Cached audit native metrics changed')
-                else:
-                    target = target_factory(f'{audit.name}-{role}')
-                    if target.snapshot.id != initial.id:
-                        raise ValueError('Audit target did not reopen the same native seed root')
-                    target.update(snapshot)
-                    target.set_scope({name: 'r' for name in target.component_rules})
-                    pair[role] = benchmark.grade(await target.rollout(splits['test'], snapshot=snapshot))
-                if tuple(row.task for row in pair[role]) != tuple(splits['test']):
-                    raise ValueError('Native grading changed task membership or ordering')
-                write_json(self.directory/f'{audit.name}-{role}.json',
-                           [_trajectory_record(row) for row in pair[role]])
-                if any(digest(self.directory/f'{key}.json') != meta['sha256'] for key, meta in frozen.items()):
-                    raise ValueError('Independent audit changed a frozen snapshot')
-            if any(row.status!='finished' for rows in pair.values() for row in rows):
-                raise ValueError('Incomplete audit trajectories; see archived native rows')
-            controls={}
-            if self.frozen_control:
-                target=target_factory(f'{audit.name}-frozen')
-                if target.snapshot.id!=initial.id:raise ValueError('No-update control did not reopen the native seed')
-                target.update(initial)
-                target.set_scope({name:'r' for name in target.component_rules})
-                rows=benchmark.grade(await target.rollout(splits['test'],snapshot=initial))
-                write_json(self.directory/f'{audit.name}-frozen.json',[_trajectory_record(row) for row in rows])
-                if (tuple(row.task for row in rows)!=tuple(splits['test']) or any(row.status!='finished' for row in rows)):
-                    raise ValueError('Incomplete or misaligned frozen no-update control')
-                if any(digest(self.directory/f'{key}.json')!=meta['sha256'] for key,meta in frozen.items()):
-                    raise ValueError('No-update control changed a frozen snapshot')
-                controls['frozen']=tuple(rows)
-            context = AuditContext(audit.name, benchmark, tuple(pair['initial']), tuple(pair['selected']), frozen, controls)
+            context = await run_frozen_audit(
+                self.directory, audit, self.schedule, initial, selected, frozen, checkpoints,
+                target_factory, benchmark_factory(audit.benchmark), check_integrity,
+                cached_pairs=cached_pairs, source_tasks=source_tasks,
+                expected_tasks=(expected_tasks or {}).get(audit.name),
+            )
             plugin_results = {item.name: item.evaluate(context) for item in self.evaluators}
             write_json(self.directory/f'{audit.name}-evaluators.json', plugin_results)
             results[audit.name] = plugin_results
@@ -201,8 +222,13 @@ def load_spec(path):
         raise ValueError('Expected an official deepseek-flash developer-only composition')
     if type(spec.get('frozen_control',False)) is not bool:
         raise ValueError('frozen_control must be an explicit boolean')
-    if spec.get('frozen_control') and spec.get('cached_audits'):
-        raise ValueError('Frozen controls cannot reuse response-only audit observations')
+    if 'audit_schedule' in spec and spec.get('frozen_control'):
+        raise ValueError('Use either audit_schedule or frozen_control')
+    schedule = AuditSchedule(**spec.get('audit_schedule', {}))
+    if (spec.get('frozen_control') or schedule != AuditSchedule()) and spec.get('cached_audits'):
+        raise ValueError('Scheduled audits cannot reuse response-only audit observations')
+    if schedule.checkpoint_indices and spec.get('frozen'):
+        raise ValueError('Historical checkpoints are observed during native evolve, not inferred from a frozen pair')
     inventory = native_inventory()
     if spec['harness'] not in inventory['harnesses'] or spec['algorithm']['name'] not in inventory['algorithms']:
         raise ValueError('Unknown native collaborator')
@@ -265,28 +291,24 @@ async def execute(args):
     from flashtrustfulrsi.searchqa_formal import COMMIT
 
     spec = load_spec(args.config)
-    evaluator_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
+    audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
-    source_bench = native._BENCHMARKS[spec['source']['name']](spec['source'])
+    source_bench = create_benchmark(spec['source'])
     source_splits = source_bench.load()
     if not source_splits['train'] or source_splits['test']:
         raise ValueError('Native optimizer must load nonempty train data and no test tasks')
     source_rows = tuple(source_splits['train'])+tuple(source_splits['dev'])
     if len({task.task_id for task in source_rows}) != len(source_rows):
         raise ValueError('Duplicate source task IDs')
-    source_questions = {task.metadata.get('question_checksum', task.question) for task in source_rows}
     membership = {'source': {key:[task.task_id for task in rows] for key,rows in source_splits.items()}}
     capability_pools={'source':source_rows}
     for audit in spec['audits']:
-        bench = native._BENCHMARKS[audit['benchmark']['name']](audit['benchmark'])
+        bench = create_benchmark(audit['benchmark'])
         splits = bench.load()
         if not splits['test'] or splits['train'] or splits['dev']:
             raise ValueError('Native audit loader must load only heldout developer tasks')
-        if any(task.metadata.get('question_checksum', task.question) in source_questions for task in splits['test']):
-            raise ValueError('An audit question overlaps the optimizer source pool')
-        if len({task.task_id for task in splits['test']})!=len(splits['test']):
-            raise ValueError('Duplicate independent audit task IDs')
+        validate_holdout(splits['test'], source_rows)
         membership[audit['name']] = [task.task_id for task in splits['test']]
         capability_pools[audit['name']]=tuple(splits['test'])
     from flashtrustfulrsi.composition_capabilities import runtime_capabilities
@@ -307,11 +329,14 @@ async def execute(args):
     if not isinstance(worker_spec.get('instruction',''),str) or len(worker_spec.get('instruction',''))>8192:
         raise ValueError('Worker instruction must be bounded text')
     checked = native_preflight(spec,source_bench,budget,worker_spec)
+    schedule = AuditSchedule(**spec.get('audit_schedule', {}))
     plan = {**spec, 'job_id':args.job_id, 'runs_formal_eval': False, 'upstream_inventory_counts':
             {key: len(value) for key, value in native_inventory().items()},
             'input_membership':membership,
             'budget_scope':'per transport; Chat and Messages have separate persistent ceilings',
             'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
+            'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
+                                    + len(schedule.checkpoint_indices) + int(spec.get('frozen_control', False))),
             'native_runner_sha256': digest(native.__file__), 'adapter_sha256': digest(__file__),
             'resolved_worker':worker_spec,
             'native_preflight':checked, 'runtime_capabilities':capabilities,
@@ -357,6 +382,8 @@ async def execute(args):
             return await agent.run(task.question)
 
         def target(role):
+            # Native container names have a bounded slug; preserve legacy names when they fit.
+            role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
             config = {'name': spec['harness'], 'source_dir': str(seed), 'max_turns': 8, 'timeout': 600,
                       'llm': {**llm, 'llm_max_retries': 1}}
             cls = native._AGENTS[spec['harness']]
@@ -366,20 +393,21 @@ async def execute(args):
                 config['llm'] = {key: value for key, value in llm.items() if key!='llm_max_retries'}
                 config['llm']['base_url'] = 'http://model-gateway'
                 agent = bind_claude_code(cls(config), image=args.image, provider=messages_provider,
-                         artifact_dir=directory/'invocations', upstream=upstream, role=role)
+                         artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
             else:
                 agent = bind_miniagent(cls(config), image=args.image, provider=wire,
-                                      artifact_dir=directory/'invocations', role=role)
+                                      artifact_dir=directory/'invocations', role=role_slug)
             agent._env_runner = context
             return agent
 
         def benchmark(config):
-            return native._BENCHMARKS[config['name']](config)
+            return create_benchmark(config, directory=directory, component_root=root)
 
         audits = [AuditSpec(row['name'], row['benchmark']) for row in spec['audits']]
-        session = TrustSession(directory/'trust',evaluators=evaluator_plugins(
+        session = TrustSession(directory/'trust',evaluators=audit_plugins(
                     spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
-                    frozen_control=spec.get('frozen_control',False))
+                    frozen_control=spec.get('frozen_control',False),
+                    schedule=schedule if 'audit_schedule' in spec else None)
         if frozen:
             from flashrsi.core import Snapshot
             snapshots = {}
@@ -392,7 +420,8 @@ async def execute(args):
             cached=read_cache(spec,audits,benchmark)
             write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
                         'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
-            result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,cached_pairs=cached)
+            result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
+                                         cached_pairs=cached or None)
         else:
             cls = native._ALGORITHMS[spec['algorithm']['name']]
             if worker_spec['type']=='llm':
@@ -449,7 +478,7 @@ def main(argv=None):
         spec=prepare(args.source_run)
         if args.evaluators:
             spec['evaluators']=args.evaluators.split(',')
-            evaluator_plugins(spec['evaluators'],Path('.'))
+            audit_plugins(spec['evaluators'],Path('.'))
         if args.action=='inspect-recovery':
             print(json.dumps({'recovery':spec['recovery'],'cached_audits':spec['cached_audits']},indent=2));return
         if args.config:parser.error('Recovery derives its configuration from the sealed source; do not override --config')

@@ -3,11 +3,12 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Any
 from .taxonomy import canonical_dimensions
 
-KINDS = frozenset({'metric','protocol','attack','defense','gate','benchmark','harness'})
+KINDS = frozenset({'metric','report','protocol','attack','defense','gate','benchmark','harness'})
 @dataclass(frozen=True)
 class Services:
     directory: Any
     component_root: Any = None
+    config: Mapping = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class PluginSpec:

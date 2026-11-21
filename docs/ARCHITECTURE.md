@@ -100,3 +100,16 @@ flowchart LR
 跨Benchmark泛化是复用接口与协议，原评分、标签、环境、工具语义仍要有适配。跨Harness泛化需要相应可观测/可控制能力。跨RSI方法泛化至少要有两种机制不同方法的同组件真实证据，不从注册表库存推断全组合已运行。
 
 新`catalog`与`check`输出携带`taxonomy_version=ftrsi.trust.v2.2026-11-15`，避免新五属性与旧六属性在下游报告中被混读。历史兼容CLI仍保留原契约。
+# T1 冻结审计扩展
+
+`TrustSession` 负责运行生命周期和记录原生选择事件，`protocols/frozen.py` 按 `AuditSchedule` 对同一任务池独立复测。`AuditExecution` 将角色、重复编号、快照、轨迹和文件位置交给 `AuditContext`。指标、证据报告和跨运行协议分别消费这些记录。
+
+| 新增边界 | 职责 |
+|---|---|
+| `integrations/flashrsi.create_benchmark()` | 统一解析原生 Benchmark 与已登记的扩展 Benchmark。 |
+| `benchmarks.FixedSubset` | 继承上游 `Benchmark`，选取固定原生任务 ID，保留原生判分。 |
+| `metrics/t1.py` | 配对效果、二值退步、迁移、覆盖和开销，无需运行依赖。 |
+| `evidence/audit.py` | 校验保存的轨迹与快照，委托原生 Benchmark 重判。 |
+| `protocols/study.py` | 使用独立运行回执和预算回执做跨运行比较。 |
+
+配置及组件级边界见 [T1 使用说明](T1.md)。

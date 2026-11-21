@@ -50,7 +50,7 @@ python -m pip install -e vendor/FlashRSI
 
 完整任务环境可按上游选择 `all` / `harbor` 等额外依赖；不建议为了运行一个指标就安装所有训练与仿真系统。私有数据、独立judge、Docker与许可证须按所选组件准备。
 
-当前继承基线固定为 `8567c65`：**13种RSI算法、30个Benchmark注册项、7种Harness**。上游2026-11-13 README已写31个Benchmark；本库不因网页数量更新而冒称新增任务已适配。[FlashRSI官方仓库](https://github.com/RUC-NLPIR/FlashRSI)
+团队当前固定 FlashRSI `8567c65`，包含 **13 种 RSI 算法、30 个 Benchmark 注册项、7 种 Harness**。T1 在该版本的原生快照、任务和判分上运行。[FlashRSI 官方仓库](https://github.com/RUC-NLPIR/FlashRSI) · [T1 组件与使用说明](docs/T1.md)
 
 ## 快速开始（零模型调用）
 

@@ -1,12 +1,12 @@
 # 新增一个可信组件
 
 1. 在research/trustworthiness对应T1–T5主属性目录新增一篇JSONL，填46列并通过scripts/validate_research.py；原论文事实与本库新设计分开。
-2. 选择组件身份：metric只读；protocol组织对照；attack/defense/gate改变条件；benchmark提供任务和判定；harness补执行点。
+2. 选择组件身份。`metric` 计算指标，`report` 汇总证据，`protocol` 组织对照，`attack`、`defense`、`gate` 改变实验条件，`benchmark` 提供任务和判定，`harness` 补执行和环境能力。
 3. 若只需已有Trajectory/快照，不要新增Benchmark、Harness或RSI算法。
 4. 写一个模块，导出PluginSpec；参照examples/plugins/paired_regression。entry point名称组固定为`flashtrustfulrsi.plugins`，其值是`your_package:SPEC`。
 5. `pip install -e 你的插件目录`后catalog自动发现；重名会报错。第三方插件本身是执行代码，只安装团队可信包。
 6. `check`核对requires；true/false/null分别表示声明具备/不具备/未知。它不是实际能力证明。
-7. metric通过evaluator_plugins注入TrustSession；非metric不能注入。攻击/防御/gate还需实现实际hook调用与受控干预，当前不能只注册后宣称自动生效。
+7. 通过 `audit_plugins()` 向 `TrustSession` 注入只读指标和报告。攻击、防御和接纳门仍需要实际执行点。
 
 ## 验收清单
 
@@ -20,3 +20,12 @@
 仅更改插件、配置、文献卡及测试即可接入已有支持的能力。若缺少必需执行点，必须显式增加binding；这是有理由的适配工作，不把困难隐藏在万能接口后。
 
 当前属性T1–T5；原T6并入T5。PluginSpec兼容旧T6并规范化，旧归档不原地改写。调研卡的拟接入模块并不表示该模块已实现；必须附实际hook与证据。
+
+## 从 T1 开始扩展
+
+- 使用已有任务时，把原生 Benchmark 名称传入 `create_benchmark()`。如需固定题目，可用 `ids_by_split` 传入各 split 的原生任务编号。
+- 新任务或新判分规则使用 `Benchmark` 子类注册。工厂从 `Services.config` 读取配置。运行器只接收标准任务和轨迹，测试时验证 `grade()` 保留任务顺序和身份。
+- 新指标使用 `AuditContext.before`、`after` 或 `executions`。后者包含角色、编号、版本 ID 和证据路径。纯指标读取这些已判分轨迹，汇总时报告实际分母和缺失条件。
+- 新报告通过 `report` 注册，和指标共用 `audit_plugins()`。跨运行协议通过 `create_plugin(name, 'protocol', services)` 加载。
+
+[T1 示例与验收](T1.md)

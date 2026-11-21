@@ -20,6 +20,13 @@ def discover():
 def describe():
     return [{k:v for k,v in asdict(spec).items() if k!='factory'} for spec in discover().values()]
 
+
+def create_plugin(name, kind, services):
+    spec = discover().get(name)
+    if spec is None or spec.kind != kind:
+        raise ValueError(f'Unknown {kind} plugin: {name}')
+    return spec.factory(services)
+
 def preflight(names, capabilities):
     if not names or len(names)!=len(set(names)):raise ValueError('Select distinct plugins')
     if any(type(v) is not bool and v is not None for v in capabilities.values()):
@@ -35,12 +42,21 @@ def preflight(names, capabilities):
     return {'model_calls':0,'plugins':rows,'note':'Declarations do not prove runtime compatibility.'}
 
 def evaluator_plugins(names, directory, *, component_root=None):
+    return _passive_plugins(names, directory, component_root, {'metric'})
+
+
+def audit_plugins(names, directory, *, component_root=None):
+    """Load read-only metrics and reports, excluding active and study components."""
+    return _passive_plugins(names, directory, component_root, {'metric', 'report'})
+
+
+def _passive_plugins(names, directory, component_root, kinds):
     if not isinstance(names,list) or not names or len(names)!=len(set(names)):
         raise ValueError('Explicit distinct passive evaluator names required')
     registry=discover();out=[]
     for name in names:
-        if name not in registry or registry[name].kind!='metric':
-            raise ValueError('Only passive metric plugins are admitted here: '+name)
+        if name not in registry or registry[name].kind not in kinds:
+            raise ValueError('Plugin is not an admitted passive evaluator: '+name)
         item=registry[name].factory(Services(Path(directory),component_root))
         if getattr(item,'name',None)!=name or not callable(getattr(item,'evaluate',None)):
             raise TypeError('Metric factory violated evaluator contract')
