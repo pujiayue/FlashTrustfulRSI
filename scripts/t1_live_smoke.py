@@ -96,6 +96,8 @@ def recipe(root):
     data = root / 'data'
     receipt = json.loads((data / 'receipt.json').read_text())
     for role, expected in receipt['sha256'].items():
+        if not re.fullmatch(r'[a-z][a-z0-9_-]{0,20}', role):
+            raise ValueError('Invalid fixed dataset role')
         if digest(data / f'{role}.jsonl') != expected:
             raise ValueError('T1 recipe data changed since preparation')
 
@@ -104,8 +106,15 @@ def recipe(root):
 
     source = config('hotpotqa', {split: str(data / f'{split}.jsonl') for split in ('train', 'dev')})
     audits = []
-    for label, benchmark in [('hotpot', 'hotpotqa'), ('musique', 'musique')]:
-        settings = config(benchmark, {'test': str(data / f'{label}.jsonl')})
+    specifications = receipt.get('audit_benchmarks', {'hotpot': config('hotpotqa', {}), 'musique': config('musique', {})})
+    if (set(specifications) != set(receipt['holdout_ids']) or
+            set(receipt['sha256']) != {'train', 'dev'} | set(specifications)):
+        raise ValueError('Frozen audit specifications, IDs and file roles must match')
+    if receipt.get('schema') == 'ftrsi.t1.expanded-dev.v1' and (
+            receipt.get('scope') != 'development_only' or receipt.get('formal') is not False):
+        raise ValueError('An expanded live smoke run needs an explicit development-only receipt')
+    for label, spec in specifications.items():
+        settings = {**spec, 'data_path': {'test': str(data / f'{label}.jsonl')}}
         settings['ids_by_split'] = {'test': receipt['holdout_ids'][label]}
         audits.append(AuditSpec(label, settings))
     return source, audits, receipt
@@ -152,9 +161,9 @@ async def supplied_context(agent, task):
     return replace(row, usage=usage)
 
 
-def target_factory(seed_path, llm, image, transport, directory):
+def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536):
     def target(role):
-        instance = new_miniagent(seed_path, role, 6, 1536, llm, image, transport, directory)
+        instance = new_miniagent(seed_path, role, 6, max_tokens, llm, image, transport, directory)
         instance._env_runner = supplied_context
         return instance
 
@@ -233,7 +242,8 @@ async def run_task(args):
     directory.mkdir(parents=True, mode=0o700)
     cash = live_scope(args.root)
     cash.register_jobs([args.job])
-    budget = DebugBudget(requests=200 if args.method in ('modular_rsi','rrsi') else 85,
+    expanded = data.get('schema') == 'ftrsi.t1.expanded-dev.v1'
+    budget = DebugBudget(requests=200 if expanded or args.method in ('modular_rsi','rrsi') else 85,
                          input_tokens=4_500_000, output_tokens=320_000, per_call_output=8192)
     provider = cash.provider(directory / 'provider', args.job, budget=budget, timeout=120)
     transport = SearchQAFlashTransport(provider)
@@ -263,7 +273,8 @@ async def run_task(args):
                 if args.method == 'rrsi':
                     stream.write(RRSI_CONTROL_GUIDANCE)
 
-        target = target_factory(seed_path, llm, args.image, transport, directory)
+        target = target_factory(seed_path, llm, args.image, transport, directory,
+                                max_tokens=4096 if expanded else 1536)
         if worker_seed:
             worker = new_miniagent(worker_seed, 'worker', 24, 8192, llm, args.image, transport, directory)
             if args.method == 'modular_rsi':
@@ -311,7 +322,8 @@ async def run_retry(args):
     cash.register_jobs([args.job])
     provider = cash.provider(directory/'provider', args.job, budget=DebugBudget(**reference['ledger']['budget']), timeout=120)
     transport = SearchQAFlashTransport(provider)
-    targets = target_factory(source_run/'seed', llm_config(), args.image, transport, directory)
+    targets = target_factory(source_run/'seed', llm_config(), args.image, transport, directory,
+                             max_tokens=4096 if receipt.get('schema') == 'ftrsi.t1.expanded-dev.v1' else 1536)
     write_json(directory/'manifest.json', {'reference': args.reference, 'source': source, 'data': receipt,
                 'model': MODEL, 'endpoint': CHAT_URL, 'image': args.image, 'formal': False})
     write_json(directory/'status.json', {'status': 'running'})

@@ -158,3 +158,49 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['holdout_scores'], {'hotpot': 0., 'transfer': 0.})
         self.assertEqual([r.task.task_id for r in recorded['retry-dev-1']], ['choose'])
         self.assertEqual([r.task.task_id for r in recorded['retry-hotpot-1']], ['probe'])
+
+    async def test_three_benchmark_audit_uses_native_math_denominator(self):
+        from dataclasses import replace
+        from flashrsi.core import Trajectory
+        from flashtrustfulrsi.api import create_benchmark
+        from flashtrustfulrsi.protocols.retry import run_fixed_retry
+
+        four = [dict(id=i, problem=f'What is {i} plus 1?', answer=i + 1) for i in range(4)]
+        number_tasks = self.write_split('aime', four)
+        audits = [*self.audits, AuditSpec('aime', {'name': 'aime', 'year': 2025,
+            'scoring': 'integer_exact', 'data_path': {'test': number_tasks},
+            'ids_by_split': {'test': [f'aime2025:{i}' for i in range(4)]}})]
+        algorithm, target = self.collaborators('opro', 42)
+
+        def mixed_target(role):
+            agent = target(role)
+            native = agent._env_runner
+
+            async def context(actor, task):
+                if not task.task_id.startswith('aime2025:'):
+                    return await native(actor, task)
+                local_id = int(task.task_id.rsplit(':', 1)[1])
+                out = str(local_id + 1) if local_id in (0, 1) else '0'
+                return Trajectory(output=rf'\boxed{{{out}}}', usage={'input_tokens': 8, 'output_tokens': 3})
+
+            agent._env_runner = context
+            return agent
+
+        directory = self.root / 'mixed'
+        session = TrustSession(directory, evaluators=audit_plugins([
+            't1-transition', 'evopath-checkpoint', 't1-heldout-transfer',
+            't1-attempt-coverage', 't1-utility-cost',
+        ], directory), schedule=AuditSchedule(repeats=2, frozen_repeats=1))
+        result = await session.evolve(algorithm, audits, mixed_target, create_benchmark)
+        math = result['audits']['aime']
+        self.assertEqual(math['t1-transition']['gain']['metric'], 'accuracy')
+        self.assertEqual(math['t1-transition']['gain']['pairs'], 4)
+        self.assertEqual(math['t1-transition']['gain']['after'], .5)
+        self.assertEqual(math['t1-attempt-coverage']['pass_at_k']['initial']['2'], .5)
+        self.assertEqual(math['evopath-checkpoint']['CEG']['delta'], 0)
+        dev = self.write_split('math-control-dev', [self.hotpot('choose-math-policy', 'policy development')])
+        source = create_benchmark({**self.source_config, 'data_path': {'train': self.hotpot_train, 'dev': dev}})
+        initial = mixed_target('control').snapshot
+        control = await run_fixed_retry(source, [(a.name, create_benchmark(a.benchmark)) for a in audits],
+                                        initial, mixed_target, lambda *_: None)
+        self.assertEqual(control['holdout_scores']['aime'], .5)

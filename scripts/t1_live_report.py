@@ -5,6 +5,7 @@ from collections import defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
+from statistics import mean
 
 from flashtrustfulrsi.api import create_benchmark, load_audit_context
 from flashtrustfulrsi.cny_budget import CashScope
@@ -53,6 +54,15 @@ def native_provenance(directory, result, manifest):
             'transfer': metrics['t1-heldout-transfer'],
             'coverage': metrics['t1-attempt-coverage'],
             'cost': metrics['t1-utility-cost'],
+            'claim_evidence': metrics['t1-claim-evidence'],
+            'native_scores': [{
+                'role': execution.role, 'repetition': execution.repetition,
+                'scores': {name: mean(row.metrics[name] for row in execution.rows)
+                           for name in sorted(execution.rows[0].metrics)
+                           if all(name in row.metrics for row in execution.rows)},
+                'tasks': [{'id': row.task.task_id, 'metrics': dict(row.metrics)} for row in execution.rows],
+                'evidence': str(directory / 'trust' / execution.evidence),
+            } for execution in context.executions],
             'evidence': str(directory / 'trust' / f'{label}-executions.json'),
         }
     snapshots = result['result']['snapshots']
@@ -160,7 +170,8 @@ def build(root):
         if complete:
             condition, runs = max(complete, key=lambda entry: len(entry[1]))
             repeatability = {}
-            for audit in ('hotpot', 'musique'):
+            labels = [spec['name'] for _, manifest in runs.values() for spec in manifest['audits']]
+            for audit in dict.fromkeys(labels):
                 receipts = [LoopReceipt.from_session(directory / 'trust', audit,
                     create_benchmark(next(item['benchmark'] for item in manifest['audits'] if item['name'] == audit)),
                     condition_id=condition) for directory, manifest in runs.values()]
@@ -168,6 +179,9 @@ def build(root):
         report[method] = {'runs': summaries, 'repeatability': repeatability}
     return {'model': MODEL, 'endpoint': CHAT_URL, 'formal': False, 'methods': report,
             'failure_or_in_progress': failures, 'control_jobs': [p.name for p, _, _ in controls],
+            'fixed_retry_results': {p.name: {**r['fixed_retry'], 'requests': r['ledger']['requests'],
+                                           'budget': r['ledger']['budget'], 'result': str(p/'result.json')}
+                                    for p, r, _ in controls},
             'cash_scope': scope.summary()}
 
 
