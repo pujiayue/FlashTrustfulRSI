@@ -103,6 +103,27 @@ class CashGateTests(unittest.TestCase):
             with self.assertRaises(TransportError):p.complete_sync([{'role':'user','content':'fixture'}],max_tokens=1,request_id='a')
         self.assertTrue(self.scope.summary()['halted'])
 
+    def test_confirmed_truncation_settles_usage_and_never_allows_redispatch(self):
+        directory = self.root/'job'
+        provider = self.scope.provider(directory, 'one')
+        truncated = receipt(completion_tokens=4)
+        truncated['choices'][0]['finish_reason'] = 'length'
+        message = [{'role': 'user', 'content': 'fixture'}]
+        with patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'offline-fixture'}), \
+                patch.object(provider, '_send', return_value=truncated) as send:
+            with self.assertRaises(TransportError):
+                provider.complete_sync(message, max_tokens=4, request_id='cut')
+            with self.assertRaises(ValueError):
+                self.scope.settle_recorded_truncation('two', 'cut', directory)
+            self.assertEqual(self.scope.summary()['accounted_units'], INPUT_BOUND*MISS_UNITS+4*OUTPUT_UNITS)
+            self.scope.settle_recorded_truncation('one', 'cut', directory)
+            self.scope.settle_recorded_truncation('one', 'cut', directory)
+            self.assertEqual(self.scope.summary()['accounted_units'], 8*40+2*MISS_UNITS+4*OUTPUT_UNITS)
+            with self.assertRaises(TransportError):
+                provider.complete_sync(message, max_tokens=4, request_id='cut')
+            self.assertEqual(send.call_count, 1)
+        self.assertEqual(provider.summary()['calls'][0]['state'], 'invalid_response')
+
     def test_abrupt_exit_after_reservation_is_never_refunded(self):
         def crash():
             self.scope.reserve('one','crash',HASH,1)

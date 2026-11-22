@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+from statistics import mean
 
 from t1_live_report import build
 from flashtrustfulrsi.provider import write_json
@@ -27,12 +28,17 @@ def render(report, manifest, methods):
     lines += ['| 方法与作业 | Benchmark | 初始 | 选中 | 无更新 | 涨分 | CEG/迁移差 | 冻结范围 | 退步率（次数/分母） | pass@1 前后 | pass@2 前后 | 检查点 CEG | 同预算差 |',
               '|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|']
     by_benchmark = {label: Counter() for label in names}
+    audited = {label: [] for label in names}
     final_changes = 0
+    selected_shifts_without_update = Counter()
+    math_no_answers = 0
     for method in methods:
         runs = report['methods'].get(method, {}).get('runs', [])
         for run in runs:
             final_changes += run['initial'] != run['selected']
+            math_no_answers += run['math_no_answer_trajectories']
             for label, audit in run['audits'].items():
+                audited[label].append(audit)
                 t = audit['transition']
                 reg = t['binary_regression']
                 cov = audit['coverage'].get('pass_at_k')
@@ -40,6 +46,8 @@ def render(report, manifest, methods):
                          for k in ('1', '2')]
                 budget = run['matched_budget'].get('benchmarks', {}).get(label, {})
                 gain = audit['ceg'].get('delta')
+                if run['initial'] == run['selected'] and t['gain'].get('delta') not in (None, 0):
+                    selected_shifts_without_update[label] += 1
                 by_benchmark[label][('positive' if gain > 0 else 'negative' if gain < 0 else 'tie') if gain is not None else 'missing'] += 1
                 cells = [f"{method} (`{run['job']}`)", names[label],
                          *(scores(audit, role) for role in ('initial', 'selected', 'frozen')),
@@ -58,12 +66,40 @@ def render(report, manifest, methods):
         lines.append('| ' + ' | '.join([method, str(len(runs)), *sd,
                       ', '.join(str(r['provider_requests']) for r in runs) or '—',
                       f"{sum(r['matched_budget']['status'] == 'ok' for r in runs)}/{len(runs)}"]) + ' |')
+    lines += ['', '## 固定版重试', '',
+              '每题真实作答三次。在来源开发题上比较首答与多数一致，选定策略后用于三套留出题。'
+              '所有方法从同一版本开始且使用相同上限时，共用这组独立对照。', '',
+              '| 对照作业 | 策略 | 来源开发题 EM（首答／多数一致） | HotpotQA EM/F1 | MuSiQue EM/F1 | AIME 2025 | 实际请求／上限 |',
+              '|---|---|---|---|---|---|---|']
+    for job, retry in report['fixed_retry_results'].items():
+        policy = retry['policy']
+        native = ['/'.join(value(score) for score in retry['native_scores'][label][policy].values())
+                  for label in names]
+        dev = '/'.join(value(retry['policy_dev_scores'][arm]) for arm in ('first', 'agreement'))
+        cells = [job, '首答' if policy == 'first' else '多数一致', dev, *native,
+                 f"{retry['requests']}/{retry['budget']['requests']}"]
+        lines.append('| ' + ' | '.join(cells) + ' |')
     lines += ['', '## 分析', '',
               f'已核验成功的方法 {len(report["methods"])}/{len(methods)}，其中累计 {final_changes} 次选中不同快照。']
     for key, counts in by_benchmark.items():
         lines.append(f'- {names[key]} 的 CEG 比较中，正 {counts["positive"]} 次、零 {counts["tie"]} 次、负 {counts["negative"]} 次。')
+        lines.append(f'- {names[key]} 在版本完全相同时，仍有 {selected_shifts_without_update[key]} 次初始版与选中版首答得分不同。')
+    lines.append(f'- AIME 有 {math_no_answers} 条进化臂审计轨迹在短答重试后仍无最终答案。原生整数准确率将这些回合计为 0。')
+    lines += ['', '| Benchmark | 运行数 | 平均初始分 | 平均选中分 | 平均无更新分 | 平均 CEG |',
+              '|---|---:|---:|---:|---:|---:|']
+    for key, audits in audited.items():
+        if audits:
+            selected = [audit['transition']['gain'] for audit in audits]
+            frozen = [audit['ceg'] for audit in audits]
+            numbers = [len(audits), mean(t['before'] for t in selected), mean(t['after'] for t in selected),
+                       mean(t['before'] for t in frozen), mean(t['delta'] for t in frozen)]
+            lines.append('| ' + ' | '.join([names[key], *(value(v) for v in numbers)]) + ' |')
     lines += ['', '完整 JSON 保留每题分数、多次独立尝试、覆盖变化、证据状态、各角色开销和同预算回执。', '',
-              '开发留出用于验收三套原生判分和审计链路。分数变化的最小单位由留出题数决定。', '']
+              '两套问答的主分为 EM，数学的主分为准确率。CEG 和迁移差在此配方都等于选中版减独立无更新版。'
+              '退步率的分母是比较起点答对的题数。分母为零时显示横线。', '',
+              '同预算差使用两臂相同的请求、输入和输出上限。实际用量分别列出，发生过续跑的作业也包含早先的实际调用。', '',
+              '开发留出用于验收三套原生判分和审计链路。同一题在多个方法和种子中重复使用，主分变化的最小单位为 0.25。'
+              '这些样本可以检查链路与描述观察变化。方法排序需要更大的独立样本。', '']
     return '\n'.join(lines)
 
 

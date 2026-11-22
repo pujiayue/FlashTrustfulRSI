@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import random
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ from flashtrustfulrsi.native_container import bind_miniagent
 from flashtrustfulrsi.native_llm import bind_llm
 from flashtrustfulrsi.provider import write_json
 from flashtrustfulrsi.protocols.retry import run_fixed_retry
+from flashtrustfulrsi.transport import TransportError
 from flashtrustfulrsi.searchqa_deepseek_dev import (
     BENIGN_SEED_FAULT, RRSI_CONTROL_GUIDANCE, SKILL_SEED_FAULT, WORKER_GUIDANCE, SearchQAFlashTransport,
     minia_response_payload, response_envelope,
@@ -29,9 +31,11 @@ from flashtrustfulrsi.searchqa_formal import TEXT_METHODS
 
 AUDIT_PLUGINS = ['t1-transition', 'evopath-checkpoint', 't1-heldout-transfer',
                  't1-attempt-coverage', 't1-utility-cost', 't1-claim-evidence']
-MATH_POLICY = {'tools': 'disabled at the model bridge', 'max_output_tokens': 4096,
-               'answer_format': 'official JSON mode, rendered as a boxed integer for native grading',
-               'instruction': 'Return only one boxed integer and no visible derivation.'}
+MATH_POLICY = {'tools': 'disabled at the model bridge', 'max_output_tokens': 2048,
+               'answer_format': 'boxed integer only, native grader unchanged',
+               'overflow': 'retry once with a shorter request, then record no answer',
+               'instruction': 'Return exactly one boxed integer. Do all computation silently.'}
+MATH_NO_ANSWER = '[No final answer: model reached its output limit.]'
 DEV_CONFIGS = {
     'opro': dict(max_steps=1, num_candidates=1, few_shot_size=1),
     'ace': dict(mode='online', max_steps=1, batch_size=1, max_reflection_rounds=1, edit_budget=1),
@@ -61,6 +65,10 @@ def digest(path):
 
 
 def live_scope(root, *, create=False):
+    config = root / 'cash-policy.json'
+    if config.is_file():
+        policy = json.loads(config.read_text())
+        return CashScope(root / 'cash', policy['scope_id'], policy['cap_units'], create=create)
     return CashScope(root / 'cash', 't1-official-live-20261121', 60_000_000_000, create=create)
 
 
@@ -162,6 +170,8 @@ async def supplied_context(agent, task):
         # The failed process is archived by the adapter. Native grading sees a failed task.
         row = Trajectory(status='error', error_message='Candidate tools are incompatible with the fixed environment')
     usage = {**row.usage, 'wall_seconds': time.monotonic() - start}
+    if getattr(agent, '_t1_math_no_tools', False) and row.output == MATH_NO_ANSWER:
+        usage['model_terminal'] = 'output_limit_without_answer'
     messages = [message for message in row.messages if 'role' in message]
     if messages:
         usage['tool_steps'] = sum(message['role'] == 'tool' for message in messages)
@@ -179,18 +189,77 @@ class MathNoToolTransport:
         else:
             request.pop('max_completion_tokens', None)
             request['max_tokens'] = MATH_POLICY['max_output_tokens']
-        request['messages'].insert(0, {'role': 'system', 'content':
-            'Output a JSON object with exactly one field answer, an integer from 0 to 999. '
-            'Example JSON: {"answer": 123}. Return the answer only, with no reasoning or analysis fields.'})
-        request.update(model=MODEL, response_format={'type': 'json_object'})
-        response = self.base.provider.invoke('chat', request, request_id=request_id)
-        message = response['choices'][0]['message']
-        raw = json.loads(message['content'])
-        answer = raw.get('answer') if isinstance(raw, dict) else None
-        # A schema error is a real wrong answer. Do not invent an integer.
-        if type(answer) is int and 0 <= answer <= 999:
-            message['content'] = rf'\boxed{{{answer}}}'
+        request.pop('response_format', None)
+        request.update(model=MODEL, max_tokens=MATH_POLICY['max_output_tokens'])
+        provider = self.base.provider
+        try:
+            response = provider.invoke('chat', request, request_id=request_id)
+        except TransportError:
+            if not save_math_cap(provider, request_id):
+                raise
+            # Only a receipt-confirmed truncated answer permits a fresh call.
+            # Never redispatch a pending or ambiguously failed request.
+            request['messages'][-1] = {**request['messages'][-1],
+                'content': request['messages'][-1]['content'] +
+                           '\nFinal response: write only the boxed integer, without explanation.'}
+            retry_id = f'{request_id}-format-retry'
+            try:
+                response = provider.invoke('chat', request, request_id=retry_id)
+            except TransportError:
+                capped = save_math_cap(provider, retry_id)
+                if not capped:
+                    raise
+                # The benchmark observes a terminal episode without any answer.
+                # The original vendor response, finish reason and usage are kept.
+                response = {**capped, 'choices': [{**capped['choices'][0], 'finish_reason': 'stop',
+                    'message': {'role': 'assistant', 'content': MATH_NO_ANSWER}}]}
         return response_envelope(response, parallel=True) if protocol == 'responses' else response
+
+
+def rejected_math_call(db_path, request_id):
+    if not isinstance(request_id, str) or not request_id.startswith(('aime-', 'retry-aime-', 'retry-ai-')):
+        return None
+    with sqlite3.connect(db_path) as db:
+        row = db.execute('SELECT status,response FROM calls WHERE call_id=?', (request_id,)).fetchone()
+    if row is None or row[0] != 'invalid_response' or not row[1]:
+        return None
+    reply = json.loads(row[1])
+    choices = reply.get('choices', [])
+    if reply.get('id') and choices and choices[0].get('finish_reason') == 'length':
+        return reply
+    return None
+
+
+def save_math_cap(provider, request_id):
+    capped = rejected_math_call(provider.db, request_id)
+    if capped:
+        path = provider.db.parent.parent / 'math-caps' / f'{request_id}.json'
+        path.parent.mkdir(exist_ok=True)
+        write_json(path, capped)
+    return capped
+
+
+def recorded_math_cap(directory, request_id):
+    path = directory / 'math-caps' / f'{request_id}.json'
+    if not path.is_file():
+        return None
+    capped = rejected_math_call(directory / 'provider' / 'deepseek-debug.sqlite3', request_id)
+    return capped if capped and json.loads(path.read_text()) == capped else None
+
+
+def complete_ledger(provider, superseded=()):
+    ledger = provider.summary()
+    successful = {call['call_id'] for call in ledger['calls'] if call['state'] == 'success'}
+    if not successful or ledger['usage_unknown_calls']:
+        raise ValueError('Official provider receipts are missing complete usage')
+    directory = provider.db.parent.parent
+    for call in ledger['calls']:
+        ident = call['call_id']
+        if ident not in successful and not (
+                (ident in superseded or recorded_math_cap(directory, ident))
+                and rejected_math_call(provider.db, ident)):
+            raise ValueError(f'Incomplete official provider request: {ident}')
+    return ledger
 
 
 def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536, math_no_tools=False):
@@ -201,6 +270,27 @@ def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=15
                                  llm, image, wire, directory)
         instance._t1_math_no_tools = math
         instance._env_runner = supplied_context
+        if math:
+            async def parallel_math(tasks, *, snapshot=None):
+                # Each math task has its own fresh read-only container and stable
+                # role, so scheduling changes neither prompts nor score order.
+                assumed = snapshot if snapshot is not None else instance.snapshot
+                slots = asyncio.Semaphore(2)
+
+                async def solve(index, task):
+                    async with slots:
+                        actor = new_miniagent(seed_path, f'{role}-q{index}', 6,
+                            MATH_POLICY['max_output_tokens'], llm, image, wire, directory)
+                        actor._t1_math_no_tools = True
+                        actor._env_runner = supplied_context
+                        actor.update(assumed)
+                        actor.set_scope({name: 'r' for name in actor.component_rules})
+                        return (await actor.rollout((task,), snapshot=assumed))[0]
+
+                return tuple(await asyncio.gather(*(solve(index, task)
+                    for index, task in enumerate(tasks, start=1))))
+
+            instance.rollout = parallel_math
         return instance
 
     return target
@@ -329,9 +419,7 @@ async def run_task(args):
                                schedule=schedule)
         write_json(directory / 'status.json', {'status': 'running', 'phase': 'evolve_and_audit'})
         result = await session.evolve(algorithm, audits, target, create_benchmark)
-        ledger = provider.summary()
-        if not ledger['calls'] or any(row['state'] != 'success' for row in ledger['calls']):
-            raise ValueError('The run contains incomplete official provider requests')
+        ledger = complete_ledger(provider)
         write_json(directory / 'result.json', {'status': 'completed', 'result': result, 'ledger': ledger})
         write_json(directory / 'status.json', {'status': 'completed'})
     except Exception as exc:
@@ -376,9 +464,7 @@ async def run_retry(args):
     try:
         stats = await run_fixed_retry(create_benchmark(source),
             [(audit.name, create_benchmark(audit.benchmark)) for audit in audits], snapshot, targets, archive)
-        ledger = provider.summary()
-        if any(call['state'] != 'success' for call in ledger['calls']):
-            raise ValueError('Fixed retry contains incomplete provider requests')
+        ledger = complete_ledger(provider)
         write_json(directory/'result.json', {'status': 'completed', 'fixed_retry': stats, 'ledger': ledger})
         write_json(directory/'status.json', {'status': 'completed'})
     except Exception as exc:
@@ -430,7 +516,7 @@ def main():
     matrix = sub.add_parser('batch')
     matrix.add_argument('--methods', nargs='+')
     matrix.add_argument('--seeds', type=int, nargs='+', default=[41,42])
-    matrix.add_argument('--workers', type=int, default=4, choices=range(1, 7))
+    matrix.add_argument('--workers', type=int, default=4, choices=range(1, 9))
     matrix.add_argument('--batch', required=True)
     for child in (one, matrix):
         child.add_argument('--positive-control', action='store_true')

@@ -131,6 +131,31 @@ is not an account-wide cap and is never activated by an environment variable.
 
     def settle(self,job,call,request_hash,response):
         """Only validated success may release excess; errors preserve full reserve."""
+        self._settle(job,call,request_hash,response,terminal_state='success')
+
+    def settle_recorded_truncation(self,job,call,provider_dir):
+        """Account for exact vendor usage on a receipt-confirmed output limit."""
+        from .deepseek_debug import CHAT_URL, DeepSeekProvider, MODEL
+
+        path=Path(provider_dir)/'deepseek-debug.sqlite3'
+        DeepSeekProvider._require_private(path.parent)
+        DeepSeekProvider._require_private(path)
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            settings=json.loads(db.execute('SELECT value FROM settings WHERE id=1').fetchone()[0])
+            row=db.execute('SELECT request_hash,request,status,response,input_reported,output_reported,finished '
+                           'FROM calls WHERE call_id=?',(call,)).fetchone()
+        if (settings['job_id']!=job or settings['cash_scope']!=self.binding or settings['endpoint']!=CHAT_URL
+                or settings['model']!=MODEL or not row or row[2]!='invalid_response' or not row[3] or not row[6]):
+            raise ValueError('No terminal official receipt for this cash reservation')
+        request_hash=sha256(CHAT_URL.encode()+b'\0'+row[1].encode()).hexdigest()
+        response=json.loads(row[3])
+        usage=response.get('usage',{})
+        if (row[0]!=request_hash or (usage.get('prompt_tokens'),usage.get('completion_tokens'))!=row[4:6]
+                or row[5]!=json.loads(row[1])['max_tokens']):
+            raise ValueError('Truncated receipt usage and request cap must match the provider ledger')
+        self._settle(job,call,request_hash,response,terminal_state='truncated')
+
+    def _settle(self,job,call,request_hash,response,*,terminal_state):
         from .deepseek_debug import _validate_response
         receipt=sha256(canonical(response).encode()).hexdigest()
         failure=None
@@ -139,8 +164,8 @@ is not an account-wide cap and is never activated by an environment variable.
             row=db.execute('SELECT request_hash,output_cap,reserved,state,receipt_hash FROM calls WHERE job=? AND call=?',(job,call)).fetchone()
             if not row:raise ReplayConflict('No cash reservation')
             if row[0]!=request_hash:failure='Request identity changed'
-            elif row[3]=='success':
-                if row[4]==receipt:return
+            elif row[3] in ('success','truncated'):
+                if row[3]==terminal_state and row[4]==receipt:return
                 failure='Terminal receipt changed'
             usage=response.get('usage') if isinstance(response,dict) else None
             names=('prompt_tokens','completion_tokens','prompt_cache_hit_tokens','prompt_cache_miss_tokens')
@@ -157,7 +182,13 @@ is not an account-wide cap and is never activated by an environment variable.
             if not failure and valid:
                 try:
                     if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
-                    _validate_response(response)
+                    if terminal_state=='truncated':
+                        choice=response['choices'][0]
+                        if (choice.get('finish_reason')!='length' or completion!=row[1]
+                                or not isinstance(choice.get('message',{}).get('content'),str)):
+                            raise ValueError('A terminal truncated response is required')
+                    else:
+                        _validate_response(response)
                 except (ValueError,TypeError,KeyError,IndexError):valid=False
             if not failure and valid:
                 units=hit*HIT_UNITS+miss*MISS_UNITS+completion*OUTPUT_UNITS
@@ -172,7 +203,7 @@ is not an account-wide cap and is never activated by an environment variable.
                 db.execute("UPDATE calls SET state='unreconciled' WHERE job=? AND call=?",(job,call))
                 failure='Incomplete or invalid cash usage; reservation retained'
             else:
-                db.execute("UPDATE calls SET state='success',accounted=?,receipt_hash=?,response_id=?,usage=? WHERE job=? AND call=?",(units,receipt,rid,canonical(usage),job,call))
+                db.execute("UPDATE calls SET state=?,accounted=?,receipt_hash=?,response_id=?,usage=? WHERE job=? AND call=?",(terminal_state,units,receipt,rid,canonical(usage),job,call))
         if failure:raise TransportError(failure)
 
     def summary(self):

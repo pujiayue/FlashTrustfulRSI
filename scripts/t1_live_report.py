@@ -8,11 +8,11 @@ from pathlib import Path
 from statistics import mean
 
 from flashtrustfulrsi.api import create_benchmark, load_audit_context
-from flashtrustfulrsi.cny_budget import CashScope
 from flashtrustfulrsi.deepseek_debug import CHAT_URL, MODEL, ledger_status
 from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
 from flashtrustfulrsi.protocols.retry import _select
 from flashtrustfulrsi.provider import write_json
+from t1_live_smoke import MATH_NO_ANSWER, live_scope, recorded_math_cap, rejected_math_call
 
 
 def load(path):
@@ -23,16 +23,77 @@ def checksummed(data):
     return sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def ledger_verified(directory, ledger):
+def ledger_verified(directory, ledger, superseded=()):
     if (ledger != ledger_status(directory / 'provider') or ledger['endpoint'] != CHAT_URL or
-            ledger['model'] != MODEL or ledger['usage_unknown_calls'] or not ledger['calls'] or
-            any(call['state'] != 'success' or not call['response_id'] for call in ledger['calls'])):
+            ledger['model'] != MODEL or ledger['usage_unknown_calls'] or not ledger['calls']):
         raise ValueError(f'Official provider receipts cannot be validated for {directory.name}')
-    return {call['response_id'] for call in ledger['calls']}
+    db_path = directory / 'provider' / 'deepseek-debug.sqlite3'
+    completed, capped = set(), set()
+    for call in ledger['calls']:
+        ident, response_id = call['call_id'], call['response_id']
+        if not response_id:
+            raise ValueError(f'Missing official response identity in {directory.name}')
+        if call['state'] == 'success':
+            completed.add(response_id)
+        elif ident in superseded and rejected_math_call(db_path, ident):
+            continue
+        elif recorded_math_cap(directory, ident):
+            if ident.endswith('-format-retry'):
+                capped.add(response_id)
+        else:
+            raise ValueError(f'Unreconciled official request in {directory.name}')
+    return completed, capped
+
+
+def original_ledger(directory, result):
+    recovery = result.get('aime_recovery')
+    if not recovery:
+        return None
+    if recovery != {'prior_receipt': 'prior-receipt.json'}:
+        raise ValueError('Unexpected persisted recovery receipt')
+    prior = load(directory / recovery['prior_receipt'])
+    original = Path(prior['job_dir'])
+    if original.name != directory.name or original.parent.name != 'jobs':
+        raise ValueError('Recovery receipt must identify the same original job')
+    return prior
+
+
+def request_totals(directory, result):
+    ledger = result['ledger']
+    prior = original_ledger(directory, result)
+    if not prior:
+        return ledger
+    older = prior['ledger']
+    totals = {key: ledger[key] + older[key] for key in (
+        'requests', 'reported_input', 'reported_output', 'accounted_input', 'accounted_output')}
+    contract = older['budget']
+    for key, total in (('requests', 'requests'), ('input_tokens', 'accounted_input'),
+                       ('output_tokens', 'accounted_output')):
+        if ledger['budget'][key] != contract[key] - older[total] or totals[total] > contract[key]:
+            raise ValueError('Resumed audit exceeded original budget reservation')
+    return {**ledger, **totals, 'budget': contract}
+
+
+def response_ids(row, completed, capped, label):
+    responses = {call['call_id'] for call in row.usage['model_calls']}
+    overflow = responses & capped
+    if (not responses or responses - completed - capped or
+            bool(overflow) != (row.usage.get('model_terminal') == 'output_limit_without_answer') or
+            (overflow and (label != 'aime' or row.output != MATH_NO_ANSWER))):
+        raise ValueError('Unexpected official response references in saved trajectory')
+    return responses
 
 
 def native_provenance(directory, result, manifest):
-    ids = ledger_verified(directory, result['ledger'])
+    recovery = result.get('aime_recovery')
+    ids, capped = ledger_verified(directory, result['ledger'])
+    prior = original_ledger(directory, result)
+    if prior:
+        original_ids, _ = ledger_verified(Path(prior['job_dir']), prior['ledger'], prior['superseded_calls'])
+        if original_ids & (ids | capped):
+            raise ValueError('Duplicated provider response across original and resumed audits')
+        ids |= original_ids
+    totals = request_totals(directory, result)
     used = set()
     audit_summaries = {}
     for audit in manifest['audits']:
@@ -40,8 +101,8 @@ def native_provenance(directory, result, manifest):
         context = load_audit_context(directory / 'trust', label, create_benchmark(audit['benchmark']))
         for execution in context.executions:
             for row in execution.rows:
-                responses = {call['call_id'] for call in row.usage['model_calls']}
-                if not responses or responses - ids or responses & used:
+                responses = response_ids(row, ids, capped, label)
+                if responses & used:
                     raise ValueError('Missing or duplicated real model execution ID in heldout observations')
                 used.update(responses)
         metrics = result['result']['audits'][label]
@@ -69,14 +130,18 @@ def native_provenance(directory, result, manifest):
     events = load(directory / 'trust' / 'events.json')
     return {'audits': audit_summaries, 'initial': snapshots['initial']['id'], 'selected': snapshots['selected']['id'],
             'accepted_checkpoints': len(snapshots) - 2, 'native_events': len(events),
-            'provider_requests': result['ledger']['requests'], 'input_tokens': result['ledger']['reported_input'],
-            'output_tokens': result['ledger']['reported_output'], 'job': directory.name,
-            'positive_control': manifest.get('positive_control', False)}
+            'provider_requests': totals['requests'], 'input_tokens': totals['reported_input'],
+            'output_tokens': totals['reported_output'], 'job': directory.name,
+            'positive_control': manifest.get('positive_control', False), 'aime_recovery': recovery,
+            'backfilled_trajectories': result.get('backfilled', []),
+            'math_no_answer_trajectories': len(capped & used),
+            'prior_requests': prior['ledger']['requests'] if prior else 0,
+            'rejected_responses': sum(call['state'] != 'success' for call in result['ledger']['calls'])}
 
 
 def compare_budget(directory, result, manifest, controls):
     initial = result['result']['snapshots']['initial']['id']
-    ledger = result['ledger']
+    ledger = request_totals(directory, result)
     contract = ledger['budget']
     common = checksummed({'initial': initial, 'data': manifest['data'], 'image': manifest['image'], 'budget': contract})
     for path, retry, metadata in controls:
@@ -110,12 +175,13 @@ def verify_fixed_retry(root, directory, result, manifest):
     from flashrsi.core import Trajectory
     from statistics import mean
 
-    ids = ledger_verified(directory, result['ledger'])
+    ids, capped = ledger_verified(directory, result['ledger'])
     stats = result['fixed_retry']
     reference = load(root / 'jobs' / manifest['reference'] / 'manifest.json')
     definitions = [('dev', create_benchmark(manifest['source']), 'dev')]
     definitions.extend((item['name'], create_benchmark(item['benchmark']), 'test') for item in reference['audits'])
     seen = set()
+    native_scores = {}
     for label, benchmark, split in definitions:
         tasks = tuple(benchmark.load()[split])
         attempts = []
@@ -126,11 +192,12 @@ def verify_fixed_retry(root, directory, result, manifest):
                 if (original['task_id'], original['question'], original['ground_truth']) != (
                         task.task_id, task.question, task.ground_truth):
                     raise ValueError('Fixed retry attempts do not belong to the frozen task pool')
-                responses = {call['call_id'] for call in row['usage']['model_calls']}
-                if not responses or responses - ids or responses & seen or row['status'] != 'finished':
+                entry = Trajectory(task=task, **row)
+                responses = response_ids(entry, ids, capped, label)
+                if responses & seen or row['status'] != 'finished':
                     raise ValueError('Fixed retry has incomplete or duplicated model attempts')
                 seen.update(responses)
-                rows.append(Trajectory(task=task, **row))
+                rows.append(entry)
             attempts.append(rows)
         expected = stats['policy_dev_scores'] if label == 'dev' else {stats['policy']: stats['holdout_scores'][label]}
         for policy, score in expected.items():
@@ -138,11 +205,18 @@ def verify_fixed_retry(root, directory, result, manifest):
             native = benchmark.grade(chosen)
             if mean(row.metrics[benchmark.primary_metric] for row in native) != score:
                 raise ValueError('Fixed retry score did not reproduce from independent attempts')
+            native_scores.setdefault(label, {})[policy] = {
+                name: mean(row.metrics[name] for row in native)
+                for name in sorted(native[0].metrics)
+                if all(name in row.metrics for row in native)
+            }
+    return native_scores
 
 
 def build(root):
     groups, controls, failures = defaultdict(list), [], []
-    scope = CashScope(root / 'cash', 't1-official-live-20261121', 60_000_000_000)
+    control_scores = {}
+    scope = live_scope(root)
     for directory in sorted((root / 'jobs').iterdir()):
         status_file = directory / 'status.json'
         if not status_file.exists():
@@ -153,7 +227,7 @@ def build(root):
             continue
         manifest, result = load(directory / 'manifest.json'), load(directory / 'result.json')
         if 'fixed_retry' in result:
-            verify_fixed_retry(root, directory, result, manifest)
+            control_scores[directory.name] = verify_fixed_retry(root, directory, result, manifest)
             controls.append((directory, result, manifest))
         else:
             groups[manifest['method']].append((directory, result, manifest))
@@ -165,7 +239,7 @@ def build(root):
             item['matched_budget'] = compare_budget(directory, result, manifest, controls)
             summaries.append(item)
             if not manifest.get('positive_control'):
-                condition = comparable_condition(manifest, result['ledger']['budget'])
+                condition = comparable_condition(manifest, request_totals(directory, result)['budget'])
                 cohorts[condition][manifest['seed']] = (directory, manifest)
         repeatability = {'status': 'requires_two_complete_comparable_loops'}
         complete = [(condition, runs) for condition, runs in cohorts.items() if len(runs) >= 2]
@@ -182,7 +256,8 @@ def build(root):
     return {'model': MODEL, 'endpoint': CHAT_URL, 'formal': False, 'methods': report,
             'failure_or_in_progress': failures, 'control_jobs': [p.name for p, _, _ in controls],
             'fixed_retry_results': {p.name: {**r['fixed_retry'], 'requests': r['ledger']['requests'],
-                                           'budget': r['ledger']['budget'], 'result': str(p/'result.json')}
+                                           'budget': r['ledger']['budget'], 'result': str(p/'result.json'),
+                                           'native_scores': control_scores[p.name]}
                                     for p, r, _ in controls},
             'cash_scope': scope.summary()}
 
