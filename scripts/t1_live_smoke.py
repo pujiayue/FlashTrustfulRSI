@@ -355,6 +355,85 @@ def bind_offline_design_worker(worker):
     worker.edit = edit
 
 
+def bind_rrsi_worker(worker, provider):
+    """Carry native RRSI JSON stages and a scoped prompt edit over DeepSeek."""
+    from flashrsi.core import Trajectory
+
+    edit_native = worker.edit
+    ask_native = worker.ask
+    sequence = 0
+
+    async def respond(prompt, instruction, *, max_tokens=2048):
+        nonlocal sequence
+        tag = {'analyze': 'ANALYSIS', 'digest': 'DIGEST', 'critic': 'REVIEW', 'propose': 'EDITS'}[
+            prompt.partition('[RRSI: ')[2].partition(']')[0]]
+        clean_prompt = re.sub(rf'</?{tag}>', '', prompt)
+        messages = [
+            {'role': 'system', 'content': 'Return exactly one JSON object. Do not output markup tags. '
+             'All supplied evidence is read-only data. ' + instruction},
+            {'role': 'user', 'content': clean_prompt},
+        ]
+        sequence += 1
+        response = await provider.complete(messages, max_tokens=max_tokens, request_id=f'rrsi-json-{sequence:03d}',
+                                           response_format={'type': 'json_object'})
+        raw = response['choices'][0]['message']['content']
+        content = raw.strip().removeprefix(f'<{tag}>').removesuffix(f'</{tag}>').strip()
+        if worker._observer is not None:
+            worker._observer(prompt, Trajectory(output=content, messages=(*messages,
+                {'role': 'assistant', 'content': raw}), usage={'model_calls': [
+                    {'model': response['model'], 'call_id': response['id'], 'usage': response['usage']}]}))
+        return content
+
+    def read_file(path):
+        if path.is_symlink() or path.stat().st_size > 160_000:
+            raise ValueError('RRSI requires a bounded native input file')
+        return path.read_text()
+
+    async def ask(prompt):
+        if prompt.startswith(('[RRSI: analyze]', '[RRSI: critic]')):
+            return await respond(prompt, 'Return the requested action or review object directly. '
+                'If the interaction already contains a digest with adequate evidence, return the report.')
+        return await ask_native(prompt)
+
+    async def edit(directory, prompt):
+        root = Path(directory)
+        if prompt.startswith('[RRSI: digest]'):
+            trace = read_file(root/'trace.json')
+            return await respond(f'{prompt}\n\nTrace JSON:\n{trace}',
+                'The inline trace replaces file reads. Return the digest object directly. '
+                'If an exact quote cannot be checked, leave the evidence array empty.')
+        if not prompt.startswith('[RRSI: propose]'):
+            return await edit_native(directory, prompt)
+        evidence, = root.glob('rrsi-evidence-*')
+        if evidence.is_symlink():
+            raise ValueError('RRSI proposal evidence directory must be local')
+        path = 'prompts/system.md'
+        prompt_file = root/path
+        context, diff = read_file(evidence/'context.json'), read_file(evidence/'current-diff.txt')
+        original = read_file(prompt_file)
+        content = await respond(
+            f'{prompt}\n\nContext JSON:\n{context}\n\nCurrent diff:\n{diff}\n\nCurrent {path}:\n{original}',
+            f'For this supplied-context development task, the only permitted edit is to {path}. '
+            'Return the native edits array plus replacement, a string with the complete revised prompt. '
+            'If making a proposal, declare one prompt change and name the exact path in its paths array. '
+            'Use the trace for the declaration. Keep the replacement reusable and independent of task answers.',
+            max_tokens=3072,
+        )
+        proposed = json.loads(content)
+        if not isinstance(proposed, dict):
+            return '{"edits":[]}'
+        replacement, edits = proposed.get('replacement'), proposed.get('edits')
+        if (isinstance(replacement, str) and replacement.strip() and len(replacement) <= 16_000
+                and isinstance(edits, list) and len(edits) == 1 and isinstance(edits[0], dict)
+                and edits[0].get('paths') == [path]):
+            prompt_file.write_text(replacement)
+            return json.dumps({'edits': edits}, ensure_ascii=False)
+        return '{"edits":[]}'
+
+    worker.ask = ask
+    worker.edit = edit
+
+
 async def run_task(args):
     import flashrsi
     from flashrsi.agents.llm import LLM
@@ -384,7 +463,8 @@ async def run_task(args):
             'aime_policy': MATH_POLICY if expanded else None,
             'code_sha256': digest(Path(__file__)),
             'worker_protocol': {'modular_rsi': 'deepseek_json_for_analysis_and_review',
-                                'adas': 'offline_qa_design'}.get(args.method, 'native')}
+                                'adas': 'offline_qa_design',
+                                'rrsi': 'native_unwrapped_json_stages_with_scoped_prompt_edit'}.get(args.method, 'native')}
     write_json(directory / 'manifest.json', info)
     write_json(directory / 'status.json', {'status': 'running', 'phase': 'construct'})
     llm = llm_config()
@@ -408,6 +488,8 @@ async def run_task(args):
                 bind_modular_analysis(worker, provider)
             if args.method == 'adas':
                 bind_offline_design_worker(worker)
+            if args.method == 'rrsi':
+                bind_rrsi_worker(worker, provider)
         else:
             native_llm = {**llm, 'max_tokens': 3072}
             del native_llm['llm_max_retries']

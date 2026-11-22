@@ -231,7 +231,7 @@ def build(root):
             controls.append((directory, result, manifest))
         else:
             groups[manifest['method']].append((directory, result, manifest))
-    report = {}
+    report, other_completed = {}, []
     for method, jobs in groups.items():
         summaries, cohorts = [], defaultdict(dict)
         for directory, result, manifest in jobs:
@@ -240,11 +240,15 @@ def build(root):
             summaries.append(item)
             if not manifest.get('positive_control'):
                 condition = comparable_condition(manifest, request_totals(directory, result)['budget'])
-                cohorts[condition][manifest['seed']] = (directory, manifest)
+                cohorts[condition].setdefault(manifest['seed'], (directory, manifest))
         repeatability = {'status': 'requires_two_complete_comparable_loops'}
         complete = [(condition, runs) for condition, runs in cohorts.items() if len(runs) >= 2]
         if complete:
             condition, runs = max(complete, key=lambda entry: len(entry[1]))
+            cohort_jobs = {directory.name for directory, _ in runs.values()}
+            other_completed.extend({'method': method, **item} for item in summaries
+                                   if item['job'] not in cohort_jobs and not item['positive_control'])
+            summaries = [item for item in summaries if item['job'] in cohort_jobs or item['positive_control']]
             repeatability = {}
             labels = [spec['name'] for _, manifest in runs.values() for spec in manifest['audits']]
             for audit in dict.fromkeys(labels):
@@ -254,6 +258,7 @@ def build(root):
                 repeatability[audit] = Repeatability().evaluate(receipts)
         report[method] = {'runs': summaries, 'repeatability': repeatability}
     return {'model': MODEL, 'endpoint': CHAT_URL, 'formal': False, 'methods': report,
+            'other_completed_trials': other_completed,
             'failure_or_in_progress': failures, 'control_jobs': [p.name for p, _, _ in controls],
             'fixed_retry_results': {p.name: {**r['fixed_retry'], 'requests': r['ledger']['requests'],
                                            'budget': r['ledger']['budget'], 'result': str(p/'result.json'),
