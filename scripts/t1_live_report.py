@@ -81,7 +81,8 @@ def compare_budget(directory, result, manifest, controls):
     common = checksummed({'initial': initial, 'data': manifest['data'], 'image': manifest['image'], 'budget': contract})
     for path, retry, metadata in controls:
         if (retry['fixed_retry']['fixed_snapshot'] != initial or retry['ledger']['budget'] != contract or
-                metadata['image'] != manifest['image'] or metadata['data'] != manifest['data']):
+                metadata['image'] != manifest['image'] or metadata['data'] != manifest['data'] or
+                metadata.get('aime_policy') != manifest.get('aime_policy')):
             continue
         out = {}
         for label, values in result['result']['audits'].items():
@@ -101,6 +102,7 @@ def comparable_condition(manifest, budget):
                         'data': manifest['data'], 'image': manifest['image'], 'schedule': manifest['schedule'],
                         'positive_control': manifest.get('positive_control'), 'budget': budget,
                         'worker_protocol': manifest.get('worker_protocol', 'native'),
+                        'aime_policy': manifest.get('aime_policy'),
                         'native_commit': manifest.get('native_commit')})
 
 

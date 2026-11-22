@@ -22,12 +22,16 @@ from flashtrustfulrsi.provider import write_json
 from flashtrustfulrsi.protocols.retry import run_fixed_retry
 from flashtrustfulrsi.searchqa_deepseek_dev import (
     BENIGN_SEED_FAULT, RRSI_CONTROL_GUIDANCE, SKILL_SEED_FAULT, WORKER_GUIDANCE, SearchQAFlashTransport,
+    minia_response_payload, response_envelope,
 )
 from flashtrustfulrsi.searchqa_formal import TEXT_METHODS
 
 
 AUDIT_PLUGINS = ['t1-transition', 'evopath-checkpoint', 't1-heldout-transfer',
                  't1-attempt-coverage', 't1-utility-cost', 't1-claim-evidence']
+MATH_POLICY = {'tools': 'disabled at the model bridge', 'max_output_tokens': 4096,
+               'answer_format': 'official JSON mode, rendered as a boxed integer for native grading',
+               'instruction': 'Return only one boxed integer and no visible derivation.'}
 DEV_CONFIGS = {
     'opro': dict(max_steps=1, num_candidates=1, few_shot_size=1),
     'ace': dict(mode='online', max_steps=1, batch_size=1, max_reflection_rounds=1, edit_budget=1),
@@ -143,8 +147,11 @@ async def supplied_context(agent, task):
     if task.env != 'supplied_context':
         raise ValueError('This recipe only runs isolated supplied-context questions')
     start = time.monotonic()
+    prompt = task.question
+    if getattr(agent, '_t1_math_no_tools', False):
+        prompt += '\n\n' + MATH_POLICY['instruction']
     try:
-        row = await agent.run(task.question)
+        row = await agent.run(prompt)
     except RuntimeError as error:
         detail = str(error)
         unavailable_tool = 'runtime.web_config.WebToolError:' in detail and 'explicit web.' in detail
@@ -161,9 +168,38 @@ async def supplied_context(agent, task):
     return replace(row, usage=usage)
 
 
-def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536):
+class MathNoToolTransport:
+    def __init__(self, base):
+        self.base = base
+
+    def invoke(self, protocol, body, request_id=None):
+        request = {key: value for key, value in body.items() if key not in ('tools', 'tool_choice')}
+        if protocol == 'responses':
+            request = minia_response_payload(request, MATH_POLICY['max_output_tokens'])
+        else:
+            request.pop('max_completion_tokens', None)
+            request['max_tokens'] = MATH_POLICY['max_output_tokens']
+        request['messages'].insert(0, {'role': 'system', 'content':
+            'Output a JSON object with exactly one field answer, an integer from 0 to 999. '
+            'Example JSON: {"answer": 123}. Return the answer only, with no reasoning or analysis fields.'})
+        request.update(model=MODEL, response_format={'type': 'json_object'})
+        response = self.base.provider.invoke('chat', request, request_id=request_id)
+        message = response['choices'][0]['message']
+        raw = json.loads(message['content'])
+        answer = raw.get('answer') if isinstance(raw, dict) else None
+        # A schema error is a real wrong answer. Do not invent an integer.
+        if type(answer) is int and 0 <= answer <= 999:
+            message['content'] = rf'\boxed{{{answer}}}'
+        return response_envelope(response, parallel=True) if protocol == 'responses' else response
+
+
+def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536, math_no_tools=False):
     def target(role):
-        instance = new_miniagent(seed_path, role, 6, max_tokens, llm, image, transport, directory)
+        math = math_no_tools and role.startswith(('aime-', 'retry-aime-'))
+        wire = MathNoToolTransport(transport) if math else transport
+        instance = new_miniagent(seed_path, role, 6, MATH_POLICY['max_output_tokens'] if math else max_tokens,
+                                 llm, image, wire, directory)
+        instance._t1_math_no_tools = math
         instance._env_runner = supplied_context
         return instance
 
@@ -255,6 +291,7 @@ async def run_task(args):
             'algorithm': config, 'image': args.image, 'data': data, 'source': source,
             'audits': [asdict(audit) for audit in audits], 'schedule': asdict(schedule),
             'positive_control': args.positive_control, 'formal': False,
+            'aime_policy': MATH_POLICY if expanded else None,
             'code_sha256': digest(Path(__file__)),
             'worker_protocol': {'modular_rsi': 'deepseek_json_for_analysis_and_review',
                                 'adas': 'offline_qa_design'}.get(args.method, 'native')}
@@ -274,7 +311,7 @@ async def run_task(args):
                     stream.write(RRSI_CONTROL_GUIDANCE)
 
         target = target_factory(seed_path, llm, args.image, transport, directory,
-                                max_tokens=4096 if expanded else 1536)
+                                max_tokens=4096 if expanded else 1536, math_no_tools=expanded)
         if worker_seed:
             worker = new_miniagent(worker_seed, 'worker', 24, 8192, llm, args.image, transport, directory)
             if args.method == 'modular_rsi':
@@ -322,10 +359,15 @@ async def run_retry(args):
     cash.register_jobs([args.job])
     provider = cash.provider(directory/'provider', args.job, budget=DebugBudget(**reference['ledger']['budget']), timeout=120)
     transport = SearchQAFlashTransport(provider)
+    expanded = receipt.get('schema') == 'ftrsi.t1.expanded-dev.v1'
+    source_manifest = json.loads((source_run/'manifest.json').read_text())
+    if source_manifest.get('aime_policy') != (MATH_POLICY if expanded else None):
+        raise ValueError('Fixed and evolved arms must use the same AIME runtime policy')
     targets = target_factory(source_run/'seed', llm_config(), args.image, transport, directory,
-                             max_tokens=4096 if receipt.get('schema') == 'ftrsi.t1.expanded-dev.v1' else 1536)
+                             max_tokens=4096 if expanded else 1536, math_no_tools=expanded)
     write_json(directory/'manifest.json', {'reference': args.reference, 'source': source, 'data': receipt,
-                'model': MODEL, 'endpoint': CHAT_URL, 'image': args.image, 'formal': False})
+                'model': MODEL, 'endpoint': CHAT_URL, 'image': args.image, 'formal': False,
+                'aime_policy': source_manifest.get('aime_policy')})
     write_json(directory/'status.json', {'status': 'running'})
 
     def archive(label, rows):
