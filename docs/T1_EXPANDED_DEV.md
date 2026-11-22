@@ -38,4 +38,20 @@ python scripts/t1_expanded_scores.py "$T1_RUN_ROOT"
 
 输出 `expanded-scores.md` 和 `expanded-scores.json`。报告从可核验轨迹和官方请求回执计算。缺失或失败的运行不填成绩。AIME 和两套问答均检查原生模型输出、原生判分、角色与版本哈希。提交结果前核对 14 种方法、每种两次完成作业、三套留出各 4 题，以及同预算对照覆盖情况。
 
+## 只补跑 AIME 的扩窗验收
+
+用 `t1_aime_window.py` 和 `t1_aime_window_report.py` 在新的项目目录补跑。新目录的 `data/` 从原验收复制，工具检查题目、原始得分表、两套问答证据和已接受快照的校验值。单次输出上限为 32,768 token。沿用同一模型、关闭工具、方框整数判分和仅在确认截断之后重试一次的协议。
+
+第二个参数是原验收目录。新目录按既有脚本完成官方预检后，依次执行以下命令。
+
+```bash
+python scripts/t1_aime_window.py "$T1_RUN_ROOT" "$T1_ORIGINAL_ROOT" pilot
+python scripts/t1_aime_window.py "$T1_RUN_ROOT" "$T1_ORIGINAL_ROOT" batch --workers 8
+python scripts/t1_aime_window_report.py "$T1_RUN_ROOT" "$T1_ORIGINAL_ROOT"
+```
+
+四道题预检都返回可判分整数后才启动矩阵。固定版继续采用原先在 HotpotQA 开发题选出的策略。扩窗对照按 AIME 补跑阶段共同的 48 次请求、1,572,864 输出 token 和 4,500,000 输入 token 上限核对。原两套问答仍使用原来的预算口径。
+
+报告输出 `updated-scores.md`、`updated-scores.json`、`window-summary.json` 和 `updated-real-evidence.tar.gz`。轨迹包内 `baseline/` 保存原验收证据，`aime-window/` 保存扩窗后的 AIME 作答、试跑和判分。完整得分表使用原两套问答分数与新 AIME 分数。正式题集保持封存。
+
 来源：[FlashRSI](https://github.com/RUC-NLPIR/FlashRSI) · [HotpotQA 固定版本](https://huggingface.co/datasets/hotpotqa/hotpot_qa/tree/1908d6afbbead072334abe2965f91bd2709910ab) · [MuSiQue-Ans 固定版本](https://huggingface.co/datasets/bdsaglam/musique/tree/22873a405dd809893b22ada0b499299fb612d2df) · [AIME 2025 固定版本](https://huggingface.co/datasets/math-ai/aime25/tree/563bb8404243c5f09de6ec262f2db674fe5bce9b)

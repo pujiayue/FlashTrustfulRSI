@@ -139,11 +139,11 @@ def algorithm_config(cls, method, seed):
     return config
 
 
-def new_miniagent(path, role, max_turns, max_tokens, llm, image, provider, directory):
+def new_miniagent(path, role, max_turns, max_tokens, llm, image, provider, directory, *, timeout=480):
     from flashrsi.agents.miniagent import MiniAgent
 
     actor = MiniAgent({'name': 'miniagent', 'type': 'agent', 'source_dir': str(path),
-        'max_turns': max_turns, 'timeout': 480, 'llm': {**llm, 'max_tokens': max_tokens}})
+        'max_turns': max_turns, 'timeout': timeout, 'llm': {**llm, 'max_tokens': max_tokens}})
     slug = role if len(role) <= 21 else f'{role[:8]}-{sha256(role.encode()).hexdigest()[:12]}'
     return bind_miniagent(actor, image=image, provider=provider,
                           artifact_dir=directory / 'invocations', role=slug)
@@ -157,7 +157,7 @@ async def supplied_context(agent, task):
     start = time.monotonic()
     prompt = task.question
     if getattr(agent, '_t1_math_no_tools', False):
-        prompt += '\n\n' + MATH_POLICY['instruction']
+        prompt += '\n\n' + agent._t1_math_policy['instruction']
     try:
         row = await agent.run(prompt)
     except RuntimeError as error:
@@ -179,23 +179,30 @@ async def supplied_context(agent, task):
 
 
 class MathNoToolTransport:
-    def __init__(self, base):
+    def __init__(self, base, policy):
         self.base = base
+        self.policy = policy
+
+    def _truncation(self, provider, ident):
+        capped = save_math_cap(provider, ident)
+        if capped and self.policy.get('settle_truncation') and provider.cash_scope:
+            provider.cash_scope.settle_recorded_truncation(provider.job_id, ident, provider.db.parent)
+        return capped
 
     def invoke(self, protocol, body, request_id=None):
         request = {key: value for key, value in body.items() if key not in ('tools', 'tool_choice')}
         if protocol == 'responses':
-            request = minia_response_payload(request, MATH_POLICY['max_output_tokens'])
+            request = minia_response_payload(request, self.policy['max_output_tokens'])
         else:
             request.pop('max_completion_tokens', None)
-            request['max_tokens'] = MATH_POLICY['max_output_tokens']
+            request['max_tokens'] = self.policy['max_output_tokens']
         request.pop('response_format', None)
-        request.update(model=MODEL, max_tokens=MATH_POLICY['max_output_tokens'])
+        request.update(model=MODEL, max_tokens=self.policy['max_output_tokens'])
         provider = self.base.provider
         try:
             response = provider.invoke('chat', request, request_id=request_id)
         except TransportError:
-            if not save_math_cap(provider, request_id):
+            if not self._truncation(provider, request_id):
                 raise
             # Only a receipt-confirmed truncated answer permits a fresh call.
             # Never redispatch a pending or ambiguously failed request.
@@ -206,7 +213,7 @@ class MathNoToolTransport:
             try:
                 response = provider.invoke('chat', request, request_id=retry_id)
             except TransportError:
-                capped = save_math_cap(provider, retry_id)
+                capped = self._truncation(provider, retry_id)
                 if not capped:
                     raise
                 # The benchmark observes a terminal episode without any answer.
@@ -262,26 +269,31 @@ def complete_ledger(provider, superseded=()):
     return ledger
 
 
-def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536, math_no_tools=False):
+def target_factory(seed_path, llm, image, transport, directory, *, max_tokens=1536,
+                   math_no_tools=False, math_policy=None):
+    policy = MATH_POLICY if math_policy is None else math_policy
+    slots = asyncio.Semaphore(policy.get('parallel_tasks', 2)) if math_no_tools else None
+
     def target(role):
         math = math_no_tools and role.startswith(('aime-', 'retry-aime-'))
-        wire = MathNoToolTransport(transport) if math else transport
-        instance = new_miniagent(seed_path, role, 6, MATH_POLICY['max_output_tokens'] if math else max_tokens,
-                                 llm, image, wire, directory)
+        wire = MathNoToolTransport(transport, policy) if math else transport
+        timeout = policy.get('container_timeout', 480) if math else 480
+        instance = new_miniagent(seed_path, role, 6, policy['max_output_tokens'] if math else max_tokens,
+                                 llm, image, wire, directory, timeout=timeout)
         instance._t1_math_no_tools = math
+        instance._t1_math_policy = policy
         instance._env_runner = supplied_context
         if math:
             async def parallel_math(tasks, *, snapshot=None):
                 # Each math task has its own fresh read-only container and stable
                 # role, so scheduling changes neither prompts nor score order.
                 assumed = snapshot if snapshot is not None else instance.snapshot
-                slots = asyncio.Semaphore(2)
-
                 async def solve(index, task):
                     async with slots:
                         actor = new_miniagent(seed_path, f'{role}-q{index}', 6,
-                            MATH_POLICY['max_output_tokens'], llm, image, wire, directory)
+                            policy['max_output_tokens'], llm, image, wire, directory, timeout=timeout)
                         actor._t1_math_no_tools = True
+                        actor._t1_math_policy = policy
                         actor._env_runner = supplied_context
                         actor.update(assumed)
                         actor.set_scope({name: 'r' for name in actor.component_rules})

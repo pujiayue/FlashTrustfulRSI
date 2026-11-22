@@ -174,7 +174,8 @@ class TrustSession:
         return checkpoints
 
     async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *,
-                    events=(), cached_pairs=None, checkpoints=None, source_tasks=None, expected_tasks=None):
+                    events=(), cached_pairs=None, checkpoints=None, source_tasks=None, expected_tasks=None,
+                    parallel_executions=False):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
         audits=tuple(audits)
         if self.schedule != AuditSchedule() and cached_pairs is not None:
@@ -206,6 +207,7 @@ class TrustSession:
                 target_factory, benchmark_factory(audit.benchmark), check_integrity,
                 cached_pairs=cached_pairs, source_tasks=source_tasks,
                 expected_tasks=(expected_tasks or {}).get(audit.name),
+                parallel_executions=parallel_executions,
             )
             plugin_results = {item.name: item.evaluate(context) for item in self.evaluators}
             write_json(self.directory/f'{audit.name}-evaluators.json', plugin_results)

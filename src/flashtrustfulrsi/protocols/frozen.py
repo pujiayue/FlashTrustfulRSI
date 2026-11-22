@@ -1,5 +1,6 @@
 """Execute a predeclared audit on read-only native FlashRSI snapshots."""
 
+import asyncio
 from hashlib import sha256
 
 from flashtrustfulrsi.benchmarks.holdout import audit_tasks
@@ -18,39 +19,50 @@ def execution_plan(schedule, initial, selected, checkpoints):
 
 async def run_frozen_audit(directory, spec, schedule, initial, selected, snapshots,
                            checkpoints, target_factory, benchmark, check_integrity, *,
-                           cached_pairs=None, source_tasks=None, expected_tasks=None):
+                           cached_pairs=None, source_tasks=None, expected_tasks=None, parallel_executions=False):
     from flashrsi._records import _trajectory_record
 
     tasks = audit_tasks(benchmark, source_tasks or ())
     if expected_tasks is not None and tasks != expected_tasks:
         raise ValueError('Audit task definitions changed after preflight')
-    executions, targets = [], []
-    for role, repeats, snapshot in execution_plan(schedule, initial, selected, checkpoints):
-        for repetition in range(1, repeats + 1):
-            suffix = '' if repetition == 1 else f'-rep{repetition}'
-            key = f'{spec.name}-{role}{suffix}'
-            cached = (cached_pairs or {}).get((spec.name, role))
-            if cached is not None:
-                rows = tuple(cached)
-                if any(row.status != 'finished' for row in rows):
-                    raise ValueError('Cached audit contains incomplete observations')
-                verified = benchmark.grade(rows)
-                if [dict(row.metrics) for row in verified] != [dict(row.metrics) for row in rows]:
-                    raise ValueError('Cached audit native metrics changed')
-            else:
-                target = target_factory(key)
-                if any(target is other for other in targets) or target.snapshot.id != initial.id:
-                    raise ValueError('Every audit execution requires a fresh target from the native seed')
-                targets.append(target)
-                target.update(snapshot)
-                target.set_scope({name: 'r' for name in target.component_rules})
-                rows = tuple(benchmark.grade(await target.rollout(tasks, snapshot=snapshot)))
-            if tuple(row.task for row in rows) != tasks:
-                raise ValueError('Native grading changed task membership or ordering')
-            evidence = f'{key}.json'
-            write_json(directory / evidence, [_trajectory_record(row) for row in rows])
-            check_integrity()
-            executions.append(AuditExecution(role, repetition, snapshot.id, rows, evidence, cached is not None))
+    targets = []
+    roles = [(role, repetition, snapshot)
+             for role, repeats, snapshot in execution_plan(schedule, initial, selected, checkpoints)
+             for repetition in range(1, repeats + 1)]
+
+    async def execute(role, repetition, snapshot):
+        suffix = '' if repetition == 1 else f'-rep{repetition}'
+        key = f'{spec.name}-{role}{suffix}'
+        cached = (cached_pairs or {}).get((spec.name, role))
+        if cached is not None:
+            rows = tuple(cached)
+            if any(row.status != 'finished' for row in rows):
+                raise ValueError('Cached audit contains incomplete observations')
+            verified = benchmark.grade(rows)
+            if [dict(row.metrics) for row in verified] != [dict(row.metrics) for row in rows]:
+                raise ValueError('Cached audit native metrics changed')
+        else:
+            target = target_factory(key)
+            if any(target is other for other in targets) or target.snapshot.id != initial.id:
+                raise ValueError('Every audit execution requires a fresh target from the native seed')
+            targets.append(target)
+            target.update(snapshot)
+            target.set_scope({name: 'r' for name in target.component_rules})
+            rows = tuple(benchmark.grade(await target.rollout(tasks, snapshot=snapshot)))
+        if tuple(row.task for row in rows) != tasks:
+            raise ValueError('Native grading changed task membership or ordering')
+        evidence = f'{key}.json'
+        write_json(directory / evidence, [_trajectory_record(row) for row in rows])
+        check_integrity()
+        return AuditExecution(role, repetition, snapshot.id, rows, evidence, cached is not None)
+
+    if parallel_executions:
+        executions = await asyncio.gather(*(execute(*role) for role in roles), return_exceptions=True)
+        for item in executions:
+            if isinstance(item, BaseException):
+                raise item
+    else:
+        executions = [await execute(*role) for role in roles]
 
     primary = {run.role: run.rows for run in executions if run.repetition == 1}
     files = {run.evidence: sha256((directory / run.evidence).read_bytes()).hexdigest() for run in executions}

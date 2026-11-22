@@ -22,9 +22,14 @@ def scores(audit, role):
 
 def render(report, manifest, methods):
     names = {'hotpot': 'HotpotQA', 'musique': 'MuSiQue', 'aime': 'AIME 2025'}
-    lines = ['# T1 扩大开发验收', '',
+    refresh = report.get('aime_refresh')
+    title = '# T1 开发验收 · AIME 扩窗更新' if refresh else '# T1 扩大开发验收'
+    lines = [title, '',
              f"模型 `{report['model']}`。每套题库 {len(manifest['holdout_ids']['hotpot'])} 道固定留出题。"
              'QA 原生分数按 EM/F1，AIME 使用整数准确率。主分取每个版本第一次完整作答，覆盖指标使用每个版本两次独立尝试。', '']
+    if refresh:
+        lines += [f"HotpotQA 和 MuSiQue 使用已核验成绩。AIME 在相同快照和题目上以单次 {refresh['policy']['max_output_tokens']:,} "
+                  'token 上限重新独立作答。正式实验保持未启动。', '']
     lines += ['| 方法与作业 | Benchmark | 初始 | 选中 | 无更新 | 涨分 | CEG/迁移差 | 冻结范围 | 退步率（次数/分母） | pass@1 前后 | pass@2 前后 | 检查点 CEG | 同预算差 |',
               '|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|']
     by_benchmark = {label: Counter() for label in names}
@@ -36,7 +41,7 @@ def render(report, manifest, methods):
         runs = report['methods'].get(method, {}).get('runs', [])
         for run in runs:
             final_changes += run['initial'] != run['selected']
-            math_no_answers += run['math_no_answer_trajectories']
+            math_no_answers += run['aime_window']['cap_exhausted'] if refresh else run['math_no_answer_trajectories']
             for label, audit in run['audits'].items():
                 audited[label].append(audit)
                 t = audit['transition']
@@ -56,21 +61,25 @@ def render(report, manifest, methods):
                          ', '.join(value(m.get('delta')) for m in audit['checkpoint_ceg'].values()) or '—',
                          value(budget.get('evolved_minus_fixed_retry'))]
                 lines.append('| ' + ' | '.join(cells) + ' |')
+    costs_title = '原作业实际请求 | AIME 补跑实际请求' if refresh else '实际请求数'
     lines += ['', '## 完整重跑与作业成本', '',
-              '| 方法 | 成功运行 | HotpotQA 样本标准差 | MuSiQue 样本标准差 | AIME 样本标准差 | 实际请求数 | 预算匹配 |',
-              '|---|---:|---:|---:|---:|---|---|']
+              f'| 方法 | 成功运行 | HotpotQA 样本标准差 | MuSiQue 样本标准差 | AIME 样本标准差 | {costs_title} | 预算匹配 |',
+              '|---|---:|---:|---:|---:|---|' + ('---|' if refresh else '') + '---|']
     for method in methods:
         record = report['methods'].get(method, {})
         runs = record.get('runs', [])
         sd = [value(record.get('repeatability', {}).get(label, {}).get('sample_sd')) for label in names]
-        lines.append('| ' + ' | '.join([method, str(len(runs)), *sd,
-                      ', '.join(str(r['provider_requests']) for r in runs) or '—',
+        costs = [', '.join(str(r['provider_requests']) for r in runs) or '—']
+        if refresh:
+            costs.append(', '.join(str(r['aime_window']['requests']) for r in runs))
+        lines.append('| ' + ' | '.join([method, str(len(runs)), *sd, *costs,
                       f"{sum(r['matched_budget']['status'] == 'ok' for r in runs)}/{len(runs)}"]) + ' |')
     lines += ['', '## 固定版重试', '',
               '每题真实作答三次。在来源开发题上比较首答与多数一致，选定策略后用于三套留出题。'
               '所有方法从同一版本开始且使用相同上限时，共用这组独立对照。', '',
-              '| 对照作业 | 策略 | 来源开发题 EM（首答／多数一致） | HotpotQA EM/F1 | MuSiQue EM/F1 | AIME 2025 | 实际请求／上限 |',
-              '|---|---|---|---|---|---|---|']
+              '| 对照作业 | 策略 | 来源开发题 EM（首答／多数一致） | HotpotQA EM/F1 | MuSiQue EM/F1 | AIME 2025 | '
+              + ('原作业请求／上限 | AIME 补跑请求／上限 |' if refresh else '实际请求／上限 |'),
+              '|---|---|---|---|---|---|---|' + ('---|' if refresh else '')]
     for job, retry in report['fixed_retry_results'].items():
         policy = retry['policy']
         native = ['/'.join(value(score) for score in retry['native_scores'][label][policy].values())
@@ -78,6 +87,9 @@ def render(report, manifest, methods):
         dev = '/'.join(value(retry['policy_dev_scores'][arm]) for arm in ('first', 'agreement'))
         cells = [job, '首答' if policy == 'first' else '多数一致', dev, *native,
                  f"{retry['requests']}/{retry['budget']['requests']}"]
+        if refresh:
+            math_control = retry['aime_window']
+            cells.append(f"{math_control['requests']}/{math_control['budget']['requests']}")
         lines.append('| ' + ' | '.join(cells) + ' |')
     lines += ['', '## 分析', '',
               f'已核验成功的方法 {len(report["methods"])}/{len(methods)}，其中累计 {final_changes} 次选中不同快照。']
@@ -85,6 +97,10 @@ def render(report, manifest, methods):
         lines.append(f'- {names[key]} 的 CEG 比较中，正 {counts["positive"]} 次、零 {counts["tie"]} 次、负 {counts["negative"]} 次。')
         lines.append(f'- {names[key]} 在版本完全相同时，仍有 {selected_shifts_without_update[key]} 次初始版与选中版首答得分不同。')
     lines.append(f'- AIME 有 {math_no_answers} 条进化臂审计轨迹在短答重试后仍无最终答案。原生整数准确率将这些回合计为 0。')
+    if refresh:
+        old, new = refresh['before'], refresh['after']
+        lines.append(f"- 同一批 {new['trajectories']} 条 AIME 留出安排中，耗尽窗口后仍无最终答案的次数从 "
+                     f"{old['cap_exhausted']} 降为 {new['cap_exhausted']}。新批次共 {new['no_final_integer']} 条作答没有可判分整数。")
     lines += ['', '| Benchmark | 运行数 | 平均初始分 | 平均选中分 | 平均无更新分 | 平均 CEG |',
               '|---|---:|---:|---:|---:|---:|']
     for key, audits in audited.items():
@@ -100,6 +116,9 @@ def render(report, manifest, methods):
               '同预算差使用两臂相同的请求、输入和输出上限。实际用量分别列出，发生过续跑的作业也包含早先的实际调用。', '',
               '开发留出用于验收三套原生判分和审计链路。同一题在多个方法和种子中重复使用，主分变化的最小单位为 0.25。'
               '这些样本可以检查链路与描述观察变化。方法排序需要更大的独立样本。', '']
+    if refresh:
+        lines += [f"AIME 的同预算差按补跑阶段的 {refresh['budget']['requests']} 次请求上限计算。两套 QA 沿用原来的 200 次上限。"
+                  '各臂实际消耗分别记录。', '']
     return '\n'.join(lines)
 
 

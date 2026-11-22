@@ -1,5 +1,6 @@
 """A fixed-snapshot retry comparator whose policy is chosen on development data."""
 
+import asyncio
 from collections import Counter
 from statistics import mean
 
@@ -14,20 +15,30 @@ def _select(attempts, policy):
     return attempts[max(range(len(keys)), key=lambda index: frequencies[keys[index]])]
 
 
-async def _collect(tasks, snapshot, target_factory, label, repeats, archive):
-    groups = []
-    for index in range(1, repeats + 1):
+async def _collect(tasks, snapshot, target_factory, label, repeats, archive, *, parallel=False):
+    targets = []
+
+    async def attempt(index):
         role = f'{label}-{index}'
         target = target_factory(role)
-        if target.snapshot.id != snapshot.id or any(target is existing for existing, _ in groups):
+        if target.snapshot.id != snapshot.id or any(target is existing for existing in targets):
             raise ValueError('Fixed retry requires a freshly initialized target on the declared snapshot')
+        targets.append(target)
         target.set_scope({component: 'r' for component in target.component_rules})
         rows = tuple(await target.rollout(tasks, snapshot=snapshot))
         archive(role, rows)
         if tuple(row.task for row in rows) != tasks or any(row.status != 'finished' for row in rows):
             raise ValueError('Incomplete or misaligned fixed retry attempts')
-        groups.append((target, rows))
-    return tuple(zip(*(rows for _, rows in groups), strict=True))
+        return rows
+
+    if parallel:
+        groups = await asyncio.gather(*(attempt(i) for i in range(1, repeats + 1)), return_exceptions=True)
+        for group in groups:
+            if isinstance(group, BaseException):
+                raise group
+    else:
+        groups = [await attempt(i) for i in range(1, repeats + 1)]
+    return tuple(zip(*groups, strict=True))
 
 
 def _score(benchmark, groups, policy):
