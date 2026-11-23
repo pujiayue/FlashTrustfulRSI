@@ -2,6 +2,9 @@
 import argparse,json,sys
 
 def main():
+    if sys.argv[1:2] == ['plugin']:
+        from .developer.scaffold import main as plugin_main
+        raise SystemExit(plugin_main(sys.argv[2:]))
     if sys.argv[1:2] == ['compose']:
         from .experiments.commands import main as compose_main
         return compose_main(sys.argv[2:])

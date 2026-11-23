@@ -12,6 +12,8 @@
 
 [vNext 架构与离线验收](docs/architecture/01_VNEXT_ACCEPTANCE.md) · [组件模板与接入](docs/extensions/ADDING_A_COMPONENT.md) · [vNext 论文分工](docs/team/OWNERSHIP.md)
 
+[公共插件框架、证据回放与离线验收](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
+
 > 开发版 **0.5.0a1**。框架与插件契约已重构，部分组件已有真实开发小跑。不是十三篇完整复现，不是全组合验收，不包含新完成的正式实验。
 
 ## 设计

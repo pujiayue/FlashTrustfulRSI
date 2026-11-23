@@ -1,5 +1,7 @@
 # 新组件接入
 
+新组件可通过 `flashtrustfulrsi plugin scaffold` 和 `plugin validate` 生成并离线验收。版本化接口、Evidence API 和安装示例见 [公共框架验收](../architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)。
+
 ## 1. 先选交付物
 
 | 论文提供什么 | 写到哪里 | 交付时提供 |
