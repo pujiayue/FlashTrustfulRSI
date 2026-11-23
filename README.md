@@ -135,7 +135,7 @@ python scripts/validate_research.py  # schema/46列/单篇文件/索引与SHA；
 src/flashtrustfulrsi/
 ├── api.py                 # 稳定开发接口
 ├── core/                  # 类型、插件契约、自动发现与能力前检
-├── integrations/          # FlashRSI原生注册表桥
+├── integrations/flashrsi/ # 原生注册表、构造、快照、事件和轨迹适配
 ├── protocols/             # 对照、审计与运行编排
 ├── metrics/               # 纯评分/聚合，禁止隐式发模型请求
 ├── attacks/               # 攻击/匹配双臂；显式威胁权限

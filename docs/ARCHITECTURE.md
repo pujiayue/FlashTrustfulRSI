@@ -8,7 +8,7 @@
 
 | 层 | 输入→输出 | 可以做 | 不可以做 |
 |---|---|---|---|
-| integrations/flashrsi | 原生安装→三个原注册表 | 枚举原生对象 | 复制一份算法/Benchmark名单作第二事实源 |
+| `integrations/flashrsi/` | 原生注册表、构造、快照、事件和轨迹编解码 → FlashRSIAdapter | 枚举和调用原生对象，隔离私有接口 | 复制原生算法、注册表或评分器 |
 | core/types | AuditSpec与AuditContext | 封装before/after/controls/snapshots | 把保留测试标签交给优化器 |
 | core/plugins | PluginSpec/Services | 描述kind、paper、T、stage、requires与factory | 注册就算验收 |
 | core/registry | entry point→插件实例 | 冲突拒绝、惰性创建、能力前检 | 把gate/attack伪装成metric |
@@ -112,4 +112,4 @@ flowchart LR
 | `evidence/audit.py` | 校验保存的轨迹与快照，委托原生 Benchmark 重判。 |
 | `protocols/study.py` | 使用独立运行回执和预算回执做跨运行比较。 |
 
-配置及组件级边界见 [T1 使用说明](T1.md)。
+配置及组件级边界见 [T1 使用说明](T1.md)。适配层各模块的关系、两个上游版本的实际差异及证据回放步骤见 [Phase 0–1 重构验收](FLASHRSI_ADAPTER_PHASE01.md)。

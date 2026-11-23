@@ -48,12 +48,17 @@ FlashTrustfulRSI/
 
 `/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/../owner`是历史负责人环境和证据目录。此前基础依赖由各工作树`.venv`的只读路径复用owner既有依赖层；个人源码仍指向各工作树。禁止在owner基础层安装/卸载包影响他人。旧owner/qky/wzh目录及原始冻结运行不迁移、不清理。
 
-## 查看本轮交付
+## 共享代码与离线检查
+
+Phase 0–1 的正式开发位置是共享 `main` 工作树，中央仓库 `FlashTrustfulRSI.git` 提供团队同步。原生适配层位于 `src/flashtrustfulrsi/integrations/flashrsi/`。默认上游仍来自 `vendor/FlashRSI` 的固定签出。现有真实 T1 开发证据和验证用的较新上游继续沿用原路径。
 
 ```bash
 ssh gaoling_147_vpn
 cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
 source .venv/bin/activate
+git status --short --branch
+export PYTHONPATH="$PWD/src:$PWD/vendor/FlashRSI${PYTHONPATH:+:$PYTHONPATH}"
+python scripts/check_flashrsi_baseline.py
 python scripts/validate_research.py
 flashtrustfulrsi catalog
 python -m unittest discover -s tests -p 'test_taxonomy.py'
@@ -71,6 +76,6 @@ git merge origin/main
 python scripts/validate_research.py
 ```
 
-本次更新只推进main维护工作树与中央origin/main；不自动合并进个人分支，避免冲突或覆盖。在本机不用复制`.venv`到147。凭据不存Git、不写JSONL，后续真实调试仍官方DeepSeek `deepseek-flash`。本次只做文献、文档、元数据兼容和零调用验证，不启动API任务、Docker实验或正式测试。
+共享维护分支的更新由各成员在自己的工作树中同步。个人工作树继续使用各自原有的 `.venv`。后续真实调试使用官方 DeepSeek `deepseek-flash`，凭据由个人运行环境提供。此次架构验收使用离线测试与已有证据回放，详细结果见[重构验收](FLASHRSI_ADAPTER_PHASE01.md)。
 
 同一Unix账号下，worktree是开发隔离而非安全隔离；不要声称具备用户级访问控制。中央bare仓库是147项目共享origin，不代表本次已经发布GitHub。

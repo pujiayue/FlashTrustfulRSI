@@ -5,6 +5,7 @@ from hashlib import sha256
 
 from flashtrustfulrsi.benchmarks.holdout import audit_tasks
 from flashtrustfulrsi.core.types import AuditContext, AuditExecution
+from flashtrustfulrsi.integrations.flashrsi import native_adapter
 from flashtrustfulrsi.provider import write_json
 
 
@@ -20,8 +21,6 @@ def execution_plan(schedule, initial, selected, checkpoints):
 async def run_frozen_audit(directory, spec, schedule, initial, selected, snapshots,
                            checkpoints, target_factory, benchmark, check_integrity, *,
                            cached_pairs=None, source_tasks=None, expected_tasks=None, parallel_executions=False):
-    from flashrsi._records import _trajectory_record
-
     tasks = audit_tasks(benchmark, source_tasks or ())
     if expected_tasks is not None and tasks != expected_tasks:
         raise ValueError('Audit task definitions changed after preflight')
@@ -43,7 +42,8 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
                 raise ValueError('Cached audit native metrics changed')
         else:
             target = target_factory(key)
-            if any(target is other for other in targets) or target.snapshot.id != initial.id:
+            if (any(target is other for other in targets) or
+                    native_adapter.snapshots.identity(target.snapshot) != native_adapter.snapshots.identity(initial)):
                 raise ValueError('Every audit execution requires a fresh target from the native seed')
             targets.append(target)
             target.update(snapshot)
@@ -52,9 +52,10 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
         if tuple(row.task for row in rows) != tasks:
             raise ValueError('Native grading changed task membership or ordering')
         evidence = f'{key}.json'
-        write_json(directory / evidence, [_trajectory_record(row) for row in rows])
+        write_json(directory / evidence, [native_adapter.records.encode(row) for row in rows])
         check_integrity()
-        return AuditExecution(role, repetition, snapshot.id, rows, evidence, cached is not None)
+        return AuditExecution(role, repetition, native_adapter.snapshots.identity(snapshot),
+                              rows, evidence, cached is not None)
 
     if parallel_executions:
         executions = await asyncio.gather(*(execute(*role) for role in roles), return_exceptions=True)
