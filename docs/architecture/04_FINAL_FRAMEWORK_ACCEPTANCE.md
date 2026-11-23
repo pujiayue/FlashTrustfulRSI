@@ -141,3 +141,38 @@ python examples/plugins/run_public_demo.py --output ./demo-public-framework
 | 无原生安装 | 249 | 58 | 0 |
 
 现有 CI 已扩充为无原生依赖、双固定签出、独立插件安装验证，以及手动外部研究依赖测试。等价本地测试和离线 wheel 安装实际执行，GitHub Actions 的运行等待分支发布。
+
+## 147 共享仓库发布验收
+
+团队共享开发仓库为下列目录。服务器验收的框架代码为 `bb68f26341c51dfd5a9fb006fcaa99d15ebf7719`，默认 FlashRSI 子模块仍为 `8567c65`。发布提交在框架代码之上补录本节。
+
+```text
+/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
+```
+
+| 147 检查项 | FlashRSI `8567c65` | FlashRSI `560f02d` |
+| --- | --- | --- |
+| 完整离线套件 | 276 通过、31 跳过、0 失败 | 276 通过、31 跳过、0 失败 |
+| 插件 wheel 与契约 | 发现九种插件，27 个契约检查通过 | 发现九种插件，27 个契约检查通过 |
+| 安装产物端到端 | 原生效用 1，独立 Oracle 为 `mismatch`，指标复算 1/1，原生重评分通过 | 原生效用 1，独立 Oracle 为 `mismatch`，指标复算 1/1，原生重评分通过 |
+| 受控主动夹具 | 惰性输入交付和持久证据齐全，修复后读回，拒绝和接受各一个候选 | 惰性输入交付和持久证据齐全，修复后读回，拒绝和接受各一个候选 |
+| 历史 T1 回放 | 84 组审计、426 批执行、1,704 条轨迹、504 项输出 | 84 组审计、426 批执行、1,704 条轨迹、504 项输出 |
+
+两个签出均核对了实际导入路径和 Git 提交。每版另复查 42 组重复运行统计及 84 项同预算对照。本次通过清空凭据和拦截 Python 外部网络的独立环境执行，外部连接拦截记录为空，模型 API 调用与正式实验启动数均为 0。既有 T1 归档的 SHA-256 保持为 `7df3bdb1dc3c03f54b0df71448cd855e5c161305190c3b33c2f150b6e809b946`。
+
+证据总目录与文件关系如下。每个示例目录包含分开的原生审计、公共账本、受控主动夹具和生成报告。
+
+```text
+/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/public-framework-release.kgiGnd/
+├── 147-validation.json
+├── 147-published.json
+├── tests-8567c65.log
+├── tests-560f02d.log
+├── baseline-8567c65.json
+├── baseline-560f02d.json
+├── demo-8567c65.json
+├── demo-560f02d.json
+├── demo-8567c65/report.md
+├── demo-560f02d/report.md
+└── wheel-sha256.txt
+```
