@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .algorithms import AlgorithmAdapter
 from .benchmarks import BenchmarkAdapter
-from .compatibility import native_symbol
+from .compatibility import FlashRSICompatibilityError, native_symbol
 from .events import EventAdapter
 from .harnesses import HarnessAdapter
 from .records import RecordCodec
@@ -28,6 +28,34 @@ class FlashRSIAdapter:
         if require_supported:
             version.require_supported()
         return version
+
+    @classmethod
+    def from_environment(cls, expected_commit=None):
+        """Open a verified native checkout, optionally requiring an exact commit."""
+        actual = cls.version(require_supported=True)
+        if expected_commit is not None and actual.commit != expected_commit:
+            raise FlashRSICompatibilityError(
+                f'Expected FlashRSI commit {expected_commit}; imported {actual.commit} from {actual.checkout}'
+            )
+        return cls()
+
+    def create_algorithm(self, name, config, *, target, worker, benchmark):
+        return self.algorithms.create(name, config, target=target, worker=worker, benchmark=benchmark)
+
+    def create_agent(self, name, config):
+        return self.harnesses.create(name, config)
+
+    def create_benchmark(self, config, *, directory='.', component_root=None):
+        return self.benchmarks.create(config, directory=directory, component_root=component_root)
+
+    def load_snapshot(self, path):
+        return self.snapshots.load(path)
+
+    def trajectory_record(self, trajectory):
+        return self.records.encode(trajectory)
+
+    def attach_event_observer(self, algorithm, native_dir, recorder):
+        return self.events.capture(algorithm, native_dir, recorder)
 
     def runner_path(self):
         filename = self._runner.__file__ if self._runner is not None else native_symbol('flashrsi.runner', '__file__')

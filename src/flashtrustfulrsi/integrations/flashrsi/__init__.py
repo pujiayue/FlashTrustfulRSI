@@ -12,7 +12,7 @@ def native_inventory():
 
 
 def create_benchmark(config, *, directory='.', component_root=None):
-    return native_adapter.benchmarks.create(config, directory=directory, component_root=component_root)
+    return native_adapter.create_benchmark(config, directory=directory, component_root=component_root)
 
 
 __all__ = ['FlashRSIAdapter', 'FlashRSICompatibilityError', 'create_benchmark', 'native_inventory']

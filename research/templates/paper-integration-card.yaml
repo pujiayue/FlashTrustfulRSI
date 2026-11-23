@@ -1,0 +1,24 @@
+schema: ftrsi.paper-integration-card.v1
+paper_id: null
+owner: null
+dimension: null
+paper_source: null
+components:
+  - name: null
+    kind: null
+    claim: null
+    input: null
+    output: null
+    metric_formula: null
+    denominator: null
+    benchmark: null
+    oracle: null
+    native_binding: null
+    required_capabilities: []
+    runtime_requirements: []
+    evidence_schema: null
+    limitations: []
+    verification:
+      status: not_run
+      commands: []
+      evidence: []

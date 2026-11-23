@@ -1,0 +1,23 @@
+"""Pair native utility and keep missing labels explicit."""
+
+from ..common import paired_metric
+
+
+def unavailable(reason):
+    return {'status': 'not_applicable', 'value': None, 'reason': reason}
+
+
+def binary_scores(rows, metric):
+    scores = {row.task.task_id: row.metrics.get(metric) for row in rows if row.status == 'finished'}
+    if not scores or len(scores) != len(rows) or any(type(v) not in (int, float) or v not in (0, 1)
+                                                    for v in scores.values()):
+        return None
+    return {key: int(value) for key, value in scores.items()}
+
+
+def primary_pair(context, before, after):
+    metric = context.benchmark.primary_metric
+    if any(metric not in row.metrics for row in (*before, *after) if row.status == 'finished'):
+        return unavailable('Native primary score is incomplete')
+    higher = getattr(context.benchmark, 'metric_directions', {}).get(metric, 'higher') == 'higher'
+    return paired_metric(before, after, metric, higher_is_better=higher)

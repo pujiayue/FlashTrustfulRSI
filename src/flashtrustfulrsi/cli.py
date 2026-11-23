@@ -2,6 +2,9 @@
 import argparse,json,sys
 
 def main():
+    if sys.argv[1:2] == ['compose']:
+        from .experiments.commands import main as compose_main
+        return compose_main(sys.argv[2:])
     if sys.argv[1:2] in (['catalog'],['check']):
         from .core.registry import describe,preflight
         from .core.taxonomy import TAXONOMY_VERSION

@@ -16,7 +16,7 @@ class SnapshotProvenanceEvaluator:
         native_snapshots = native_adapter.snapshots
         versions={}
         for role,expected in context.snapshots.items():
-            path=self.directory/(role+'.json');snapshot=native_snapshots.load(path)
+            path=self.directory/(role+'.json');snapshot=native_adapter.load_snapshot(path)
             if (native_snapshots.identity(snapshot) != expected['id'] or
                     native_snapshots.checksum(path) != expected['sha256']):
                 raise ValueError('Snapshot provenance differs from the sealed audit')

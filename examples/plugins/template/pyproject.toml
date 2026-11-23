@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flashtrustfulrsi-example-plugins"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[project.entry-points."flashtrustfulrsi.plugins"]
+example-evidence-coverage = "ftrsi_example.evidence:SPEC"
+example-two-labels = "ftrsi_example.benchmark:SPEC"
+example-context-binding = "ftrsi_example.binding:SPEC"

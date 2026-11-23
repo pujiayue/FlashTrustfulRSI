@@ -3,7 +3,7 @@
 from flashtrustfulrsi.core.plugins import PluginSpec
 from flashtrustfulrsi.evidence.t1 import ClaimEvidence
 from flashtrustfulrsi.metrics.t1 import CoverageAudit, TransferAudit, TransitionAudit, UtilityCostAudit
-from .study import MatchedBudget, Repeatability
+from .studies import MatchedBudget, Repeatability
 
 
 def specs():

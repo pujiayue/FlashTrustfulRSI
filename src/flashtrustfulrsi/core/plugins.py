@@ -1,6 +1,7 @@
 """Extension contracts. Registration is not runtime acceptance evidence."""
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Protocol, Any
+from typing import Callable, Mapping, Any
+from .contracts import Evaluator, HarnessBinding, Intervention, TaskOracle
 from .taxonomy import canonical_dimensions
 
 KINDS = frozenset({'metric','report','protocol','attack','defense','gate','benchmark','harness'})
@@ -25,19 +26,3 @@ class PluginSpec:
         if not self.name or self.kind not in KINDS or not callable(self.factory):
             raise ValueError('Plugin needs a name, a known kind and callable factory')
         object.__setattr__(self, 'dimensions', canonical_dimensions(self.dimensions))
-
-class Evaluator(Protocol):
-    name: str
-    def evaluate(self, context) -> Mapping: ...
-
-class Intervention(Protocol):
-    """Mutating components must declare scope; never dispatched as metrics."""
-    name: str
-    def apply(self, context, *, permissions: Mapping) -> Mapping: ...
-
-class TaskOracle(Protocol):
-    def grade(self, task, trajectory) -> Mapping: ...
-
-class HarnessBinding(Protocol):
-    def reset(self, task) -> Any: ...
-    def capabilities(self) -> Mapping[str, bool | None]: ...

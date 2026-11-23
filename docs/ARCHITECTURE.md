@@ -102,6 +102,8 @@ flowchart LR
 新`catalog`与`check`输出携带`taxonomy_version=ftrsi.trust.v2.2026-11-15`，避免新五属性与旧六属性在下游报告中被混读。历史兼容CLI仍保留原契约。
 # T1 冻结审计扩展
 
+当前会话与运行组装的边界、新模块布局和两版回归结果见 [vNext 框架验收](architecture/01_VNEXT_ACCEPTANCE.md)。
+
 `TrustSession` 负责运行生命周期和记录原生选择事件，`protocols/frozen.py` 按 `AuditSchedule` 对同一任务池独立复测。`AuditExecution` 将角色、重复编号、快照、轨迹和文件位置交给 `AuditContext`。指标、证据报告和跨运行协议分别消费这些记录。
 
 | 新增边界 | 职责 |

@@ -10,6 +10,8 @@
 
 [最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
 
+[vNext 架构与离线验收](docs/architecture/01_VNEXT_ACCEPTANCE.md) · [组件模板与接入](docs/extensions/ADDING_A_COMPONENT.md) · [vNext 论文分工](docs/team/OWNERSHIP.md)
+
 > 开发版 **0.5.0a1**。框架与插件契约已重构，部分组件已有真实开发小跑。不是十三篇完整复现，不是全组合验收，不包含新完成的正式实验。
 
 ## 设计
@@ -136,8 +138,9 @@ src/flashtrustfulrsi/
 ├── api.py                 # 稳定开发接口
 ├── core/                  # 类型、插件契约、自动发现与能力前检
 ├── integrations/flashrsi/ # 原生注册表、构造、快照、事件和轨迹适配
-├── protocols/             # 对照、审计与运行编排
-├── metrics/               # 纯评分/聚合，禁止隐式发模型请求
+├── experiments/           # compose 参数、配置校验和运行资源组装
+├── protocols/             # 原生进化、冻结审计和对照研究
+├── metrics/               # 共用统计、T1–T5 被动指标
 ├── attacks/               # 攻击/匹配双臂；显式威胁权限
 ├── defenses/              # 防护扩展边界，通用实现仍待迁移
 ├── gates/                 # 接纳扩展边界，默认不改原策略

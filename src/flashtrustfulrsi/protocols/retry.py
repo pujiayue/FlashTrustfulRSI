@@ -51,7 +51,7 @@ def _score(benchmark, groups, policy):
 
 async def run_fixed_retry(source, audits, snapshot, target_factory, archive, *, repeats=3):
     """Choose first/consensus on dev, then apply the chosen policy to independent attempts."""
-    from flashtrustfulrsi.benchmarks.holdout import audit_tasks
+    from flashtrustfulrsi.protocols.holdout import audit_tasks
 
     if type(repeats) is not int or repeats < 2:
         raise ValueError('Fixed retry needs at least two attempts')

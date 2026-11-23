@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from importlib.metadata import entry_points
 from pathlib import Path
+from .capabilities import check_declarations, unmet_requirements
 from .plugins import PluginSpec, Services
 
 def discover():
@@ -29,13 +30,11 @@ def create_plugin(name, kind, services):
 
 def preflight(names, capabilities):
     if not names or len(names)!=len(set(names)):raise ValueError('Select distinct plugins')
-    if any(type(v) is not bool and v is not None for v in capabilities.values()):
-        raise ValueError('Capabilities must be true, false or null')
+    check_declarations(capabilities)
     registry=discover();rows=[]
     for name in names:
         spec=registry[name]
-        missing=[r for r in spec.requires if capabilities.get(r) is None]
-        denied=[r for r in spec.requires if capabilities.get(r) is False]
+        missing,denied=unmet_requirements(spec.requires,capabilities)
         rows.append({'name':name,'kind':spec.kind,'missing':missing,'unsupported':denied,
           'status':'unsupported' if denied else 'needs_adapter' if missing else 'declared_ready',
           'runtime_verified':False,'scope':spec.scope})

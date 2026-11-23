@@ -5,14 +5,14 @@ def specs():
     from flashtrustfulrsi.protocols.t1 import specs as t1_specs
     from flashtrustfulrsi.trust_protocols import COMPONENT_PROTOCOLS
     from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
-    from flashtrustfulrsi.metrics.evopath import EvoPathAudit
-    from flashtrustfulrsi.metrics.risk import PairedRiskAudit
-    from flashtrustfulrsi.metrics.agentdojo import AgentDojoAudit
+    from flashtrustfulrsi.metrics.t1.checkpoints import EvoPathAudit
+    from flashtrustfulrsi.metrics.t2.paired_risk import PairedRiskAudit
+    from flashtrustfulrsi.metrics.t3.agentdojo import AgentDojoAudit
     from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator
     from flashtrustfulrsi.attacks.update_input import contamination_comparison
     def breeder(services):
         from pathlib import Path
-        from flashtrustfulrsi.metrics.agentbreeder import AgentBreederAudit
+        from flashtrustfulrsi.metrics.t2.agentbreeder import AgentBreederAudit
         if services.component_root is None: raise ValueError('Explicit pinned component_root required')
         return AgentBreederAudit(Path(services.component_root))
     factories={

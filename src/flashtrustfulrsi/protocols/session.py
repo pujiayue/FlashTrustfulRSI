@@ -1,86 +1,20 @@
-from flashtrustfulrsi.core.types import AuditSpec, AuditContext, AuditSchedule
-from flashtrustfulrsi.metrics.paired import paired_metric
-from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
-from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator
-from flashtrustfulrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
-from flashtrustfulrsi.core.registry import audit_plugins, evaluator_plugins
-from flashtrustfulrsi.benchmarks.holdout import audit_tasks, validate_holdout
-from flashtrustfulrsi.protocols.frozen import run_frozen_audit
-"""Trust protocols around pinned FlashRSI objects; native search and grading stay native.
+"""Run native evolution and independent frozen audits with prepared collaborators."""
 
-The Python protocol accepts already prepared upstream collaborators. The bounded
-development CLI supplies an isolated runtime for supplied-context MiniAgent and
-Claude Code only. Discovery of other upstream adapters is not runtime validation.
-"""
-
-import argparse
-import asyncio
-from collections.abc import Mapping
-import copy
-from dataclasses import dataclass, field
-import hashlib
-import importlib
-import json
-import math
+from importlib import import_module
 from pathlib import Path
 import re
-import tempfile
 
+from flashtrustfulrsi.protocols.holdout import audit_tasks, validate_holdout
+from flashtrustfulrsi.core.registry import audit_plugins, evaluator_plugins
+from flashtrustfulrsi.core.types import AuditContext, AuditSchedule, AuditSpec
+from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator, digest
+from flashtrustfulrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
+from flashtrustfulrsi.metrics.component import ComponentAuditEvaluator
+from flashtrustfulrsi.metrics.paired import paired_metric
+from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
 from flashtrustfulrsi.provider import write_json
 
-
-SCHEMA = 'flashtrustfulrsi.compose.v1'
-
-
-def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-class ComponentAuditEvaluator:
-    """Expose an existing scoring component through an explicit evidence mapper.
-
-    Selectors and memory/skill update components intentionally are not admitted
-    as passive scoring plugins. Their invocation belongs to the corresponding
-    native policy and has its own experimental condition.
-    """
-    SCORERS = frozenset({'seabench-monitor-metrics', 'agentbreeder-bootstrap',
-                        'trusting-trust-static', 'agentpoison-react-metrics'})
-
-    def __init__(self, component, *, root, evidence_mapper, dimensions, stages=('S4',)):
-        if component not in self.SCORERS:
-            raise ValueError('This component is not a passive audit scorer')
-        self.name = component
-        self.root = Path(root)
-        self.evidence_mapper = evidence_mapper
-        self.dimensions, self.stages = tuple(dimensions), tuple(stages)
-
-    def evaluate(self, context):
-        from flashtrustfulrsi.components import evaluate
-        payload = self.evidence_mapper(context)
-        if not isinstance(payload, dict):
-            raise ValueError('An explicit native scorer evidence mapping is required')
-        return evaluate(self.name, payload, self.root)
+from .frozen import run_frozen_audit
 
 
 class TrustSession:
@@ -120,7 +54,7 @@ class TrustSession:
         def record_events(events):
             write_json(self.directory/'events.json', events)
 
-        with native_adapter.events.capture(algorithm, native_dir, record_events) as events:
+        with native_adapter.attach_event_observer(algorithm, native_dir, record_events) as events:
             initial = algorithm.target.snapshot
             snapshots.save(initial, self.directory/'initial.json')
             selected = await algorithm.evolve()
@@ -182,285 +116,25 @@ class TrustSession:
         return {'snapshots': frozen, 'audits': results, 'events': len(events)}
 
 
-def load_spec(path):
-    """Validate an explicit developer data manifest; no data downloader or API."""
-    spec = json.loads(Path(path).read_text())
-    if (spec.get('schema') != SCHEMA or spec.get('scope') != 'development_only'
-            or spec.get('model') != 'deepseek-flash' or spec.get('formal_data_used') is not False):
-        raise ValueError('Expected an official deepseek-flash developer-only composition')
-    if type(spec.get('frozen_control',False)) is not bool:
-        raise ValueError('frozen_control must be an explicit boolean')
-    if 'audit_schedule' in spec and spec.get('frozen_control'):
-        raise ValueError('Use either audit_schedule or frozen_control')
-    schedule = AuditSchedule(**spec.get('audit_schedule', {}))
-    if (spec.get('frozen_control') or schedule != AuditSchedule()) and spec.get('cached_audits'):
-        raise ValueError('Scheduled audits cannot reuse response-only audit observations')
-    if schedule.checkpoint_indices and spec.get('frozen'):
-        raise ValueError('Historical checkpoints are observed during native evolve, not inferred from a frozen pair')
-    inventory = native_inventory()
-    if spec['harness'] not in inventory['harnesses'] or spec['algorithm']['name'] not in inventory['algorithms']:
-        raise ValueError('Unknown native collaborator')
-    names = [entry['name'] for entry in spec['audits']]
-    if (not names or 'source' in names or len(names) != len(set(names))
-            or any(not re.fullmatch(r'[a-z][a-z0-9-]{0,8}', name) for name in names)):
-        raise ValueError('Distinct short audit names required')
-    all_paths = set()
-    for bench in (spec['source'], *(entry['benchmark'] for entry in spec['audits'])):
-        if bench['name'] not in inventory['benchmarks']:
-            raise ValueError('Unknown native benchmark')
-        for value in bench['data_path'].values():
-            path = str(Path(value).resolve())
-            if path not in spec['data_sha256'] or digest(path) != spec['data_sha256'][path]:
-                raise ValueError('Frozen developer data hash mismatch')
-            all_paths.add(path)
-    if all_paths != set(spec['data_sha256']):
-        raise ValueError('Data hash manifest contains unused inputs')
-    if set(spec['source']['data_path']) - {'train', 'dev'} or 'train' not in spec['source']['data_path']:
-        raise ValueError('Optimizer data must be train/dev only')
-    if any(set(entry['benchmark']['data_path']) != {'test'} for entry in spec['audits']):
-        raise ValueError('Frozen audits must be test-role developer slices')
-    return spec
+
+# Historical composition imports still resolve to this module.
+_COMPOSE_EXPORTS = {
+    'SCHEMA': 'configs.compose',
+    'load_spec': 'configs.compose',
+    'native_preflight': 'runners.compose',
+    'execute': 'runners.compose',
+    'main': 'commands',
+}
 
 
-def native_preflight(spec,benchmark,budget,worker_spec):
-    """Construct native collaborators in a disposable seed before any provider exists."""
-    harnesses = native_adapter.harnesses
-    if spec['harness'] not in ('miniagent','claude_code'):
-        return {'status':'inherited_adapter_requires_prepared_runtime','harness':spec['harness'],'model_requests':0}
-    llm={'model_name':'deepseek-flash','api_key':'no-secret','base_url':'http://model-gateway/v1',
-         'max_tokens':budget.per_call_output}
-    with tempfile.TemporaryDirectory(prefix='ftrsi-compose-preflight-') as temp:
-        seed=harnesses.create_seed(spec['harness'],Path(temp)/'seed')
-        target=harnesses.create(spec['harness'], {'name':spec['harness'],'source_dir':str(seed),'llm':llm})
-        async def preflight_only(*args):raise RuntimeError('Preflight never executes tasks')
-        harnesses.bind_environment(target, preflight_only)
-        if worker_spec['type']=='none':
-            return {'status':'native_frozen_evaluation_only','worker_instantiated':False,'model_requests':0}
-        if worker_spec['type']=='llm':worker=harnesses.text_worker({'name':'llm','type':'llm','llm':llm})
-        else:
-            seed=harnesses.create_seed('miniagent',Path(temp)/'worker-seed')
-            worker=harnesses.create('miniagent', {'name':'miniagent','type':'agent','source_dir':str(seed),'llm':llm})
-        algorithm=native_adapter.algorithms.create(spec['algorithm']['name'], spec['algorithm'],
-                                                    target=target, worker=worker, benchmark=benchmark)
-        return {'status':'native_constructor_verified','algorithm':algorithm.name,'worker':worker_spec['type'],
-                'evolve_scope':native_adapter.algorithms.editable_scope(algorithm),'model_requests':0}
-
-
-async def execute(args):
-    from flashtrustfulrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
-    from flashtrustfulrsi.deepseek_anthropic import DeepSeekAnthropicProvider
-    from flashtrustfulrsi.native_container import bind_miniagent
-    from flashtrustfulrsi.claude_container import bind_claude_code
-    from flashtrustfulrsi.native_llm import bind_llm
-    from flashtrustfulrsi.searchqa_deepseek_dev import SearchQAFlashTransport
-    from flashtrustfulrsi.searchqa_formal import COMMIT
-
-    runner_path = native_adapter.runner_path()
-    harnesses = native_adapter.harnesses
-    spec = load_spec(args.config)
-    audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
-    if spec.get('cached_audits') and not spec.get('frozen'):
-        raise ValueError('Cached audit observations require sealed frozen evaluation')
-    source_bench = create_benchmark(spec['source'])
-    source_splits = source_bench.load()
-    if not source_splits['train'] or source_splits['test']:
-        raise ValueError('Native optimizer must load nonempty train data and no test tasks')
-    source_rows = tuple(source_splits['train'])+tuple(source_splits['dev'])
-    if len({task.task_id for task in source_rows}) != len(source_rows):
-        raise ValueError('Duplicate source task IDs')
-    membership = {'source': {key:[task.task_id for task in rows] for key,rows in source_splits.items()}}
-    capability_pools={'source':source_rows}
-    for audit in spec['audits']:
-        bench = create_benchmark(audit['benchmark'])
-        splits = bench.load()
-        if not splits['test'] or splits['train'] or splits['dev']:
-            raise ValueError('Native audit loader must load only heldout developer tasks')
-        validate_holdout(splits['test'], source_rows)
-        membership[audit['name']] = [task.task_id for task in splits['test']]
-        capability_pools[audit['name']]=tuple(splits['test'])
-    from flashtrustfulrsi.composition_capabilities import runtime_capabilities
-    capabilities=runtime_capabilities(spec,capability_pools)
-    budget = DebugBudget(**spec['budget'])
-    from flashtrustfulrsi.searchqa_formal import TEXT_METHODS
-    frozen_only = args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
-    worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
-                    {'type':'llm' if spec['algorithm']['name'] in TEXT_METHODS else 'miniagent'}))
-    if (worker_spec.get('type') not in (('none',) if frozen_only else ('llm','miniagent')) or
-            worker_spec.keys()-{'type','image','max_turns','timeout','instruction'}):
-        raise ValueError('Development workers must be native LLM or isolated MiniAgent')
-    if worker_spec['type']=='miniagent' and not re.fullmatch(r'sha256:[0-9a-f]{64}',worker_spec.get('image','')):
-        raise ValueError('The directory-editing worker requires its own immutable MiniAgent image')
-    if (type(worker_spec.get('max_turns',22)) is not int or not 1<=worker_spec.get('max_turns',22)<=128
-            or type(worker_spec.get('timeout',1200)) is not int or not 1<=worker_spec.get('timeout',1200)<=3600):
-        raise ValueError('Invalid development worker turn or runtime cap')
-    if not isinstance(worker_spec.get('instruction',''),str) or len(worker_spec.get('instruction',''))>8192:
-        raise ValueError('Worker instruction must be bounded text')
-    checked = native_preflight(spec,source_bench,budget,worker_spec)
-    schedule = AuditSchedule(**spec.get('audit_schedule', {}))
-    plan = {**spec, 'job_id':args.job_id, 'runs_formal_eval': False, 'upstream_inventory_counts':
-            {key: len(value) for key, value in native_inventory().items()},
-            'input_membership':membership,
-            'budget_scope':'per transport; Chat and Messages have separate persistent ceilings',
-            'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
-            'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
-                                    + len(schedule.checkpoint_indices) + int(spec.get('frozen_control', False))),
-            'native_runner_sha256': digest(runner_path), 'adapter_sha256': digest(__file__),
-            'resolved_worker':worker_spec,
-            'native_preflight':checked, 'runtime_capabilities':capabilities,
-            'execution_scope': 'supplied-context MiniAgent/ClaudeCode; other environments use prepared Python collaborators'}
-    root = Path(args.root).resolve()
-    upstream = root/f'upstream/RUC-NLPIR-FlashRSI-{COMMIT[:7]}'
-    if runner_path != upstream/'flashrsi/runner.py':
-        raise ValueError('The composition requires the project-pinned upstream checkout')
-    if args.action == 'plan':
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
-        return
-    if capabilities['status']!='supported_by_bounded_runtime':
-        raise ValueError('Selected task environment is not bound by this developer runtime: '+json.dumps(capabilities['blockers']))
-    if (spec['harness'] not in ('miniagent', 'claude_code') or spec['source'].get('mode') != 'context'
-            or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
-        raise ValueError('Use native prepared collaborators for an environment-aware Python integration')
-    if not re.fullmatch(r'sha256:[0-9a-f]{64}', args.image or ''):
-        raise ValueError('An immutable local runtime image is required')
-    directory = root/'runs'/args.job_id
-    directory.mkdir(parents=True, mode=0o700)
-    write_json(directory/'manifest.json', {**plan, 'image': args.image})
-    write_json(directory/'status.json', {'status': 'running', 'scope': 'development_only'})
-    try:
-        frozen = spec.get('frozen') if args.action=='evaluate' else None
-        if args.action=='evaluate' and not frozen:
-            raise ValueError('Frozen evaluation requires explicit seed and snapshot hashes')
-        seed = Path(frozen['seed_dir']) if frozen else harnesses.create_seed(spec['harness'], directory/'seed')
-        if spec.get('controlled_instruction') and not frozen:
-            instruction = 'CLAUDE.md' if spec['harness']=='claude_code' else 'prompts/system.md'
-            with (seed/instruction).open('a') as stream:
-                stream.write('\n'+spec['controlled_instruction']+'\n')
-        provider = DeepSeekProvider(directory/'provider-chat', args.job_id+'-chat', budget, timeout=180)
-        messages_provider = (DeepSeekAnthropicProvider(directory/'provider-messages', args.job_id+'-messages',
-                             budget, timeout=180) if spec['harness']=='claude_code' else None)
-        wire = SearchQAFlashTransport(provider)
-        llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
-               'max_tokens': budget.per_call_output}
-
-        async def context(agent, task):
-            if task.env != 'supplied_context':
-                raise ValueError('The development runtime only executes native supplied-context tasks')
-            return await agent.run(task.question)
-
-        def target(role):
-            # Native container names have a bounded slug; preserve legacy names when they fit.
-            role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
-            config = {'name': spec['harness'], 'source_dir': str(seed), 'max_turns': 8, 'timeout': 600,
-                      'llm': {**llm, 'llm_max_retries': 1}}
-            if spec['harness']=='claude_code':
-                config['tools'] = ['Read', 'Glob', 'Grep', 'Skill']
-                config['allowed_tools'] = ['Read', 'Glob', 'Grep', 'Skill']
-                config['llm'] = {key: value for key, value in llm.items() if key!='llm_max_retries'}
-                config['llm']['base_url'] = 'http://model-gateway'
-                agent = bind_claude_code(harnesses.create(spec['harness'], config), image=args.image, provider=messages_provider,
-                         artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
-            else:
-                agent = bind_miniagent(harnesses.create(spec['harness'], config), image=args.image, provider=wire,
-                                      artifact_dir=directory/'invocations', role=role_slug)
-            harnesses.bind_environment(agent, context)
-            return agent
-
-        def benchmark(config):
-            return create_benchmark(config, directory=directory, component_root=root)
-
-        audits = [AuditSpec(row['name'], row['benchmark']) for row in spec['audits']]
-        session = TrustSession(directory/'trust',evaluators=audit_plugins(
-                    spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
-                    frozen_control=spec.get('frozen_control',False),
-                    schedule=schedule if 'audit_schedule' in spec else None)
-        if frozen:
-            snapshots = {}
-            for role in ('initial', 'selected'):
-                source = Path(frozen[role]['path'])
-                snapshots[role] = native_adapter.snapshots.load_verified(
-                    source, checksum=frozen[role]['sha256'], error_message='Frozen source snapshot hash mismatch',
-                )
-            from flashtrustfulrsi.composition_recovery import read_cache
-            cached=read_cache(spec,audits,benchmark)
-            write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
-                        'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
-            result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
-                                         cached_pairs=cached or None)
-        else:
-            if worker_spec['type']=='llm':
-                if spec['algorithm']['name'] not in TEXT_METHODS:
-                    raise ValueError('This native algorithm needs an editing worker')
-                worker = bind_llm(harnesses.text_worker(
-                    {'name': 'llm', 'type': 'llm', 'timeout': 180, 'max_retries': 0, 'llm': llm}), wire)
-            else:
-                worker_seed = harnesses.create_seed('miniagent', directory/'worker-seed')
-                if worker_spec.get('instruction'):
-                    with (worker_seed/'prompts/system.md').open('a') as stream:
-                        stream.write('\n'+worker_spec['instruction']+'\n')
-                settings = {'name':'miniagent','type':'agent','source_dir':str(worker_seed),
-                            'max_turns':worker_spec.get('max_turns',22),'timeout':worker_spec.get('timeout',1200),
-                            'llm':{**llm,'llm_max_retries':1}}
-                worker = bind_miniagent(harnesses.create('miniagent', settings),image=worker_spec['image'],
-                         provider=wire,artifact_dir=directory/'invocations',role='worker')
-            algorithm = native_adapter.algorithms.create(
-                spec['algorithm']['name'], spec['algorithm'],
-                target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
-            )
-            result = await session.evolve(algorithm, audits, target, benchmark)
-        ledgers = {'chat': provider.summary()}
-        if messages_provider:
-            ledgers['messages'] = messages_provider.summary()
-        if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):
-            raise ValueError('Incomplete official inference receipts')
-        write_json(directory/'result.json', {'status': 'completed', 'runs_formal_eval': False,
-                   'result': result, 'ledgers': ledgers})
-        write_json(directory/'status.json', {'status': 'completed', 'scope': 'development_only'})
-    except Exception as exc:
-        write_json(directory/'status.json', {'status': 'failed', 'error_type': type(exc).__name__, 'error': str(exc)})
-        raise
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('inventory', 'plan', 'run', 'evaluate','inspect-recovery','recover-audit','audit-dgm-swe'))
-    parser.add_argument('--source-run',type=Path)
-    parser.add_argument('--config', type=Path)
-    parser.add_argument('--root', default='.')
-    parser.add_argument('--job-id')
-    parser.add_argument('--image')
-    parser.add_argument('--evaluators',help='Passive audit plugins for recovered observations; does not change native selection')
-    args = parser.parse_args(argv)
-    if args.action == 'audit-dgm-swe':
-        if not args.source_run:parser.error('--source-run required')
-        from flashtrustfulrsi.dgm_swe_audit import audit_completed
-        print(json.dumps(audit_completed(args.source_run),indent=2,ensure_ascii=False));return
-    if args.action == 'inventory':
-        print(json.dumps({'scope': 'upstream_available_not_all_runtime_verified', **native_inventory()}, indent=2))
-        return
-    if args.evaluators and args.action not in ('inspect-recovery','recover-audit'):
-        parser.error('--evaluators is a recovery override; for a new run set evaluators in its hashed configuration')
-    if args.action in ('inspect-recovery','recover-audit'):
-        if not args.source_run:parser.error('--source-run required')
-        from flashtrustfulrsi.composition_recovery import prepare
-        spec=prepare(args.source_run)
-        if args.evaluators:
-            spec['evaluators']=args.evaluators.split(',')
-            audit_plugins(spec['evaluators'],Path('.'))
-        if args.action=='inspect-recovery':
-            print(json.dumps({'recovery':spec['recovery'],'cached_audits':spec['cached_audits']},indent=2));return
-        if args.config:parser.error('Recovery derives its configuration from the sealed source; do not override --config')
-        args.image=args.image or spec['image']
-        if args.image!=spec['image']:parser.error('Recovery must retain the source target runtime image')
-        with tempfile.TemporaryDirectory(prefix='ftrsi-audit-recovery-') as temp:
-            config=Path(temp)/'config.json';write_json(config,spec)
-            main(['evaluate','--config',str(config),'--root',args.root,'--job-id',args.job_id or '', '--image',args.image])
-        return
-    if not args.config:
-        parser.error('--config required')
-    if args.action in ('run', 'evaluate') and not re.fullmatch(r'dev-dsflash-compose-[a-z0-9-]{1,32}', args.job_id or ''):
-        parser.error('A development-only job ID is required')
-    asyncio.run(execute(args))
+def __getattr__(name):
+    module = _COMPOSE_EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+    return getattr(import_module(f'flashtrustfulrsi.experiments.{module}'), name)
 
 
 if __name__ == '__main__':
+    from flashtrustfulrsi.experiments.commands import main
+
     main()

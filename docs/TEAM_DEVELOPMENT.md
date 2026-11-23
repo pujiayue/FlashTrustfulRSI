@@ -1,5 +1,7 @@
 # 147三人共同开发入口
 
+当前 vNext 论文分工和四位成员的开工任务见 [团队所有权](team/OWNERSHIP.md)。本页服务器路径沿用现有工作树安排。
+
 统一根目录：`/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared`。
 
 | 用途 | 目录/分支 |

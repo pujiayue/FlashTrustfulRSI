@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from flashtrustfulrsi.benchmarks.holdout import audit_tasks
+from flashtrustfulrsi.protocols.holdout import audit_tasks
 from flashtrustfulrsi.core.types import AuditContext, AuditExecution
 from flashtrustfulrsi.integrations.flashrsi import native_adapter
 

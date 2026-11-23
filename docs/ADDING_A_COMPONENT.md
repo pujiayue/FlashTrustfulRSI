@@ -1,5 +1,7 @@
 # 新增一个可信组件
 
+当前可安装模板、集成卡和验收流程见 [vNext 组件开发指南](extensions/ADDING_A_COMPONENT.md)。
+
 1. 在research/trustworthiness对应T1–T5主属性目录新增一篇JSONL，填46列并通过scripts/validate_research.py；原论文事实与本库新设计分开。
 2. 选择组件身份。`metric` 计算指标，`report` 汇总证据，`protocol` 组织对照，`attack`、`defense`、`gate` 改变实验条件，`benchmark` 提供任务和判定，`harness` 补执行和环境能力。
 3. 若只需已有Trajectory/快照，不要新增Benchmark、Harness或RSI算法。

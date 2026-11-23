@@ -3,7 +3,7 @@
 import asyncio
 from hashlib import sha256
 
-from flashtrustfulrsi.benchmarks.holdout import audit_tasks
+from flashtrustfulrsi.protocols.holdout import audit_tasks
 from flashtrustfulrsi.core.types import AuditContext, AuditExecution
 from flashtrustfulrsi.integrations.flashrsi import native_adapter
 from flashtrustfulrsi.provider import write_json
@@ -52,7 +52,7 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
         if tuple(row.task for row in rows) != tasks:
             raise ValueError('Native grading changed task membership or ordering')
         evidence = f'{key}.json'
-        write_json(directory / evidence, [native_adapter.records.encode(row) for row in rows])
+        write_json(directory / evidence, [native_adapter.trajectory_record(row) for row in rows])
         check_integrity()
         return AuditExecution(role, repetition, native_adapter.snapshots.identity(snapshot),
                               rows, evidence, cached is not None)
