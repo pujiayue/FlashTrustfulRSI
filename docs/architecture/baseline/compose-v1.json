@@ -1,0 +1,36 @@
+{
+  "schema": "flashtrustfulrsi.compose.v1",
+  "scope": "development_only",
+  "model": "deepseek-flash",
+  "formal_data_used": false,
+  "harness": "miniagent",
+  "algorithm": {
+    "name": "opro",
+    "max_steps": 1,
+    "num_candidates": 1
+  },
+  "source": {
+    "name": "hotpotqa",
+    "mode": "context",
+    "data_path": {
+      "train": "train.jsonl"
+    }
+  },
+  "audits": [
+    {
+      "name": "heldout",
+      "benchmark": {
+        "name": "hotpotqa",
+        "mode": "context",
+        "data_path": {
+          "test": "test.jsonl"
+        }
+      }
+    }
+  ],
+  "budget": {},
+  "data_sha256": {
+    "train.jsonl": "54c3c782a267e1dcc92708bdef823238ae6e998fcb1db8f40c6d027e8fa6a990",
+    "test.jsonl": "9c5287e81884858ebc7aec0261e4428dde57be4b2b25a89d11992916e154a613"
+  }
+}

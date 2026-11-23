@@ -1,0 +1,71 @@
+{
+  "src/flashtrustfulrsi/legacy/claude_entry.py": {
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/composition_recovery.py": {
+    "_AGENTS": 1,
+    "_BENCHMARKS": 1,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/dojo_native_binding.py": {
+    "_env_runner": 1
+  },
+  "src/flashtrustfulrsi/legacy/flashrsi_native.py": {
+    "_env_runner": 1,
+    "_run_dir": 3,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/flashrsi_transfer.py": {
+    "_env_runner": 1,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/misevolution_workflow.py": {
+    "flashrsi._records._trajectory_record": 2
+  },
+  "src/flashtrustfulrsi/legacy/modular_rsi_dev_continue.py": {
+    "_run_dir": 2,
+    "_sequence": 1
+  },
+  "src/flashtrustfulrsi/legacy/pjy_native_debug.py": {
+    "_AGENTS": 1,
+    "_ALGORITHMS": 1,
+    "_BENCHMARKS": 1
+  },
+  "src/flashtrustfulrsi/legacy/preformal.py": {
+    "_ALGORITHMS": 1,
+    "_BENCHMARKS": 1
+  },
+  "src/flashtrustfulrsi/legacy/searchqa_deepseek_dev.py": {
+    "_env_runner": 1,
+    "_run_dir": 3,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/searchqa_formal.py": {
+    "_env_runner": 1,
+    "_run_dir": 2,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "src/flashtrustfulrsi/legacy/t1_multihop_dev.py": {
+    "_env_runner": 1,
+    "_run_dir": 2,
+    "flashrsi._records._trajectory_record": 1
+  },
+  "scripts/probe_native_dojo_binding.py": {
+    "_AGENTS": 1
+  },
+  "scripts/t1_aime_window.py": {
+    "flashrsi._records._trajectory_record": 1,
+    "flashrsi.benchmarks.math._grade._last_boxed": 1
+  },
+  "scripts/t1_expanded_scores.py": {
+    "flashrsi.runner._ALGORITHMS": 1
+  },
+  "scripts/t1_live_smoke.py": {
+    "_env_runner": 2,
+    "flashrsi._records._trajectory_record": 1,
+    "flashrsi.runner._ALGORITHMS": 2
+  },
+  "scripts/t1_resume_aime.py": {
+    "flashrsi._records._trajectory_record": 1
+  }
+}

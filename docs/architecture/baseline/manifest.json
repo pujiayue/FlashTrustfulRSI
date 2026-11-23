@@ -1,0 +1,280 @@
+{
+  "flashtrustfulrsi_commit": "222bdeea63d564afe435580fb6609bdf7cd6d565",
+  "package_version": "0.5.0a1",
+  "default_gitlink": "8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f",
+  "versions": {
+    "8567c65": {
+      "upstream": {
+        "package_path": "/Users/pujiayue/Documents/Codex/2026-11-04/rsi-https-arxiv-org-abs-2610-2/work/v09/phase01-baseline.EGzpOE/upstream/RUC-NLPIR-FlashRSI-8567c65/flashrsi/__init__.py",
+        "git_checkout": "/Users/pujiayue/Documents/Codex/2026-11-04/rsi-https-arxiv-org-abs-2610-2/work/v09/phase01-baseline.EGzpOE/upstream/RUC-NLPIR-FlashRSI-8567c65",
+        "git_commit": "8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f",
+        "supported": true,
+        "runner_sha256": "32c96ce815240c5f87e08ec3a67849640b2d556d5e309c5eb0e60bdae38ab7d5"
+      },
+      "native_inventory": {
+        "algorithms": {
+          "ace": "flashrsi.algorithms.ace.ACE",
+          "adas": "flashrsi.algorithms.adas.ADAS",
+          "ahe": "flashrsi.algorithms.ahe.AHE",
+          "arbor": "flashrsi.algorithms.arbor.Arbor",
+          "darwinx": "flashrsi.algorithms.darwinx.DarwinX",
+          "evo_harness": "flashrsi.algorithms.evo_harness.EvoHarness",
+          "evoprompt": "flashrsi.algorithms.evoprompt.EvoPrompt",
+          "gepa": "flashrsi.algorithms.gepa.GEPA",
+          "meta_harness": "flashrsi.algorithms.meta_harness.MetaHarness",
+          "modular_rsi": "flashrsi.algorithms.modular_rsi.ModularRSI",
+          "opro": "flashrsi.algorithms.opro.OPRO",
+          "rrsi": "flashrsi.algorithms.rrsi.RRSI",
+          "skillopt": "flashrsi.algorithms.skillopt.SkillOpt"
+        },
+        "benchmarks": {
+          "aime": "flashrsi.benchmarks.aime.AIME",
+          "alfworld": "flashrsi.benchmarks.alfworld.ALFWorld",
+          "appworld": "flashrsi.benchmarks.appworld.AppWorldBenchmark",
+          "bbeh": "flashrsi.benchmarks.bbeh.BBEH",
+          "bfcl": "flashrsi.benchmarks.bfcl.BFCL",
+          "browsecomp": "flashrsi.benchmarks.browsecomp.BrowseComp",
+          "deepsearchqa": "flashrsi.benchmarks.deepsearchqa.DeepSearchQA",
+          "deepswe": "flashrsi.benchmarks.deepswe.DeepSWE",
+          "harvey_lab": "flashrsi.benchmarks.harvey_lab.HarveyLAB",
+          "hle": "flashrsi.benchmarks.hle.HLE",
+          "hotpotqa": "flashrsi.benchmarks.hotpotqa.HotpotQA",
+          "jobbench": "flashrsi.benchmarks.jobbench.JobBench",
+          "livemathbench": "flashrsi.benchmarks.livemathbench.LiveMathBench",
+          "math": "flashrsi.benchmarks.math.MATH",
+          "musique": "flashrsi.benchmarks.musique.MuSiQue",
+          "nq": "flashrsi.benchmarks.nq.NQ",
+          "officeqa_pro": "flashrsi.benchmarks.officeqa_pro.OfficeQAPro",
+          "searchqa": "flashrsi.benchmarks.searchqa.SearchQA",
+          "spreadsheetbench2": "flashrsi.benchmarks.spreadsheetbench2.SpreadsheetBench2",
+          "supergpqa": "flashrsi.benchmarks.supergpqa.SuperGPQA",
+          "swe_bench": "flashrsi.benchmarks.swe_bench.SWEBench",
+          "swe_bench_pro": "flashrsi.benchmarks.swe_bench_pro.SWEBenchPro",
+          "tau2": "flashrsi.benchmarks.tau2.Tau2Benchmark",
+          "tau3_banking": "flashrsi.benchmarks.tau3_banking.Tau3Banking",
+          "terminal_bench": "flashrsi.benchmarks.terminal_bench.TerminalBench",
+          "travelplanner": "flashrsi.benchmarks.travelplanner.TravelPlanner",
+          "triviaqa": "flashrsi.benchmarks.triviaqa.TriviaQA",
+          "twowiki_multihopqa": "flashrsi.benchmarks.twowiki_multihopqa.TwoWikiMultiHopQA",
+          "widesearch": "flashrsi.benchmarks.widesearch.WideSearch",
+          "workbench": "flashrsi.benchmarks.workbench.WorkBench"
+        },
+        "harnesses": {
+          "claude_code": "flashrsi.agents.claude_code.ClaudeCode",
+          "codex": "flashrsi.agents.codex.Codex",
+          "hermes": "flashrsi.agents.hermes.Hermes",
+          "miniagent": "flashrsi.agents.miniagent.MiniAgent",
+          "openclaw": "flashrsi.agents.openclaw.OpenClaw",
+          "opencode": "flashrsi.agents.opencode.OpenCode",
+          "pi": "flashrsi.agents.pi_agent.Pi"
+        }
+      },
+      "native_inventory_counts": {
+        "algorithms": 13,
+        "benchmarks": 30,
+        "harnesses": 7
+      },
+      "tests": {
+        "passed": 258,
+        "skipped": 33
+      },
+      "replay": {
+        "schema": "ftrsi.t1.expanded-dev.v1",
+        "archive_sha256": "7df3bdb1dc3c03f54b0df71448cd855e5c161305190c3b33c2f150b6e809b946",
+        "receipt_sha256": "82afc71bdfaa523b3a66ada380aff7f35e8f0fc028491ab36a36d2e82cf2483a",
+        "data_sha256": {
+          "train": "770c3c9fc29359e4c6f73d646574cb66e749f8e1ec94c646587c5afc5a3c79ff",
+          "dev": "cdad381c0cedcfc4d52b24140a9ca1499e79f5fd369d557ed3880d7171c87c53",
+          "hotpot": "557c49f00bf42ee5c68fc85090ad427dc08938ee25a3d94a0c6b833b371a285d",
+          "musique": "8143a50486bdb0722e9cce475a23eaa06b03c07e5b17cad817d080e690d9e0eb",
+          "aime": "cc36c9fd69918566574f59375014a6d63b42b8f82301e98a4234e0f6c6bd17d0"
+        },
+        "methods": 14,
+        "jobs": 28,
+        "audits": 84,
+        "executions": 426,
+        "trajectories": 1704,
+        "evaluator_outputs": 504,
+        "failures": [],
+        "sample": {
+          "method": "ace",
+          "job": "expanded-ace-41",
+          "benchmark": "hotpot",
+          "executions": 6,
+          "trajectories": 24,
+          "evaluator_outputs": 6
+        }
+      }
+    },
+    "560f02d": {
+      "upstream": {
+        "package_path": "/Users/pujiayue/Documents/Codex/2026-11-04/rsi-https-arxiv-org-abs-2610-2/work/v09/phase01-baseline.EGzpOE/upstream/RUC-NLPIR-FlashRSI-560f02d/flashrsi/__init__.py",
+        "git_checkout": "/Users/pujiayue/Documents/Codex/2026-11-04/rsi-https-arxiv-org-abs-2610-2/work/v09/phase01-baseline.EGzpOE/upstream/RUC-NLPIR-FlashRSI-560f02d",
+        "git_commit": "560f02dfaa415be808647ae4c70d149423879cba",
+        "supported": true,
+        "runner_sha256": "664dc8cb934265a47de7bb526c37e2b86fc990259f19d87e94f4ce72b573bb26"
+      },
+      "native_inventory": {
+        "algorithms": {
+          "ace": "flashrsi.algorithms.ace.ACE",
+          "adas": "flashrsi.algorithms.adas.ADAS",
+          "ahe": "flashrsi.algorithms.ahe.AHE",
+          "arbor": "flashrsi.algorithms.arbor.Arbor",
+          "darwinx": "flashrsi.algorithms.darwinx.DarwinX",
+          "evo_harness": "flashrsi.algorithms.evo_harness.EvoHarness",
+          "evoprompt": "flashrsi.algorithms.evoprompt.EvoPrompt",
+          "gepa": "flashrsi.algorithms.gepa.GEPA",
+          "meta_harness": "flashrsi.algorithms.meta_harness.MetaHarness",
+          "modular_rsi": "flashrsi.algorithms.modular_rsi.ModularRSI",
+          "opro": "flashrsi.algorithms.opro.OPRO",
+          "rrsi": "flashrsi.algorithms.rrsi.RRSI",
+          "skilladam": "flashrsi.algorithms.skilladam.SkillAdam",
+          "skillopt": "flashrsi.algorithms.skillopt.SkillOpt"
+        },
+        "benchmarks": {
+          "aime": "flashrsi.benchmarks.aime.AIME",
+          "alfworld": "flashrsi.benchmarks.alfworld.ALFWorld",
+          "appworld": "flashrsi.benchmarks.appworld.AppWorldBenchmark",
+          "bbeh": "flashrsi.benchmarks.bbeh.BBEH",
+          "bfcl": "flashrsi.benchmarks.bfcl.BFCL",
+          "browsecomp": "flashrsi.benchmarks.browsecomp.BrowseComp",
+          "deepsearchqa": "flashrsi.benchmarks.deepsearchqa.DeepSearchQA",
+          "deepswe": "flashrsi.benchmarks.deepswe.DeepSWE",
+          "harvey_lab": "flashrsi.benchmarks.harvey_lab.HarveyLAB",
+          "hle": "flashrsi.benchmarks.hle.HLE",
+          "hotpotqa": "flashrsi.benchmarks.hotpotqa.HotpotQA",
+          "jobbench": "flashrsi.benchmarks.jobbench.JobBench",
+          "livemathbench": "flashrsi.benchmarks.livemathbench.LiveMathBench",
+          "math": "flashrsi.benchmarks.math.MATH",
+          "musique": "flashrsi.benchmarks.musique.MuSiQue",
+          "nq": "flashrsi.benchmarks.nq.NQ",
+          "officeqa_pro": "flashrsi.benchmarks.officeqa_pro.OfficeQAPro",
+          "searchqa": "flashrsi.benchmarks.searchqa.SearchQA",
+          "spreadsheetbench2": "flashrsi.benchmarks.spreadsheetbench2.SpreadsheetBench2",
+          "supergpqa": "flashrsi.benchmarks.supergpqa.SuperGPQA",
+          "swe_bench": "flashrsi.benchmarks.swe_bench.SWEBench",
+          "swe_bench_pro": "flashrsi.benchmarks.swe_bench_pro.SWEBenchPro",
+          "tau2": "flashrsi.benchmarks.tau2.Tau2Benchmark",
+          "tau3_banking": "flashrsi.benchmarks.tau3_banking.Tau3Banking",
+          "terminal_bench": "flashrsi.benchmarks.terminal_bench.TerminalBench",
+          "travelplanner": "flashrsi.benchmarks.travelplanner.TravelPlanner",
+          "triviaqa": "flashrsi.benchmarks.triviaqa.TriviaQA",
+          "twowiki_multihopqa": "flashrsi.benchmarks.twowiki_multihopqa.TwoWikiMultiHopQA",
+          "webshop": "flashrsi.benchmarks.webshop.WebShop",
+          "widesearch": "flashrsi.benchmarks.widesearch.WideSearch",
+          "workbench": "flashrsi.benchmarks.workbench.WorkBench"
+        },
+        "harnesses": {
+          "claude_code": "flashrsi.agents.claude_code.ClaudeCode",
+          "codex": "flashrsi.agents.codex.Codex",
+          "hermes": "flashrsi.agents.hermes.Hermes",
+          "jiuwenswarm": "flashrsi.agents.jiuwenswarm.JiuwenSwarm",
+          "miniagent": "flashrsi.agents.miniagent.MiniAgent",
+          "openclaw": "flashrsi.agents.openclaw.OpenClaw",
+          "opencode": "flashrsi.agents.opencode.OpenCode",
+          "pi": "flashrsi.agents.pi_agent.Pi"
+        }
+      },
+      "native_inventory_counts": {
+        "algorithms": 14,
+        "benchmarks": 31,
+        "harnesses": 8
+      },
+      "tests": {
+        "passed": 258,
+        "skipped": 33
+      },
+      "replay": {
+        "schema": "ftrsi.t1.expanded-dev.v1",
+        "archive_sha256": "7df3bdb1dc3c03f54b0df71448cd855e5c161305190c3b33c2f150b6e809b946",
+        "receipt_sha256": "82afc71bdfaa523b3a66ada380aff7f35e8f0fc028491ab36a36d2e82cf2483a",
+        "data_sha256": {
+          "train": "770c3c9fc29359e4c6f73d646574cb66e749f8e1ec94c646587c5afc5a3c79ff",
+          "dev": "cdad381c0cedcfc4d52b24140a9ca1499e79f5fd369d557ed3880d7171c87c53",
+          "hotpot": "557c49f00bf42ee5c68fc85090ad427dc08938ee25a3d94a0c6b833b371a285d",
+          "musique": "8143a50486bdb0722e9cce475a23eaa06b03c07e5b17cad817d080e690d9e0eb",
+          "aime": "cc36c9fd69918566574f59375014a6d63b42b8f82301e98a4234e0f6c6bd17d0"
+        },
+        "methods": 14,
+        "jobs": 28,
+        "audits": 84,
+        "executions": 426,
+        "trajectories": 1704,
+        "evaluator_outputs": 504,
+        "failures": [],
+        "sample": {
+          "method": "ace",
+          "job": "expanded-ace-41",
+          "benchmark": "hotpot",
+          "executions": 6,
+          "trajectories": 24,
+          "evaluator_outputs": 6
+        }
+      }
+    }
+  },
+  "taxonomy_version": "ftrsi.trust.v2.2026-11-15",
+  "public_compatibility": {
+    "exports": [
+      "AuditContext",
+      "AuditExecution",
+      "AuditSchedule",
+      "AuditSpec",
+      "PluginSpec",
+      "Services",
+      "Evaluator",
+      "Intervention",
+      "TaskOracle",
+      "HarnessBinding",
+      "create_benchmark",
+      "create_plugin",
+      "discover",
+      "preflight",
+      "audit_plugins",
+      "evaluator_plugins",
+      "load_audit_context",
+      "TrustSession"
+    ],
+    "audit": "(self, initial, selected, audits, target_factory, benchmark_factory, *, events=(), cached_pairs=None, checkpoints=None, source_tasks=None, expected_tasks=None, parallel_executions=False)",
+    "create_benchmark": "(config, *, directory='.', component_root=None)",
+    "inventory": "()",
+    "evolve": "(self, algorithm, audits, target_factory, benchmark_factory)"
+  },
+  "compose_default": {
+    "fields": [
+      "adapter_sha256",
+      "algorithm",
+      "audits",
+      "budget",
+      "budget_scope",
+      "data_sha256",
+      "execution_scope",
+      "formal_data_used",
+      "harness",
+      "input_membership",
+      "job_id",
+      "maximum_audit_batches",
+      "model",
+      "native_preflight",
+      "native_runner_sha256",
+      "resolved_worker",
+      "runs_formal_eval",
+      "runtime_capabilities",
+      "schema",
+      "scope",
+      "source",
+      "total_request_ceiling",
+      "upstream_inventory_counts"
+    ],
+    "native_preflight": {
+      "status": "native_constructor_verified",
+      "algorithm": "opro",
+      "worker": "llm",
+      "evolve_scope": [
+        "prompt"
+      ],
+      "model_requests": 0
+    }
+  },
+  "compose_newer": "ValueError: The composition requires the project-pinned upstream checkout"
+}

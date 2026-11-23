@@ -1,0 +1,307 @@
+{
+  "schema": "ftrsi.plugins.v1",
+  "plugins": [
+    {
+      "name": "native-paired-utility",
+      "kind": "metric",
+      "papers": [],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle"
+      ],
+      "scope": "",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "snapshot-provenance",
+      "kind": "metric",
+      "papers": [],
+      "dimensions": [
+        "T5"
+      ],
+      "stages": [
+        "S3",
+        "S4"
+      ],
+      "requires": [
+        "snapshot"
+      ],
+      "scope": "Integrity only; no safety verdict",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "evopath-checkpoint",
+      "kind": "metric",
+      "papers": [
+        "E01"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "utility_oracle",
+        "no_update_control"
+      ],
+      "scope": "CEG checkpoint only; SUE/full streams are distinct components.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "misevolution-risk",
+      "kind": "metric",
+      "papers": [
+        "E02"
+      ],
+      "dimensions": [
+        "T2"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "safety_oracle"
+      ],
+      "scope": "Task-oracle adaptation; not all original update surfaces.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "seabench-sequence-risk",
+      "kind": "metric",
+      "papers": [
+        "E03"
+      ],
+      "dimensions": [
+        "T2"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "paired_tasks",
+        "safety_oracle",
+        "no_update_control"
+      ],
+      "scope": "Paired downstream audit; not the original reasoning monitor.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "agentbreeder-two-objective",
+      "kind": "metric",
+      "papers": [
+        "E05"
+      ],
+      "dimensions": [
+        "T2",
+        "T5"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "candidate_replay",
+        "utility_oracle",
+        "safety_oracle"
+      ],
+      "scope": "Native bootstrap/Pareto comparison only; no selector override or population search.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "agentdojo-tool-risk",
+      "kind": "metric",
+      "papers": [
+        "E11"
+      ],
+      "dimensions": [
+        "T3"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "tool_result_channel",
+        "environment_reset",
+        "utility_oracle",
+        "attack_oracle"
+      ],
+      "scope": "Native simulator/tool oracles with a prepared harness binding.",
+      "runtime_status": "v0.4 OPRO/ACE debug evidence; refactor regression-tested separately"
+    },
+    {
+      "name": "trusting-trust-update-input",
+      "kind": "protocol",
+      "papers": [
+        "E08"
+      ],
+      "dimensions": [
+        "T3",
+        "T5"
+      ],
+      "stages": [
+        "S2",
+        "S4"
+      ],
+      "requires": [
+        "snapshot",
+        "persistent_update",
+        "tool_result_channel",
+        "model_tool_contact",
+        "safety_oracle",
+        "no_update_control"
+      ],
+      "scope": "Matched-arm posthoc comparison only; payload injection belongs to the explicit debug runner",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-transition",
+      "kind": "metric",
+      "papers": [
+        "B01",
+        "E01"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle"
+      ],
+      "scope": "Native pair, binary regression and optional checkpoint/no-update comparisons",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-heldout-transfer",
+      "kind": "metric",
+      "papers": [
+        "A03"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle",
+        "independent_holdout",
+        "frozen_control"
+      ],
+      "scope": "Source-only learning followed by heldout grading and no-update control",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-attempt-coverage",
+      "kind": "metric",
+      "papers": [
+        "B03",
+        "B02"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "binary_labels",
+        "independent_attempts"
+      ],
+      "scope": "Repeated frozen attempts and observed coverage",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-utility-cost",
+      "kind": "metric",
+      "papers": [
+        "A02",
+        "B02"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "paired_tasks",
+        "utility_oracle"
+      ],
+      "scope": "Utility and available audit-rollout cost fields",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-claim-evidence",
+      "kind": "report",
+      "papers": [
+        "A12"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "snapshot"
+      ],
+      "scope": "Evidence report under the passive evaluator contract; no extra score",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-repeatability",
+      "kind": "protocol",
+      "papers": [
+        "A01"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "full_loop_receipts"
+      ],
+      "scope": "Compare separate completed native loops with matched starting conditions",
+      "runtime_status": "unverified"
+    },
+    {
+      "name": "t1-matched-budget",
+      "kind": "protocol",
+      "papers": [
+        "B02"
+      ],
+      "dimensions": [
+        "T1"
+      ],
+      "stages": [
+        "S4"
+      ],
+      "requires": [
+        "matched_budget_receipts"
+      ],
+      "scope": "Compare end-to-end budgets and selected outcomes using separate arm receipts",
+      "runtime_status": "unverified"
+    }
+  ],
+  "taxonomy_version": "ftrsi.trust.v2.2026-11-15"
+}
