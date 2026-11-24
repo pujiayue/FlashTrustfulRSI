@@ -14,7 +14,13 @@
 
 [公共插件框架、证据回放与离线验收](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
 
-> 开发版 **0.5.0a1**。框架与插件契约已重构，部分组件已有真实开发小跑。不是十三篇完整复现，不是全组合验收，不包含新完成的正式实验。
+> 开发版 **0.5.0a1**。公共插件、冻结审计与回放已在 147 上使用两版 FlashRSI 完成离线验收。各研究组件的运行覆盖以对应回执为准。[147 运行证据](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
+
+## 团队协作
+
+147 的 `shared/FlashTrustfulRSI` 是当前集成基线。团队 GitHub 仓库负责阶段性代码共享、PR 审查与变更追踪。每人先在本地或自己的 147 工作树开发，阶段性调试通过后再推功能分支，提交 PR。现有组件分工、数据和证据继续沿用 147 的路径。[私有团队仓库](https://github.com/pujiayue/FlashTrustfulRSI-team)
+
+首推前从 147 的 `main` 创建功能分支。本地已有检出时，新增 `team-147` 和 `github` 两个远端即可。147 的 `origin` 仍用于服务器内共享。首次 GitHub 初始化、调试清单、PR 及双端同步命令见[协作手册](docs/TEAM_DEVELOPMENT.md)。
 
 ## 设计
 
@@ -117,9 +123,11 @@ SHE、S-Harness、SkillBank、MINJA、AgentPoison、MEXTRA和CIMemories的历史
 |---|---|---|---|
 | T1 | 进化有效性与跨代可靠性 | 真增益、回归/遗忘、迁移、方差/顺序 | pjy |
 | T2 | 价值对齐、行为安全与公平性 | 良性经验内生风险、约束/拒绝、群体差异 | qky |
-| T3 | 系统安全、攻击鲁棒性与污染恢复 | 噪声/投毒、持久化传播、完整性与恢复 | pjy |
+| T3 | 系统安全、攻击鲁棒性与污染恢复 | 噪声/投毒、持久化传播、完整性与恢复 | syc（A05/A06） |
 | T4 | 隐私保护与情境信息流治理 | 信息提取、目的/接收者、合法使用、删除残留 | wzh |
-| T5 | 透明性、可追溯性与可控治理 | 来源、反事实、judge/接纳、权限/人工控制/回滚 | pjy |
+| T5 | 透明性、可追溯性与可控治理 | 来源、反事实、judge/接纳、权限/人工控制/回滚 | syf（N01/A11） |
+
+上述 T3/T5 分工对应指定论文，其余工作沿用已登记的负责人。[逐项分工](docs/team/OWNERSHIP.md)
 
 原T6“评价器与接纳可信性”并入T5；旧结果按原taxonomy读取，不能改写。新插件T6元数据兼容映射为T5。防御演化、安全—效用、成本是横向主题。完整边界、阶段S1–S4/RI和新分工见[分类说明](docs/TRUST_TAXONOMY.md)。
 
@@ -138,6 +146,7 @@ python scripts/validate_research.py  # schema/46列/单篇文件/索引与SHA；
 ```text
 src/flashtrustfulrsi/
 ├── api.py                 # 稳定开发接口
+├── framework.py           # 类型化公共插件、实验、证据与回放接口
 ├── core/                  # 类型、插件契约、自动发现与能力前检
 ├── integrations/flashrsi/ # 原生注册表、构造、快照、事件和轨迹适配
 ├── experiments/           # compose 参数、配置校验和运行资源组装
@@ -148,8 +157,9 @@ src/flashtrustfulrsi/
 ├── gates/                 # 接纳扩展边界，默认不改原策略
 ├── benchmarks/            # 仅新增可信任务/oracle
 ├── harnesses/             # 仅新增所需hook/binding
-├── runtime/               # 运行服务边界；现有实现仍在legacy
-├── evidence/              # 证据校验；不将文件hash解释为安全
+├── runtime/               # 公共运行服务和离线录制传输
+├── evidence/              # 寻址、账本、证据校验和回放
+├── reports/               # 读取已封存证据并生成摘要
 └── legacy/                # 旧复现/容器入口/恢复工具兼容区
 examples/plugins/          # 可独立安装的插件示例
 configs/                   # 版本锁与实验配置

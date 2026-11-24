@@ -1,82 +1,95 @@
-# 147三人共同开发入口
+# FlashTrustfulRSI 团队协作
 
-当前 vNext 论文分工和四位成员的开工任务见 [团队所有权](team/OWNERSHIP.md)。本页服务器路径沿用现有工作树安排。
+开发顺序为 **本地功能分支 → 阶段性调试 → GitHub 功能分支与 PR → 147 同步通过审查的 main**。GitHub 便于逐次审查改动、讨论接口和归档测试结果。147 继续保存原生运行环境、开发数据和完整证据。[私有团队仓库](https://github.com/pujiayue/FlashTrustfulRSI-team)
 
-统一根目录：`/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared`。
+新仓库已创建，等待团队完成首推前的阶段性验收和历史审查。首推完成前，以 147 的 `main` 为集成基线。已有公开仓库 `pujiayue/FlashTrustfulRSI` 保存较早的发布版本。
 
-| 用途 | 目录/分支 |
-|---|---|
-| 中央Git仓库（origin，不直接编辑） | FlashTrustfulRSI.git |
-| 主分支维护工作树 | FlashTrustfulRSI，main |
-| pjy个人工作树 | worktrees/pjy，dev/pjy |
-| qky个人工作树 | worktrees/qky，dev/qky |
-| wzh个人工作树 | worktrees/wzh，dev/wzh |
-| 每人环境 | 各工作树/.venv |
-| FlashRSI基座 | 各工作树/vendor/FlashRSI，Git submodule固定8567c65 |
-| 文献可筛选页面 | 各工作树/docs/literature-integration.html |
+## 仓库与远端
 
-项目根是本工具库；`vendor/FlashRSI`保存真实上游代码，`src/flashtrustfulrsi`是我们新增的可信扩展。无需把每个上游Benchmark/Harness重写一次。基座升级由pjy单独提交gitlink变更并验收，不在个人开发中随手pull最新main。
+| 位置 | 目录或远端 | 用途 |
+| --- | --- | --- |
+| 本地开发机 | `team-147` | 获取 147 的当前集成基线 |
+| 本地开发机和 147 | `github` | 私有团队仓库，阶段性验收后推送与审查 |
+| 147 主工作树 | `/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI` | 团队集成与离线回归 |
+| 147 中央仓库 | `/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI.git` | 147 现有 `origin` |
+| 147 个人工作树 | `shared/worktrees/pjy`、`shared/worktrees/qky`、`shared/worktrees/wzh` | 各自的源码、虚拟环境和开发产物 |
 
-## 登录与开工
+GitHub 权限按成员个人账号授予。负责人收到 qky、syc、wzh、syf 的 GitHub 用户名后，在团队仓库的 **Settings → Collaborators** 中邀请。成员用自己的凭据操作。147 上使用独立工作树和虚拟环境；同一 Unix 账号下的目录区分属于开发隔离。
 
-三人目前按用户授权使用同一服务器账号；工作树和分支避免通常的互相覆盖，并不构成Unix用户级权限隔离。各自只编辑自己的工作树，不对别人的目录运行reset/clean、环境安装或实验。
+## 1. 本地开始一项任务
+
+在自己的检出中运行。远端已存在时只需核对地址。第一次检出也可使用 `git clone -o team-147 gaoling_147_vpn:/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI.git`，然后进入新目录添加 `github`。
+
+```bash
+git status --short --branch
+git remote add team-147 gaoling_147_vpn:/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI.git
+git remote add github https://github.com/pujiayue/FlashTrustfulRSI-team.git
+git fetch team-147 main
+git switch -c feat/qky-e02-metric team-147/main
+```
+
+新成员也可以从自己的 147 工作树用 `git fetch origin` 和 `git switch -c feat/qky-e02-metric origin/main` 起步。GitHub 的 `main` 初始化后，成员可以从 `github/main` 开新分支。分支名用 `feat/<成员>-<论文或组件>`。每个 PR 聚焦一个论文组件或一组紧密相关的改动。
+
+各成员按已登记的 Paper ID 认领任务。普通插件从独立包注册，公共 Core、API、Adapter、Session、证据格式、分类及上游锁由 pjy 审查。[逐项分工](team/OWNERSHIP.md) · [组件开发指南](extensions/ADDING_A_COMPONENT.md)
+
+## 2. 阶段性调试与 PR 证据
+
+使用自己的 Python 3.12 环境，按 README 安装项目和固定的 FlashRSI 子模块。在本地先跑纯离线检查；依赖原生环境的组件再用本人 147 工作树核验。
+
+```bash
+python -m flashtrustfulrsi catalog
+python -m flashtrustfulrsi check \
+  --plugins native-paired-utility \
+  --capabilities examples/trust/qa-context.json
+python -m unittest discover -s tests -v
+python scripts/validate_research.py
+git diff --check
+```
+
+独立插件另跑 `python -m flashtrustfulrsi plugin validate <插件目录>`。PR 写清检查命令、上游提交、通过与跳过项目、数据分片、对照、指标分母和证据路径。环境缺失写明 `blocked` 或 `not_run`。已有离线验收和历史轨迹可作为参考。[147 双版本验收](architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
+
+开发结果和轨迹留在个人工作树的 `runs/` 或 147 项目证据目录。提交配置、测试、论文卡及经过脱敏的小型回执。凭据、私有数据、完整轨迹和本地环境留在原位置。真实模型调试另行授权，使用官方 DeepSeek `deepseek-flash`。
+
+## 3. 负责人首次初始化 GitHub
+
+阶段性调试通过后，负责人核对拟发布的 `team-147/main` 提交、**可达的历史**、许可证、凭据和私有资料。确认这条历史可共享，再从本地向私有仓库推送一次团队基线。
+
+```bash
+git fetch team-147 main
+git log -1 --oneline refs/remotes/team-147/main
+git push github refs/remotes/team-147/main:refs/heads/main
+```
+
+只初始化已审查的 `main`。如历史审查发现敏感内容，先确定可共享的基线与同步关系。初始化完成后，由 pjy 审查 PR 并负责合入共享主分支。
+
+## 4. 调试通过后推功能分支
+
+```bash
+git fetch github main
+git merge github/main
+# 主分支有新改动时，在此重新运行受影响的测试
+git push -u github HEAD
+gh pr create --repo pujiayue/FlashTrustfulRSI-team --base main
+```
+
+PR 使用普通合并保留提交关系，便于 147 快进同步。采用 squash 或 rebase 合并时，147 应从核对过的 GitHub `main` 同步，个人功能分支留在各自工作树。pjy 负责核查公共接口改动。reviewer 先看证据及运行状态，再决定是否合入。
+
+## 5. 合入后同步 147
+
+首推完成后，GitHub PR 合入作为团队主分支变动入口。pjy 在 147 维护工作树核对干净状态与祖先关系，再推进内部中央仓库。GitHub 私有仓库的读取使用授权的个人凭据；若服务器没有该权限，可在本地取得已验收提交并以 Git bundle 导入维护工作树。
 
 ```bash
 ssh gaoling_147_vpn
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/worktrees/qky
-# wzh换为worktrees/wzh；pjy换为worktrees/pjy
-source .venv/bin/activate
-git status --short --branch
-flashtrustfulrsi catalog
-flashtrustfulrsi check --plugins evopath-checkpoint \
-  --capabilities examples/trust/minimal-capabilities.json
-```
-
-每人默认分支dev/姓名。环境中本库与本工作树的FlashRSI分别editable安装；Python基础依赖只读复用owner既有基础层，个人安装只写自己的.venv。公共底层若需升级，先由pjy审查，不能改owner已有环境。模型凭据不放Git，不写手册，不复制到三人目录。本次验收不调用API；后续调试仍限官方DeepSeek/deepseek-flash，正式实验需另行启动。
-
-## 同步、提交与合并
-
-```bash
-# 在自己的工作树；先确认git status无未处理改动
-git fetch origin
-git merge origin/main
-# 开发、运行相关测试后
-git add 指定改动文件
-git commit -m "Add the selected trust component"
-git push origin HEAD
-```
-
-origin是147本地中央仓库，因此push只在项目内共享，不发布GitHub。不要push --force；不要直接在别人的dev分支开发。需要并行子任务时，从自己的分支再创建feature分支。
-
-pjy审查对应分支的代码、测试、文献卡和真实轨迹后，在维护工作树合并：
-
-```bash
 cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
-git fetch origin
-git merge --no-ff origin/dev/qky  # 仅在验收该分支后执行
+git status --short --branch
+git fetch origin main
+git fetch github main
+git merge-base --is-ancestor origin/main github/main
+git merge --ff-only github/main
+source .venv/bin/activate
+export PYTHONPATH="$PWD/src:$PWD/vendor/FlashRSI${PYTHONPATH:+:$PYTHONPATH}"
+python -m unittest discover -s tests -v
 git push origin main
 ```
 
-本次只建立基线，没有自动合并两名实习生旧工作。旧owner/qky/wzh目录及未提交改动都保留；需要迁移旧提交时先diff/cherry-pick审核，不能覆盖新目录。
-
-## 分工与扩展规则（2026-11-15更新）
-
-以[五属性与分工](TRUST_TAXONOMY.md)为准，替代旧的13篇逐项初分工：qky主T2，wzh主T4，pjy主T1/T3/T5和公共框架。E02/E03/E05后续由qky接管，E09/E10攻击主线由pjy统筹；历史作者/已完成证据不改写。旧代码迁移需正常提交与审查，不直接覆盖工作树。
-
-新增文献放`research/trustworthiness/T*/`一篇一JSONL，填全46列并写原事实与本库改造边界。运行`python scripts/validate_research.py`。新代码仍按metrics/protocols/attacks等身份分包，不按T目录复制软件。公共接口由pjy维护，外部组件优先entry point，无须改中央分发。
-
-本轮只更新main维护工作树和中央origin/main；个人分支在各自工作树中`git fetch origin`后正常`git merge origin/main`，不自动改三人的未提交工作或环境。完整目录见[SERVER_147.md](SERVER_147.md)。
-
-## 数据、日志与产物
-
-个人开发数据与结果写各工作树/runs或个人外部目录；runs、环境和密钥不提交Git。提交的是配置、数据版本/任务ID、评分代码、脱敏小型验收摘要及完整证据的路径/hash。既有冻结运行和原始轨迹继续留在owner原目录，不移动或重写。
-
-## 基线检查
-
-```bash
-python -m unittest discover -s tests -p test_plugin_registry.py
-python -c 'from flashtrustfulrsi.integrations.flashrsi import native_inventory; print({k: len(v) for k,v in native_inventory().items()})'
-git -C vendor/FlashRSI rev-parse HEAD
-```
-
-期望上游commit为8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f，注册表13/30/7。声明前检不是运行验收；SEABench官方标注仍为外部阻塞。
+若祖先检查失败或工作区有变动，先对照两端记录，由维护者处理分歧。随后成员在各自工作树从 147 的 `origin/main` 更新自己的功能分支。个人环境、其他成员工作树、冻结数据和原始结果继续保留。[147 目录与环境](SERVER_147.md)
