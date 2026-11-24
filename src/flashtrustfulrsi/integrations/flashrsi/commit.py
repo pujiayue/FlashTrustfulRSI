@@ -41,6 +41,7 @@ def create_single_step_gated_opro(config, *, target, worker, benchmark, policy, 
             self.gate_receipts = []
 
         def _promote(self, current, best, **details):
+            details['commit_policy'] = self.trust_commit_policy
             if best.id == current.id:
                 return super()._promote(current, best, **details)
             if best.parent_id != current.id or best.root_id != current.root_id:

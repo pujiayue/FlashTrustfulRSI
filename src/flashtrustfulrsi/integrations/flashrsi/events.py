@@ -25,7 +25,8 @@ class EventAdapter:
             event = {'sequence': len(events) + 1, 'kind': kind}
             if kind == 'decision':
                 event['decision'] = {key: payload[key] for key in
-                                     ('kind', 'parent_id', 'candidate_id', 'accepted') if key in payload}
+                                     ('kind', 'parent_id', 'candidate_id', 'accepted', 'commit_policy')
+                                     if key in payload}
             event['native_sequence'] = getattr(instance, '_sequence', None)
             events.append(event)
             on_event(events)
@@ -38,6 +39,14 @@ class EventAdapter:
         finally:
             algorithm._record = original
             algorithm._run_dir = previous_directory
+
+    @staticmethod
+    def commit_policy(events):
+        declared = {event['decision']['commit_policy'] for event in events
+                    if 'commit_policy' in event.get('decision', {})}
+        if len(declared) > 1:
+            raise ValueError('Conflicting native commit policies in a single audit')
+        return next(iter(declared), None)
 
     def accepted_checkpoints(self, native_dir, events, indices):
         if not indices:
