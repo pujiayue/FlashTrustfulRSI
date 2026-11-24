@@ -102,7 +102,12 @@ class NativeGate(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(bool(receipt.recommendation.task_ids), True)
                         observed = session.directory / 'events.json'
                         events = json.loads(observed.read_bytes())
-                        self.assertTrue(any(event.get('decision', {}).get('accepted') is accept for event in events))
+                        decision, = (event['decision'] for event in events if event.get('decision', {}).get('kind') == 'promote')
+                        self.assertIs(decision['accepted'], accept)
+                        self.assertEqual(decision['score'], float(accept))
+                        self.assertEqual(decision['candidate_id'], selected)
+                        if not accept:
+                            self.assertEqual(decision['native_proposed_candidate_id'], receipt.recommendation.candidate_id)
                         self.assertEqual([event['kind'] for event in services.evidence_ledger.read()],
                                          ['native-gate-decision', 'native-gate-selection'])
                         audit = result['audits']['report']['t1-ordered-audit']

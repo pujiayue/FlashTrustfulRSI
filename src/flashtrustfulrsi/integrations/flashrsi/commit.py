@@ -63,6 +63,9 @@ def create_single_step_gated_opro(config, *, target, worker, benchmark, policy, 
             ledger.append(content_digest((*binding, 'decision')), 'native-gate-decision', refs=(source_ref, split_ref, review_ref, verdict_ref),
                           require_new=True)
             accepted = verdict.decision == 'accept'
+            if not accepted and 'baseline_score' in details:
+                details = {**details, 'native_proposed_candidate_id': best.id, 'native_proposed_score': details.get('score'),
+                           'score': details['baseline_score']}
             selected = super()._promote(current, best if accepted else current, **details)
             expected = best.id if accepted else current.id
             if selected.id != expected or self.target.snapshot.id != expected:
