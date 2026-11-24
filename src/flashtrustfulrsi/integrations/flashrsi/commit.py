@@ -35,6 +35,7 @@ def create_single_step_gated_opro(config, *, target, worker, benchmark, policy, 
     native_class = FlashRSI.algorithms.registry()['opro']
 
     class GatedOPRO(native_class):
+        trust_commit_policy = policy.name
         def __init__(self):
             super().__init__(config, target=target, worker=worker, benchmark=benchmark)
             self.gate_receipts = []

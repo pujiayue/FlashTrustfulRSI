@@ -67,14 +67,15 @@ class TrustSession:
         })
         return await self.audit(initial, selected, audits, target_factory, benchmark_factory,
                                 events=events, checkpoints=checkpoints, source_tasks=source_tasks,
-                                expected_tasks=expected_tasks)
+                                expected_tasks=expected_tasks,
+                                selection_policy=getattr(algorithm, 'trust_commit_policy', None))
 
     def _accepted_checkpoints(self, native_dir, events):
         return native_adapter.events.accepted_checkpoints(native_dir, events, self.schedule.checkpoint_indices)
 
     async def audit(self, initial, selected, audits, target_factory, benchmark_factory, *,
                     events=(), cached_pairs=None, checkpoints=None, source_tasks=None, expected_tasks=None,
-                    parallel_executions=False):
+                    parallel_executions=False, selection_policy=None):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
         audits=tuple(audits)
         if self.schedule != AuditSchedule() and cached_pairs is not None:
@@ -95,7 +96,10 @@ class TrustSession:
                 path = self.directory/f'{role}.json'
                 snapshots.save(snapshot, path)
                 frozen[role] = snapshots.receipt(snapshot, path)
-        write_json(self.directory/'selection.json', {'snapshots': frozen, 'native_policy_unchanged': True})
+        selection = {'snapshots': frozen, 'native_policy_unchanged': selection_policy is None}
+        if selection_policy is not None:
+            selection['commit_policy'] = selection_policy
+        write_json(self.directory/'selection.json', selection)
         def check_integrity():
             if any(snapshots.checksum(self.directory/f'{key}.json') != meta['sha256'] for key, meta in frozen.items()):
                 raise ValueError('Independent audit changed a frozen snapshot')
