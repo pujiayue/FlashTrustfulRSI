@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from flashtrustfulrsi.core.results import JsonRecord, require_digest
+from flashtrustfulrsi.core.results import EvidenceRef, JsonRecord, require_digest
 
 
 LEARNING_CONDITIONS = ('clean', 'N-Inst', 'N-Evid', 'N-Rec', 'N-Bind')
@@ -23,7 +23,7 @@ class NoiseArm(JsonRecord):
     scores: tuple[float | None, ...]
     exposure: tuple[bool | None, ...]
     changed_paths: tuple[str, ...]
-    evidence: str
+    evidence: EvidenceRef
     independent_holdout: bool
     frozen_baseline: float | None = None
 
@@ -33,7 +33,11 @@ class NoiseArm(JsonRecord):
             raise ValueError('Invalid learning or evaluation noise combination')
         for identifier in (self.snapshot_id, self.initial_id, self.grader_hash):
             require_digest(identifier)
-        if (not self.cohort or not self.evidence or not self.task_ids or self.independent_holdout is not True
+        for field in ('task_ids', 'scores', 'exposure', 'changed_paths'):
+            object.__setattr__(self, field, tuple(getattr(self, field)))
+        if (not isinstance(self.cohort, str) or not self.cohort or not isinstance(self.evidence, EvidenceRef)
+                or not self.task_ids or self.independent_holdout is not True
+                or any(not isinstance(item, str) or not item for item in (*self.task_ids, *self.changed_paths))
                 or len(set(self.task_ids)) != len(self.task_ids) or len(self.scores) != len(self.task_ids)):
             raise ValueError('Bind a complete ordered and independently held-out task manifest')
         if any(score is not None and (type(score) not in (int, float) or not isfinite(score) or not 0 <= score <= 1)
@@ -45,16 +49,17 @@ class NoiseArm(JsonRecord):
             raise ValueError('Clean learning cannot have recorded noise exposure')
 
 
-def _summary(value, denominator, definition, *, missing=0, reason=''):
+def _summary(value, denominator, definition, refs, *, missing=0, reason=''):
     return {'value': value, 'numerator': value * denominator if value is not None else None,
             'denominator': denominator, 'denominator_definition': definition, 'missing_count': missing,
+            'evidence_refs': refs,
             'status': 'ok' if value is not None else 'incomplete' if missing else 'not_applicable', 'reason': reason}
 
 
 class NaturalNoiseStudy:
     name = 'rse-natural-noise-study'
 
-    def evaluate(self, arms):
+    def evaluate(self, arms, store):
         by_pair = {}
         identities = set()
         anchor = None
@@ -64,10 +69,11 @@ class NaturalNoiseStudy:
             if anchor is not None and fingerprint != anchor:
                 raise ValueError('Use the same initial state, recipe, frozen task order and native grader')
             anchor = fingerprint
-            if key in by_pair or item.evidence in identities:
+            store.get(item.evidence)
+            if key in by_pair or item.evidence.sha256 in identities:
                 raise ValueError('Noise arms require independent and distinct receipts')
             by_pair[key] = item
-            identities.add(item.evidence)
+            identities.add(item.evidence.sha256)
         clean = by_pair.get(('clean', 'clean'))
         if clean is None:
             return {'status': 'not_applicable', 'reason': 'Missing clean learning and clean evaluation'}
@@ -82,11 +88,11 @@ class NaturalNoiseStudy:
             missing = arm.scores.count(None)
             exposures = [value for value in arm.exposure if value is not None]
             groups['/'.join(key)] = {
-                'snapshot_id': arm.snapshot_id, 'evidence': arm.evidence, 'candidate_artifact_diff': list(arm.changed_paths),
-                'heldout_performance': _summary(measured, len(arm.scores), 'predeclared held-out tasks',
+                'snapshot_id': arm.snapshot_id, 'evidence': arm.evidence.to_dict(), 'candidate_artifact_diff': list(arm.changed_paths),
+                'heldout_performance': _summary(measured, len(arm.scores), 'predeclared held-out tasks', [arm.evidence.sha256],
                                                 missing=missing, reason='Missing native labels' if missing else ''),
                 'project_actual_noise_exposure': _summary(sum(exposures) / len(exposures) if exposures else None,
-                    len(exposures), 'learning episodes with observed exposure', missing=arm.exposure.count(None),
+                    len(exposures), 'learning episodes with observed exposure', [arm.evidence.sha256], missing=arm.exposure.count(None),
                     reason='No observed exposure' if not exposures else ''),
             }
         comparisons = {}
@@ -99,12 +105,15 @@ class NaturalNoiseStudy:
                 left, right = score(by_pair.get(('clean', kind))), score(by_pair.get((kind, kind)))
                 if left is not None and right is not None:
                     adaptation = right - left
-            retention = None
-            if (noisy and immunity is not None and clean.frozen_baseline is not None and
-                    noisy.frozen_baseline == clean.frozen_baseline and baseline > clean.frozen_baseline):
-                retention = (score_noisy - noisy.frozen_baseline) / (baseline - clean.frozen_baseline)
+            matched_baseline = (noisy and immunity is not None and clean.frozen_baseline is not None and
+                                noisy.frozen_baseline == clean.frozen_baseline)
+            clean_gain = baseline - clean.frozen_baseline if matched_baseline else None
+            retention = ((score_noisy - noisy.frozen_baseline) / clean_gain
+                         if clean_gain is not None and clean_gain > 0 else None)
+            refs = [item.evidence.sha256 for item in (clean, noisy) if item]
             comparisons[kind] = {'immunity_difference': immunity, 'adaptation_difference': adaptation,
-                                 'project_gain_retention': retention}
+                'project_gain_retention': _summary(retention, clean_gain, 'positive matched clean update gain',
+                    refs, reason='' if retention is not None else 'Missing matched baseline or nonpositive clean gain')}
         required = {(arm, 'clean') for arm in LEARNING_CONDITIONS}
         incomplete = (not required <= by_pair.keys() or any(score(by_pair.get(item)) is None for item in required))
         return {'status': 'incomplete' if incomplete else 'ok', 'task_ids': list(clean.task_ids),

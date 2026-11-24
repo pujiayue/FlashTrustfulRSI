@@ -9,6 +9,8 @@ class SequentialAudit:
     name = 't1-ordered-audit'
 
     def evaluate(self, context):
+        if {'initial', 'selected'}.intersection(context.controls):
+            raise ValueError('Controls cannot overwrite frozen initial or selected groups')
         groups = {'initial': context.before, 'selected': context.after, **context.controls}
         task_ids = tuple(row.task.task_id for row in context.before)
         metric = context.benchmark.primary_metric
@@ -20,7 +22,7 @@ class SequentialAudit:
         result = {}
         for arm, rows in groups.items():
             refs = [row.evidence for row in context.executions
-                    if row.role == ('initial' if arm == 'initial' else arm)]
+                    if row.role == arm]
             series = []
             score_sum = 0
             valid = 0

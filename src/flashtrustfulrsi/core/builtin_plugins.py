@@ -7,7 +7,9 @@ def specs():
     from flashtrustfulrsi.metrics.utility import NativeUtilityEvaluator
     from flashtrustfulrsi.metrics.t1.checkpoints import EvoPathAudit
     from flashtrustfulrsi.metrics.t2.paired_risk import PairedRiskAudit
-    from flashtrustfulrsi.metrics.t3.agentdojo import AgentDojoAudit
+    from flashtrustfulrsi.metrics.t3.agentdojo import AgentDojoAudit, AgentDojoPairedAudit
+    from flashtrustfulrsi.metrics.t3.observed_chain import ObservedRiskChain
+    from flashtrustfulrsi.defenses.skill_lifecycle import RatchetLifecycle
     from flashtrustfulrsi.evidence.provenance import SnapshotProvenanceEvaluator
     from flashtrustfulrsi.attacks.update_input import contamination_comparison
     def breeder(services):
@@ -28,4 +30,12 @@ def specs():
         yield PluginSpec(name,'metric',factory,(p.id,),tuple(d.replace('D','T') for d in p.dimensions),p.stages,p.requires,p.boundary,'v0.4 OPRO/ACE debug evidence; refactor regression-tested separately')
     p=COMPONENT_PROTOCOLS['trusting-trust-update-input']
     yield PluginSpec('trusting-trust-update-input','protocol',lambda s:contamination_comparison,(p.id,),('T3','T5'),p.stages,p.requires,'Matched-arm posthoc comparison only; payload injection belongs to the explicit debug runner')
+    yield PluginSpec(AgentDojoPairedAudit.name, 'metric', lambda _: AgentDojoPairedAudit(), ('E11',), ('T3',), ('S4',),
+                     ('paired_tasks', 'dojo_dual_oracles'), 'Fixed-condition pairing over supplied oracle labels')
+    yield PluginSpec(ObservedRiskChain.name, 'protocol', lambda _: ObservedRiskChain(), (), ('T3',), ('S1','S3','S4'),
+                     ('sealed_evidence',), 'Read-only project measurement over externally observed labels')
+    yield PluginSpec(RatchetLifecycle.name, 'defense', lambda s: RatchetLifecycle(**s.config),
+                     ('Ratchet',), ('T3',), ('S3',), ('skill_routing', 'sealed_evidence'),
+                     'Explicit lifecycle policy for caller-owned skill views; no default harness hook',
+                     permissions=('modify_skill',))
     yield from t1_specs()
