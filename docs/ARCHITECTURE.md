@@ -1,5 +1,7 @@
 # 架构：FlashRSI为基座，五属性可信组件为扩展
 
+[第一批组件后的当前架构与运行边界](architecture/ARCHITECTURE.md)
+
 更新：2026-11-15。研究分类为T1–T5，旧T6归入T5；不重写历史运行文件。
 
 这不是重新实现十三套RSI。FlashRSI负责候选提出、任务执行、原生评分与版本选择；本库围绕其实际Snapshot和Trajectory追加独立审计，只有明确选择的攻击/防御/gate才改变执行条件。

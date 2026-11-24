@@ -15,3 +15,17 @@
 每篇先交一份集成卡。可以提交纯离线组件，不必等所有基准和运行条件就绪。公共接口需求交由 pjy 审查。各成员可以新增自己的指标、基准、判分规则、协议、测试及论文卡。Core、公开 API、FlashRSI 适配、Session、证据格式、分类和上游锁由公共架构负责人维护。
 
 合入验收需要运行命令、输入数据身份、公式及分母、对照或缺失证据示例，以及完成到哪一层的回执。[组件开发和验收](../extensions/ADDING_A_COMPONENT.md)
+
+## 第一批论文组件分工
+
+本轮以角色文件为协作单位。已有负责人和历史证据按原分工查阅。本表定义新组件的交接范围。
+
+| 负责人 | 第一批接入重点 | 交接入口和验收 |
+| --- | --- | --- |
+| pjy | T1 原八项、EvoAgentBench、RSE、PACE/SAGE/SGM/REUSE/TRUST；公共框架及双版验收 | `metrics/t1/`、`protocols/studies/`、`benchmarks/evoagentbench.py`、`gates/`。门控另在 `integrations/flashrsi/commit.py` 核对实际快照与原生决策。 |
+| syc | Trusting Trust/PoisonProbe、SkillPoison、MINJA、AgentPoison 的防御性证据接入 | 交付已存在的授权轨迹和独立标注映射。用 `metrics/t3/observed_chain.py` 记录接触、留存、选择和后代后果，明确各自的分母及缺失项。 |
+| wzh | SAFEEVOLVE/SkillMisevo-Gym、AgentDojo 的防御性审计 | `metrics/t3/agentdojo.py` 核对同场景配对、独立效用与安全标签。技能侧分别核对已有写入、检索和跨会话回执。 |
+| syf | Ratchet 技能生命周期 | `defenses/skill_lifecycle.py` 交付已授权路由的证据、贡献分、退役与恢复核对，另给无治理对照和正常效用。 |
+| qky | 原 T2 交付继续按上表 | SEABench 缺失的官方标注仍属外部阻塞。 |
+
+训练题、接纳题与最终留出题分别管理。公共接口、上游锁、原生接纳点改动由 pjy 审查。每位协作者使用独立工作树，提交时附配置、代码提交、原生签出和回执，避免把夹具结果写成环境验收。 [第一批能力矩阵](../architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)

@@ -19,7 +19,7 @@
 
 实现 `name` 和 `evaluate(context)`。输入 `AuditContext` 来自完成后的冻结评估，包含前后轨迹、快照身份、可用对照和回执。返回可序列化的字典。缺关键标签时返回 `not_applicable` 和原因，并保留已知分母。
 
-`PluginSpec` 只描述组件及其工厂。工厂接收 `Services`，包含输出目录、可选上游组件根目录和配置。类型有 `metric`、`report`、`protocol`、`attack`、`defense`、`gate`、`benchmark`、`harness`。原生 RSI 算法继续通过 FlashRSI 注册表配置。运行契约见 `core/contracts.py`，已有 `core.plugins` 导入仍有效。
+`PluginSpec` 只描述组件及其工厂。工厂接收 `Services`，包含输出目录、可选上游组件根目录和配置。类型有 `metric`、`report`、`protocol`、`attack`、`defense`、`gate`、`benchmark`、`harness`、`oracle`。原生 RSI 算法继续通过 FlashRSI 注册表配置。运行契约见 `core/contracts.py`，已有 `core.plugins` 导入仍有效。
 
 示例包用 Python entry points 注册三个组件，无须修改 Core、主库注册表或 `TrustSession`。只有在自己的开发环境安装示例包后才出现在插件目录。[可运行示例包](../../examples/plugins/template/README.md)
 
@@ -46,3 +46,16 @@ python scripts/validate_research.py
 ```
 
 组件 PR 应包含一个成功样例、一个缺失或异常样例、具体分母、Native Benchmark/环境条件，以及证据路径和用途。跨方法验证应使用同一输入契约和对照，不为每个算法复制指标实现。
+
+## 5. 第一批组件的实际入口
+
+| 我想增加 | 最小接法 | 验收重点 |
+| --- | --- | --- |
+| 一项只读指标 | 实现 `evaluate(AuditContext)`，返回结构化结果，组件声明写 `metric`。现成例子是 `SequentialAudit`。 | 任务 ID/顺序相同，原生分数保留。用手算检查公式，输出分子、分母、值、状态、缺失原因和回执引用。 |
+| 公共 Benchmark 子集 | 检查来源和哈希，按实验角色准备单独原生数据，适配层的 `create_benchmark` 绑定 `FixedSubset`。插件用 `benchmark`。 | 一正一反，确认判分来自原生。若原生要求容器或宿主评分，分别记录任务载入、评分接口和真实环境的状态。 |
+| 新的研究协议 | 定义最少的输入和结果类型，复用配对、留出或既有证据组件。提交每个条件的输入、对照和回执。 | 任务、种子、预算、初始快照都可复核。独立执行角色的来源可追踪。 |
+| 候选接纳门 | `gates/statistical.py` 接收预声明二元配对；`integrations/flashrsi/commit.py` 把回执接到单步 OPRO 的原生末端。 | 正反候选至少各一个。封存 `CandidateReview`、检查集和实际有效快照。拒绝或弃权后检查被挡版本未成为选中版本。 |
+| Skill 治理 | 提供独立技能工件和路由回执，`RatchetLifecycle.curate` 返回活动视图，`restore` 恢复。 | 要求 `modify_skill`。记录治理前后活动列表、退役原因、缺失处和正常效用；进一步接原生 Harness 时验证实际路由变化。 |
+| T3 已有证据 | 用 `TraceObservation` 绑定任务、版本、接触、留存、选择和后果；独立标签缺失时显式为空。 | 每一步有独立证据，原生任务失败单列。AgentDojo 同一个试验臂内匹配场景和任务。 |
+
+T1/T3 合成示例可在仅安装 FlashTrustfulRSI 的环境中运行。两版原生执行和公开任务验收命令见 [第一批验收](../architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。

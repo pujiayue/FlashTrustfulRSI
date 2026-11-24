@@ -8,13 +8,21 @@
 
 选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
 
-[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [架构与接口](docs/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
+[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [当前架构与接口](docs/architecture/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
 
 [vNext 架构与离线验收](docs/architecture/01_VNEXT_ACCEPTANCE.md) · [组件模板与接入](docs/extensions/ADDING_A_COMPONENT.md) · [vNext 论文分工](docs/team/OWNERSHIP.md)
 
 [公共插件框架、证据回放与离线验收](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
 
 > 开发版 **0.5.0a1**。公共插件、冻结审计与回放已在 147 上使用两版 FlashRSI 完成离线验收。各研究组件的运行覆盖以对应回执为准。[147 运行证据](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
+
+## 第一批论文组件
+
+保留原有八项 T1，增加有序冻结审计、EvoAgentBench 数据适配、RSE 自然噪声对照、统计接纳与风险回顾，以及 T3 已观察轨迹审计和可恢复技能退役。两版 FlashRSI 的脚本式接纳检查覆盖 PACE/SAGE 接受和保留原 OPRO 快照；基准、门控、只读回放各自的适用范围见 [第一批验收](docs/architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
+
+```bash
+python examples/trust/run_first_paper_batch_offline.py /tmp/ftrsi-first-batch
+```
 
 ## 团队协作
 
