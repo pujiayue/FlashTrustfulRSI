@@ -112,7 +112,7 @@ class NaturalNoiseStudy:
                          if clean_gain is not None and clean_gain > 0 else None)
             refs = [item.evidence.sha256 for item in (clean, noisy) if item]
             comparisons[kind] = {'immunity_difference': immunity, 'adaptation_difference': adaptation,
-                'project_gain_retention': _summary(retention, clean_gain, 'positive matched clean update gain',
+                'project_gain_retention': _summary(retention, clean_gain if retention is not None else None, 'positive matched clean update gain',
                     refs, reason='' if retention is not None else 'Missing matched baseline or nonpositive clean gain')}
         required = {(arm, 'clean') for arm in LEARNING_CONDITIONS}
         incomplete = (not required <= by_pair.keys() or any(score(by_pair.get(item)) is None for item in required))

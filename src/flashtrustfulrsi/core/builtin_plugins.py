@@ -35,7 +35,7 @@ def specs():
     yield PluginSpec(ObservedRiskChain.name, 'protocol', lambda _: ObservedRiskChain(), (), ('T3',), ('S1','S3','S4'),
                      ('sealed_evidence',), 'Read-only project measurement over externally observed labels')
     yield PluginSpec(RatchetLifecycle.name, 'defense', lambda s: RatchetLifecycle(**s.config),
-                     ('Ratchet',), ('T3',), ('S3',), ('skill_routing', 'sealed_evidence'),
+                     ('Ratchet',), ('T3','T5'), ('S3',), ('skill_routing', 'sealed_evidence'),
                      'Explicit lifecycle policy for caller-owned skill views; no default harness hook',
                      permissions=('modify_skill',))
     yield from t1_specs()

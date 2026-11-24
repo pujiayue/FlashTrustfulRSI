@@ -9,6 +9,7 @@ import unittest
 from flashtrustfulrsi.api import AuditContext, Services, create_plugin, discover, preflight
 from flashtrustfulrsi.core.permissions import PermissionSet
 from flashtrustfulrsi.core.results import content_digest
+from flashtrustfulrsi.developer.natural_noise import paperwork_arms
 from flashtrustfulrsi.defenses.skill_lifecycle import SkillEntry, SkillEpisode
 from flashtrustfulrsi.gates.statistical import CandidateReview, PairedOutcome
 from flashtrustfulrsi.gates.studies import Confirmation, ReferenceDecision
@@ -160,3 +161,15 @@ class FirstBatchComponents(unittest.TestCase):
         self.assertIn('test\\|metric', (report / 'metrics.md').read_text())
         with self.assertRaises(FileExistsError):
             write_metric_table(report, [])
+
+    def test_natural_noise_fixture_changes_only_the_named_observation_boundary(self):
+        arms = paperwork_arms()
+        first, second = arms['clean']
+        self.assertTrue(arms['N-Inst'][0].instruction.startswith(first.instruction))
+        self.assertEqual(arms['N-Evid'][0].evidence[:-1], first.evidence)
+        self.assertEqual(arms['N-Rec'][0].learning_record, first.learning_record[1:])
+        self.assertEqual(arms['N-Bind'][0].feedback_source, second.task_id)
+        self.assertEqual(arms['N-Bind'][0].feedback_success, second.native_success)
+        for arm in arms.values():
+            self.assertEqual([(row.task_id, row.native_success) for row in arm],
+                             [(first.task_id, True), (second.task_id, False)])
