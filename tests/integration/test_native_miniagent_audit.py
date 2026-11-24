@@ -63,12 +63,15 @@ class NativeMiniAgentAudit(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(type(source), native_adapter.harnesses.registry()['miniagent'])
                     self.assertIs(type(algorithm), native_adapter.algorithms.registry()[name])
                     run = root / name
-                    session = TrustSession(run, evaluators=audit_plugins(['t1-transition'], run),
+                    session = TrustSession(run, evaluators=audit_plugins(['t1-transition', 't1-ordered-audit'], run),
                                            schedule=AuditSchedule(frozen_repeats=1, checkpoint_indices=(1,)))
                     result = await session.evolve(algorithm, [audit], target, native_adapter.create_benchmark)
                     context = load_audit_context(run, 'holdout', native_adapter.create_benchmark(test))
                     self.assertNotEqual(result['snapshots']['initial']['id'], result['snapshots']['selected']['id'])
                     self.assertEqual(result['audits']['holdout']['t1-transition']['gain']['delta'], 1)
+                    series = result['audits']['holdout']['t1-ordered-audit']['groups']
+                    self.assertEqual([series[role][-1]['value'] for role in ('initial', 'selected', 'frozen')],
+                                     [0, 1, 0])
                     self.assertEqual({row.role for row in context.executions},
                                      {'initial', 'selected', 'frozen', 'checkpoint-1'})
                     decisions = json.loads((run / 'events.json').read_bytes())
