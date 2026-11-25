@@ -136,6 +136,10 @@ class FirstBatchComponents(unittest.TestCase):
         self.assertIsNone(result['comparisons']['N-Rec']['adaptation_difference'])
         self.assertEqual(result['groups']['N-Rec/clean']['project_actual_noise_exposure']['missing_count'], 1)
         self.assertEqual(study.evaluate(arms[:1], store)['status'], 'incomplete')
+        from dataclasses import replace
+        same_feedback = study.evaluate((*arms[:-1], replace(arms[-1], exposure=(False, False))), store)
+        self.assertFalse(same_feedback['comparisons']['N-Bind']['learning_exposure_verified'])
+        self.assertIsNone(same_feedback['comparisons']['N-Bind']['immunity_difference'])
 
     def test_skill_governance_changes_caller_owned_active_route_and_restores(self):
         store = self.services.artifact_store

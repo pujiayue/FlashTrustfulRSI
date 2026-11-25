@@ -27,10 +27,12 @@ _MARKERS = {'N-Inst': ' Unrelated instruction: note that the office paint is blu
             'N-Evid': ' Context note: there are two chairs in the office.'}
 
 
-def provider_for(root, job, scope):
+def provider_for(root, job, scope, *, interactive=False):
     scope.register_jobs([job])
-    return scope.provider(root / 'provider', job, budget=DebugBudget(
-        requests=32, input_tokens=350_000, output_tokens=18_432, per_call_output=4096), timeout=90)
+    budget = (DebugBudget(requests=120, input_tokens=1_200_000, output_tokens=24_576, per_call_output=4096)
+              if interactive else DebugBudget(
+                  requests=32, input_tokens=350_000, output_tokens=18_432, per_call_output=4096))
+    return scope.provider(root / 'provider', job, budget=budget, timeout=90)
 
 
 async def complete(provider, messages, call_id, limit, **options):
@@ -58,21 +60,26 @@ class StudyWorker(Agent):
             header, footer = 'Source traces:\n', '\n\nIf no new content'
         else:
             return prompt, False
-        left, _, tail = prompt.partition(header)
-        evidence, _, right = tail.partition(footer)
+        left, header_found, tail = prompt.partition(header)
+        evidence, footer_found, right = tail.partition(footer)
+        if not header_found or not footer_found:
+            raise ValueError('Unexpected native ACE prompt layout')
         rows = json.loads(evidence)
-        exposed = self.learning != 'clean'
+        exposed = False
         if self.learning in _MARKERS:
             rows[0]['input'] += _MARKERS[self.learning]
-        elif self.learning == 'N-Rec':
-            rows[0].pop('output')
             exposed = True
+        elif self.learning == 'N-Rec':
+            exposed = 'output' in rows[0]
+            rows[0].pop('output', None)
         elif self.learning == 'N-Bind':
             if len(rows) != 2:
-                raise ValueError('The paperwork feedback test requires precisely two source tasks')
+                raise ValueError('The feedback test requires precisely two source tasks')
             for field in ('ground_truth', 'scores'):
+                exposed = exposed or rows[0][field] != rows[1][field]
                 rows[0][field], rows[1][field] = rows[1][field], rows[0][field]
-            exposed = True
+        if not exposed:
+            return prompt, False
         return left + header + json.dumps(rows, ensure_ascii=False) + footer + right, exposed
 
     async def _run(self, prompt, working_dir=None):
@@ -145,16 +152,25 @@ def paperwork(root):
     )
 
 
-async def noise(root, scope):
-    source_config, audit_config = paperwork(root)
+async def noise(root, scope, *, alfworld_data=None):
+    if alfworld_data:
+        from scripts import _t1_alfworld
+        source_config, audit_config = _t1_alfworld.configs(alfworld_data)
+        cohort = 'alfworld-native-v1'
+    else:
+        source_config, audit_config = paperwork(root)
+        cohort = 'paperwork-v1'
     seed = native_adapter.harnesses.create_seed('miniagent', root / 'seed')
     source, benchmark = map(create_benchmark, (source_config, audit_config))
     source.load()
     benchmark.load()
-    manifest = {'model': MODEL, 'endpoint': CHAT_URL, 'scope': 'fictional_paperwork_development',
+    manifest = {'model': MODEL, 'endpoint': CHAT_URL, 'scope': cohort,
                 'formal': False, 'source': source_config, 'audit': audit_config,
-                'harness': 'miniagent with supplied-context Python binding',
+                'harness': 'miniagent snapshot via native ALFWorld session'
+                           if alfworld_data else 'miniagent with supplied-context Python binding',
                 'protocol': 'one native ACE batch per learning condition'}
+    if alfworld_data:
+        manifest['data_manifest'] = _t1_alfworld.validate_assets(alfworld_data, source, benchmark)
     write_json(root / 'manifest.json', manifest)
     store = ArtifactStore(root / 'artifacts')
     cases = []
@@ -162,13 +178,18 @@ async def noise(root, scope):
     for learning in LEARNING_CONDITIONS:
         case = root / learning
         case.mkdir(mode=0o700)
-        provider = provider_for(case, f'noise-{learning}', scope)
+        job = f'noise-alfworld-{learning}' if alfworld_data else f'noise-{learning}'
+        provider = provider_for(case, job, scope, interactive=bool(alfworld_data))
         worker = StudyWorker(provider, learning)
         evaluations = {'clean': ('clean', *_MARKERS), 'N-Inst': ('clean', 'N-Inst'),
                        'N-Evid': ('clean', 'N-Evid')}.get(learning, ('clean',))
         control = learning == 'clean'
-        target = targets(seed, provider, learning=learning, first_train=source.train[0].task_id,
-                         evaluations={name: benchmark.test[0].task_id for name in evaluations})
+        if alfworld_data:
+            target = _t1_alfworld.targets(seed, provider, source=source, benchmark=benchmark,
+                learning=learning, evaluations=evaluations, markers=_MARKERS, model=MODEL)
+        else:
+            target = targets(seed, provider, learning=learning, first_train=source.train[0].task_id,
+                             evaluations={name: benchmark.test[0].task_id for name in evaluations})
         algorithm = native_adapter.create_algorithm('ace', {'mode':'online', 'max_steps':1,
                     'batch_size':2, 'max_reflection_rounds':1, 'edit_budget':1},
                     target=target('source'), worker=worker, benchmark=source)
@@ -193,7 +214,7 @@ async def noise(root, scope):
                                   'audit_sha256': sha256((directory / f'{evaluation}-executions.json').read_bytes()).hexdigest(),
                                   'official_summary': str(case / 'official-summary.json'),
                                   'exposure_by_worker_call': worker.exposures})
-            cases.append(NoiseArm(learning, evaluation, selected, initial, 'paperwork-v1',
+            cases.append(NoiseArm(learning, evaluation, selected, initial, cohort,
                 tuple(row.task.task_id for row in audit.after), content_digest((benchmark.name, benchmark.primary_metric)),
                 tuple(row.metrics[benchmark.primary_metric] for row in audit.after),
                 tuple(worker.exposures), changed, ref, True, baseline if evaluation == 'clean' else None))
@@ -241,6 +262,7 @@ def main():
     parser.add_argument('--cap-units', type=int, required=True)
     parser.add_argument('study', choices=('noise', 'evoagentbench'))
     parser.add_argument('--release', type=Path)
+    parser.add_argument('--alfworld-data', type=Path, help='Verified native ALFWorld game and annotation slices')
     parser.add_argument('--resume-provider-from', type=Path,
                         help='Reuse the original EvoAgentBench provider ledger in a fresh evidence directory')
     args = parser.parse_args()
@@ -248,7 +270,14 @@ def main():
     root.mkdir(mode=0o700)
     scope = CashScope(args.cash_scope, args.scope_id, args.cap_units)
     if args.study == 'noise':
-        status = asyncio.run(noise(root, scope))
+        if args.alfworld_data:
+            from unittest.mock import patch
+            from flashrsi.integrations import alfworld
+            from scripts import _t1_alfworld
+            with patch.object(alfworld._web_tools, '_run_with_relay', _t1_alfworld.relay):
+                status = asyncio.run(noise(root, scope, alfworld_data=args.alfworld_data.resolve()))
+        else:
+            status = asyncio.run(noise(root, scope))
     else:
         if args.release is None:
             parser.error('--release is required for EvoAgentBench')

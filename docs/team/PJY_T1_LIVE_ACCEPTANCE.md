@@ -1,5 +1,7 @@
 # pjy 第一批 T1 真实开发验收
 
+2026-11-26 补验了 EvoAgentBench 的 LiveCodeBench 和 RSE 的 ALFWorld 环境。完整结果、轨迹和下一批缺口见[原生任务开发验收](PJY_T1_NATIVE_DOMAINS.md)。
+
 本轮按[飞书浦嘉越页](https://dcnlu47cuxtl.feishu.cn/wiki/FTgTw6Ni8iv54AkqDwhc2Srtnyg?sheet=f67686)覆盖 DTap 之外的 14 项。模型为 DeepSeek 官方 `deepseek-flash`，端点为 `https://api.deepseek.com/chat/completions`。147 使用 FlashRSI 固定提交 `8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f`、原生 MiniAgent 及固定开发题。所有结果都是开发验收。 [DeepSeek 官方配置](https://api-docs.deepseek.com/) · [飞书代码入口索引](WORKSHEET_AUDIT.md)
 
 ## 逐项记录

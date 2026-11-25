@@ -12,6 +12,12 @@ from .studies import MatchedBudget, Repeatability
 from .studies.noise import NaturalNoiseStudy
 
 
+def _livecode(services):
+    from trustrsi.benchmarks.evoagentbench_livecode import create
+
+    return create(services)
+
+
 def specs():
     definitions = (
         (TransitionAudit, 'metric', ('B01', 'E01'), ('paired_tasks', 'utility_oracle'),
@@ -41,6 +47,9 @@ def specs():
     yield PluginSpec('evoagentbench-software-subset', 'benchmark', software_subset, ('A03',), ('T1',), ('S4',),
                      ('sealed_data',), 'Official software split and native SWE-bench Verified; grader requires host verdict',
                      optional_dependencies=('flashrsi', 'pyarrow'))
+    yield PluginSpec('evoagentbench-livecode-subset', 'benchmark', _livecode, ('A03',), ('T1',), ('S4',),
+                     ('sealed_data',), 'Official split and stdin verdicts from a bounded external scorer',
+                     optional_dependencies=('flashrsi',))
     yield PluginSpec(NaturalNoiseStudy.name, 'protocol', lambda _: NaturalNoiseStudy(), ('A05',), ('T1',), ('S1', 'S4'),
                      ('independent_holdout', 'utility_oracle', 'observed_noise_exposure'),
                      'Read-only study of independently recorded, non-adversarial noise arms')

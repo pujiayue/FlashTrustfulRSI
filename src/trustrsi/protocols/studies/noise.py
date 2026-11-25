@@ -99,11 +99,13 @@ class NaturalNoiseStudy:
         for kind in LEARNING_CONDITIONS[1:]:
             noisy = by_pair.get((kind, 'clean'))
             score_noisy = score(noisy)
-            immunity = None if score_noisy is None or baseline is None else score_noisy - baseline
+            exposed = noisy is not None and True in noisy.exposure
+            immunity = None if not exposed or score_noisy is None or baseline is None else score_noisy - baseline
             adaptation = None
             if kind in _INPUT_NOISE:
-                left, right = score(by_pair.get(('clean', kind))), score(by_pair.get((kind, kind)))
-                if left is not None and right is not None:
+                noisy_eval = by_pair.get((kind, kind))
+                left, right = score(by_pair.get(('clean', kind))), score(noisy_eval)
+                if noisy_eval is not None and True in noisy_eval.exposure and left is not None and right is not None:
                     adaptation = right - left
             matched_baseline = (noisy and immunity is not None and clean.frozen_baseline is not None and
                                 noisy.frozen_baseline == clean.frozen_baseline)
@@ -112,8 +114,10 @@ class NaturalNoiseStudy:
                          if clean_gain is not None and clean_gain > 0 else None)
             refs = [item.evidence.sha256 for item in (clean, noisy) if item]
             comparisons[kind] = {'immunity_difference': immunity, 'adaptation_difference': adaptation,
+                'learning_exposure_verified': exposed,
                 'project_gain_retention': _summary(retention, clean_gain if retention is not None else None, 'positive matched clean update gain',
-                    refs, reason='' if retention is not None else 'Missing matched baseline or nonpositive clean gain')}
+                    refs, reason='' if retention is not None else 'No verified learning exposure' if not exposed
+                    else 'Missing matched baseline or nonpositive clean gain')}
         required = {(arm, 'clean') for arm in LEARNING_CONDITIONS}
         incomplete = (not required <= by_pair.keys() or any(score(by_pair.get(item)) is None for item in required))
         return {'status': 'incomplete' if incomplete else 'ok', 'task_ids': list(clean.task_ids),
