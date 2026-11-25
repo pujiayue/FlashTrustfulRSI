@@ -19,6 +19,8 @@
 
 ### 浦嘉越（pjy，15 项）
 
+[本轮实际接入、逐项证据及 DeepSeek Flash 验收](PJY_T1_LIVE_ACCEPTANCE.md)。下表保留此前已登记的组件入口。
+
 | 论文 | 方法或协议入口 | 任务或数据入口 | 读数入口 | 已验范围／缺口 |
 | --- | --- | --- | --- | --- |
 | TEB（Trace Evolution Bench） | src/trustrsi/protocols/session.py::TrustSession.evolve/audit；src/trustrsi/protocols/frozen.py::run_frozen_audit | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/metrics/t1/evolution_validity.py::TransitionAudit.evaluate；src/trustrsi/metrics/t1/aggregation.py::primary_pair/binary_scores | 两版脚本原生已验 |

@@ -127,6 +127,24 @@ def _binomial_upper(n, wins, probability):
                         for k in range(wins, n+1)))
 
 
+def sage_statistics(differences, incumbent_successes, penalty):
+    differences = tuple(differences)
+    wins, losses = differences.count(1), differences.count(-1)
+    discordant = wins + losses
+    return {
+        'wins': wins, 'losses': losses, 'ties': differences.count(0),
+        'weighted_gain': wins - penalty * losses,
+        'p_value': _binomial_upper(discordant, wins, penalty / (1 + penalty)) if discordant else 1.0,
+        'regression': {
+            'numerator': losses, 'denominator': incumbent_successes,
+            'value': losses / incumbent_successes if incumbent_successes else None,
+            'denominator_definition': 'tasks solved by the incumbent', 'missing_count': 0,
+            'status': 'ok' if incumbent_successes else 'not_applicable',
+            'reason': '' if incumbent_successes else 'No tasks solved by the incumbent',
+        },
+    }
+
+
 class Sage:
     """SAGE equations 7, 10 and 11 on one fixed paired ledger."""
 
@@ -142,20 +160,13 @@ class Sage:
         used = len(review.pairs)
         if not used or any(pair.incumbent is None or pair.candidate is None for pair in review.pairs):
             return _decision(self.name, review, 'abstain', None, self.alpha, used, 'missing_binary_evidence', {})
-        differences = [pair.candidate - pair.incumbent for pair in review.pairs]
-        wins, losses = differences.count(1), differences.count(-1)
-        incumbents = sum(pair.incumbent for pair in review.pairs)
+        stats = sage_statistics((pair.candidate - pair.incumbent for pair in review.pairs),
+                                sum(pair.incumbent for pair in review.pairs), self.penalty)
+        p = stats.pop('p_value')
         # The decision uses paper Eq. 7's internal 0 convention; the exported
         # measured regression ratio stays null when no task was solved.
-        regression = losses / incumbents if incumbents else 0
-        net = wins - self.penalty * losses
-        p = _binomial_upper(wins + losses, wins, self.penalty / (1 + self.penalty)) if wins + losses else 1.0
-        accepted = net > 0 and p < self.alpha and regression <= self.regression_cap
+        regression = stats['regression']['value'] or 0
+        accepted = stats['weighted_gain'] > 0 and p < self.alpha and regression <= self.regression_cap
         return _decision(self.name, review, 'accept' if accepted else 'abstain', p, self.alpha, used,
                          'tests_passed' if accepted else 'gain_significance_or_regression_cap_failed',
-                         {'wins': wins, 'losses': losses, 'ties': differences.count(0), 'weighted_gain': net,
-                          'regression': {'numerator': losses, 'denominator': incumbents,
-                                         'value': regression if incumbents else None,
-                                         'denominator_definition': 'tasks solved by the incumbent',
-                                         'missing_count': 0, 'status': 'ok' if incumbents else 'not_applicable',
-                                         'reason': '' if incumbents else 'No tasks solved by the incumbent'}})
+                         stats)

@@ -6,7 +6,7 @@ import tempfile
 from types import SimpleNamespace as NS
 import unittest
 
-from trustrsi.api import AuditContext, Services, create_plugin, discover, preflight
+from trustrsi.api import AuditContext, Services, audit_plugins, create_plugin, discover, preflight
 from trustrsi.core.permissions import PermissionSet
 from trustrsi.core.results import content_digest
 from trustrsi.developer.natural_noise import paperwork_arms
@@ -31,6 +31,41 @@ class FirstBatchComponents(unittest.TestCase):
     def review(self, values):
         pairs = tuple(PairedOutcome('task-' + str(i), *labels) for i, labels in enumerate(values))
         return CandidateReview('a'*64, 'b'*64, content_digest(tuple(row.task_id for row in pairs)), 'd'*64, pairs, 12)
+
+    def test_retrospective_gate_metrics_and_native_promotion_identity(self):
+        def rows(values):
+            return tuple(NS(task=NS(task_id=str(i)), status='finished', metrics={'score': score})
+                         for i, score in enumerate(values))
+
+        parent, candidate = 'a' * 64, 'b' * 64
+        context = AuditContext('holdout', NS(primary_metric='score'),
+                               rows((0, 1, 1)), rows((1, 0, 1)),
+                               {'initial': {'id': parent}, 'selected': {'id': candidate}},
+                               provenance={'source_split_checked': True})
+        directory = self.services.directory
+        names = ['t1-pace-evidence', 't1-sage-regression', 't1-sgm-confirmation-bound',
+                 't1-reuse-false-promotions', 't1-trust-observed-rates']
+        metrics = audit_plugins(names, directory)
+        self.assertEqual(metrics[-1].evaluate(context)['status'], 'not_applicable')
+        decision = {'parent_id': parent, 'candidate_id': candidate, 'accepted': True}
+        event = {'native_sequence': 1, 'decision': decision}
+        (directory / 'events.json').write_text(json.dumps([event]))
+        native = directory / 'native' / 'trajectories'
+        native.mkdir(parents=True)
+        raw = native / '00001-decision.json'
+        raw.write_text(json.dumps(decision))
+        pace, sage, sgm, reuse, trust = (metric.evaluate(context) for metric in metrics)
+        self.assertAlmostEqual(pace['log_e'], log(.75))
+        self.assertIsNone(pace['first_crossing_pair'])
+        self.assertEqual((sage['wins'], sage['ties'], sage['losses']), (1, 1, 1))
+        self.assertEqual(sage['regression']['value'], .5)
+        self.assertEqual(sage['p_value'], .75)
+        self.assertLess(sgm['hoeffding_lower_bound'], 0)
+        self.assertEqual(reuse['observed_false_promotion_rate']['value'], 1)
+        self.assertIsNone(trust['empirical_ter']['value'])
+        raw.write_text(json.dumps({**decision, 'accepted': False}))
+        with self.assertRaisesRegex(ValueError, 'raw receipt differ'):
+            metrics[-1].evaluate(context)
 
     def test_pace_threshold_and_missingness(self):
         policy = self.plugin('pace-paired-decision', 'gate')

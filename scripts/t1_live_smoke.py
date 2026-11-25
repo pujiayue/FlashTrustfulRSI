@@ -557,7 +557,8 @@ async def run_retry(args):
 
     try:
         stats = await run_fixed_retry(create_benchmark(source),
-            [(audit.name, create_benchmark(audit.benchmark)) for audit in audits], snapshot, targets, archive)
+            [(audit.name, create_benchmark(audit.benchmark)) for audit in audits], snapshot, targets, archive,
+            repeats=args.repeats)
         ledger = complete_ledger(provider)
         write_json(directory/'result.json', {'status': 'completed', 'fixed_retry': stats, 'ledger': ledger})
         write_json(directory/'status.json', {'status': 'completed'})
@@ -607,6 +608,7 @@ def main():
     retry = sub.add_parser('retry')
     retry.add_argument('--job', required=True)
     retry.add_argument('--reference', required=True)
+    retry.add_argument('--repeats', type=int, default=3, choices=range(2, 6))
     matrix = sub.add_parser('batch')
     matrix.add_argument('--methods', nargs='+')
     matrix.add_argument('--seeds', type=int, nargs='+', default=[41,42])

@@ -1,0 +1,178 @@
+"""Retrospective statistics over frozen, natively graded candidate comparisons."""
+
+from dataclasses import dataclass
+from hashlib import sha256
+from itertools import accumulate
+import json
+from math import fsum, log, log1p
+
+from trustrsi.core.results import content_digest, require_digest
+from trustrsi.gates.statistical import sage_statistics
+from trustrsi.gates.studies import ReferenceDecision, TrustRiskSummary, confirmation_statistics, harmonic_levels
+
+from .aggregation import binary_scores, unavailable
+
+
+def _paired_inputs(context):
+    name = context.benchmark.primary_metric
+    if getattr(context.benchmark, 'metric_directions', {}).get(name, 'higher') != 'higher':
+        return None
+    before, after = (binary_scores(rows, name) for rows in (context.before, context.after))
+    if before is None or after is None or tuple(before) != tuple(after):
+        return None
+    if not context.provenance.get('source_split_checked') or any(
+            execution.reused for execution in context.executions
+            if execution.role in ('initial', 'selected') and execution.repetition == 1):
+        return None
+    return tuple(before), tuple(after[key] - score for key, score in before.items()), sum(before.values())
+
+
+class PaceAudit:
+    """Fixed-bet log evidence for each prefix of a sealed task order."""
+
+    name = 't1-pace-evidence'
+
+    def evaluate(self, context):
+        inputs = _paired_inputs(context)
+        if inputs is None:
+            return unavailable('Requires a checked holdout with matching ordered binary scores')
+        ids, differences, _ = inputs
+        bet, alpha = 0.5, 0.05
+        path = list(accumulate(log1p(bet * difference) for difference in differences))
+        threshold = -log(alpha)
+        crossing = next((index for index, value in enumerate(path, 1) if value >= threshold), None)
+        return {'status': 'ok', 'task_ids': ids, 'denominator': len(ids), 'bet': bet, 'alpha': alpha,
+                'log_e': path[-1], 'log_e_by_prefix': path, 'log_threshold': threshold,
+                'first_crossing_pair': crossing, 'scope': 'retrospective_holdout_diagnostic'}
+
+
+class SageAudit:
+    """Paired wins, losses, regression and exact one-sided p-value."""
+
+    name = 't1-sage-regression'
+
+    def evaluate(self, context):
+        inputs = _paired_inputs(context)
+        if inputs is None:
+            return unavailable('Requires a checked holdout with matching ordered binary scores')
+        ids, differences, parent_successes = inputs
+        penalty = 1.0
+        return {'status': 'ok', 'task_ids': ids, 'denominator': len(ids), 'penalty': penalty,
+                **sage_statistics(differences, parent_successes, penalty)}
+
+
+class SgmAudit:
+    """A one-comparison lower bound on bounded paired gains."""
+
+    name = 't1-sgm-confirmation-bound'
+
+    def __init__(self, *, delta=0.05, horizon=1, round_index=1):
+        self.levels = harmonic_levels(delta, horizon)
+        if type(round_index) is not int or not 1 <= round_index <= horizon:
+            raise ValueError('Confirmation round must be inside the fixed horizon')
+        self.round_index = round_index
+
+    def evaluate(self, context):
+        inputs = _paired_inputs(context)
+        if inputs is None:
+            return unavailable('Requires a checked holdout with matching ordered binary scores')
+        ids, differences, _ = inputs
+        alpha = self.levels[self.round_index - 1]
+        mean_gain, bound = confirmation_statistics(differences, alpha)
+        return {'status': 'ok', 'task_ids': ids, 'denominator': len(ids), 'alpha': alpha,
+                'round': self.round_index, 'planned_cumulative_alpha': fsum(self.levels[:self.round_index]),
+                'mean_gain': mean_gain, 'hoeffding_lower_bound': bound,
+                'scope': 'bounded_gain_and_predeclared_budget_diagnostic'}
+
+
+@dataclass(frozen=True)
+class PromotionObservation:
+    """A native decision and the independent effect of the same candidate."""
+
+    decision_id: str
+    accepted: bool
+    independent_delta: float | None
+
+    def __post_init__(self):
+        require_digest(self.decision_id)
+
+
+class TrustAudit:
+    """Observed FER and TER using native decisions and independent scores."""
+
+    name = 't1-trust-observed-rates'
+
+    def evaluate(self, observations, *, tolerance=0.0):
+        observations = tuple(observations)
+        ids = [row.decision_id for row in observations]
+        if len(ids) != len(set(ids)):
+            raise ValueError('Cannot count a native decision twice')
+        result = TrustRiskSummary().evaluate(
+            (ReferenceDecision(row.accepted, row.independent_delta) for row in observations),
+            tolerance=tolerance)
+        return {**result, 'decision_ids': ids, 'tolerance': tolerance}
+
+
+class ReuseAudit:
+    """Observed false promotions among native promotions, on a sealed holdout."""
+
+    name = 't1-reuse-false-promotions'
+
+    def evaluate(self, observations):
+        empirical = TrustAudit().evaluate(observations)
+        rates = empirical['empirical_fer']
+        return {'observed_false_promotion_rate': {**rates,
+                    'denominator_definition': 'native promotions, false when independent paired gain <= 0'},
+                'decision_ids': empirical['decision_ids'], 'scope': 'empirical_heldout_estimate'}
+
+
+def native_promotion_observation(directory, context):
+    """Match a native event and its raw receipt to the two audited snapshots."""
+    inputs = _paired_inputs(context)
+    events_file = directory / 'events.json'
+    if inputs is None or not events_file.is_file():
+        return None
+    parent = context.snapshots['initial']['id']
+    candidate = context.snapshots['selected']['id']
+    if parent == candidate:
+        return None
+    fields = {'parent_id': parent, 'candidate_id': candidate}
+    matches = []
+    for event in json.loads(events_file.read_text()):
+        decision = event.get('decision', {})
+        if all(decision.get(key) == value for key, value in fields.items()):
+            sequence = event.get('native_sequence')
+            if type(sequence) is not int or sequence < 1:
+                raise ValueError('Invalid native decision sequence')
+            raw = directory / 'native' / 'trajectories' / f'{sequence:05d}-decision.json'
+            receipt = json.loads(raw.read_text())
+            if any(receipt.get(key) != decision[key] for key in (*fields, 'accepted')):
+                raise ValueError('Native decision and raw receipt differ')
+            matches.append((sequence, receipt['accepted'], raw))
+    if len(matches) != 1:
+        return None
+    sequence, accepted, raw = matches[0]
+    if type(accepted) is not bool:
+        raise ValueError('Native receipt must carry a Boolean decision')
+    _, differences, _ = inputs
+    records = sorted(raw.parent.glob('*.json'))
+    predecessors = [(path.name, sha256(path.read_bytes()).hexdigest())
+                    for path in records if path.name <= raw.name]
+    identity = content_digest((sequence, parent, candidate, predecessors))
+    return PromotionObservation(identity, accepted, sum(differences) / len(differences))
+
+
+class NativePromotionMetric:
+    """Expose a promotion statistic on the same passive audit path as other metrics."""
+
+    def __init__(self, directory, summary):
+        self.directory = directory
+        self.summary = summary
+        self.name = summary.name
+
+    def evaluate(self, context):
+        observation = native_promotion_observation(self.directory, context)
+        if observation is None:
+            return unavailable('No single native decision binds the exact audited parent and candidate')
+        return {'status': 'ok', 'independent_delta': observation.independent_delta,
+                'native_accepted': observation.accepted, **self.summary.evaluate((observation,))}

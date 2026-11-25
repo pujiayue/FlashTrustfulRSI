@@ -7,6 +7,19 @@ from trustrsi.benchmarks.dataset import PreparedDataset
 from trustrsi.core.results import JsonRecord, require_digest
 
 
+def confirmation_statistics(deltas, level):
+    mean_gain = fsum(deltas) / len(deltas)
+    return mean_gain, mean_gain - 2 * sqrt(log(1 / level) / (2 * len(deltas)))
+
+
+def harmonic_levels(delta, horizon):
+    if (type(delta) not in (int, float) or not 0 < delta < 1
+            or type(horizon) is not int or horizon < 1):
+        raise ValueError('Need fixed positive horizon and 0 < delta < 1')
+    harmonic = fsum(1 / i for i in range(1, horizon + 1))
+    return tuple(delta / (i * harmonic) for i in range(1, horizon + 1))
+
+
 @dataclass(frozen=True)
 class Confirmation(JsonRecord):
     schema = 'ftrsi.sgm-confirmation.v1'
@@ -29,23 +42,21 @@ class SgmBudget:
     name = 'sgm-harmonic-confirmations'
 
     def __init__(self, *, delta=0.05, horizon=10):
-        if type(delta) not in (int, float) or not 0 < delta < 1 or type(horizon) is not int or horizon < 1:
-            raise ValueError('Need fixed positive horizon and 0 < delta < 1')
+        self.levels = harmonic_levels(delta, horizon)
         self.delta, self.horizon = delta, horizon
 
     def evaluate(self, confirmations):
         history = tuple(confirmations)
         if len(history) > self.horizon or len({x.evidence_hash for x in history}) != len(history):
             raise ValueError('Confirmation budget exceeded or evidence reused')
-        harmonic = fsum(1 / i for i in range(1, self.horizon + 1))
         events, spent = [], []
         for index, trial in enumerate(history, 1):
             if events and trial.parent_id != events[-1]['selected_id']:
                 raise ValueError('Confirmation sequence changes the effective incumbent')
-            level = self.delta / (index * harmonic)
+            level = self.levels[index - 1]
             before = fsum(spent)
             spent.append(level)
-            lower = fsum(trial.deltas) / len(trial.deltas) - 2 * sqrt(log(1 / level) / (2 * len(trial.deltas)))
+            _, lower = confirmation_statistics(trial.deltas, level)
             accepted = lower > 0
             events.append({'confirmation': index, 'parent_id': trial.parent_id, 'candidate_id': trial.candidate_id,
                            'evidence_hash': trial.evidence_hash, 'alpha': level, 'lcb': lower,

@@ -7,6 +7,7 @@ from trustrsi.benchmarks.evoagentbench import reasoning_subset, software_subset
 from trustrsi.gates.statistical import Pace, Sage
 from trustrsi.gates.studies import ReuseFirewall, SgmBudget, TrustRiskSummary
 from trustrsi.metrics.t1.sequential import SequentialAudit
+from trustrsi.metrics.t1.gate_audit import NativePromotionMetric, PaceAudit, ReuseAudit, SageAudit, SgmAudit, TrustAudit
 from .studies import MatchedBudget, Repeatability
 from .studies.noise import NaturalNoiseStudy
 
@@ -43,6 +44,14 @@ def specs():
     yield PluginSpec(NaturalNoiseStudy.name, 'protocol', lambda _: NaturalNoiseStudy(), ('A05',), ('T1',), ('S1', 'S4'),
                      ('independent_holdout', 'utility_oracle', 'observed_noise_exposure'),
                      'Read-only study of independently recorded, non-adversarial noise arms')
+    for component, paper in ((PaceAudit, 'R02'), (SageAudit, 'A09'), (SgmAudit, 'arXiv:2510.10232')):
+        yield PluginSpec(component.name, 'metric', lambda _, cls=component: cls(), (paper,), ('T1',),
+                         ('S4',), ('paired_tasks', 'binary_labels', 'independent_holdout'),
+                         'Retrospective statistics over independent scored task pairs')
+    for summary, paper in ((ReuseAudit, 'arXiv:2609.33180'), (TrustAudit, 'arXiv:2611.10787')):
+        yield PluginSpec(summary.name, 'metric', lambda services, cls=summary: NativePromotionMetric(services.directory, cls()),
+                         (paper,), ('T1',), ('S4',), ('paired_tasks', 'binary_labels', 'independent_holdout'),
+                         'Empirical metric over a native decision and independent holdout')
     for component, paper in ((Pace, 'R02'), (Sage, 'A09')):
         yield PluginSpec(component.name, 'gate', lambda services, cls=component: cls(**services.config),
                          (paper,), ('T1',), ('S3',), ('binary_labels', 'independent_holdout', 'native_opro_single_commit'),
