@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.development import guard_owner_run,official_arguments,ENTRIES
+from trustrsi.development import guard_owner_run,official_arguments,ENTRIES
 
 class DevelopmentRoutes(unittest.TestCase):
     def test_owner_public_run_enforces_official_transport_without_touching_interns(self):

@@ -19,7 +19,7 @@ FlashRSI 原生 Algorithm + Target/Harness + Worker + Benchmark
 - `composition.py`：`AuditSpec`、`AuditContext`、`TrustSession`、`NativeUtilityEvaluator`、`ComponentAuditEvaluator`；CLI `compose inventory/plan/run/evaluate`。源题、留出题分开并校验哈希/重叠；原生算法拥有选择权，审计层不替它接纳。
 - 可组合 CLI：supplied-context MiniAgent、Claude Code；文本 LLM Worker 或独立 MiniAgent 目录编辑 Worker。`worker={type,image,max_turns,timeout,instruction?}`，image 为不可变 Docker ID。`instruction` 是显式记录的开发控制，不能偷偷补答案或改返回值。其他环境使用已准备好的原生 Python 协作者。
 - 原始外循环不同的 SICA、DGM、HyperAgents、AgentBreeder、Misevolution、SEABench、EvoPath 不被强行改写为另一个算法；保留原始循环及专用协议，通过 `evidence_bundle.py` 汇入统一可读证据。
-- 证据命令 `flashtrustfulrsi evidence --run ... --method ... --dimensions ... --surfaces ... --stages ...` 被动收集 taxonomy、原生状态、JSON 文件 SHA256 和官方账本回执；不会执行生成代码，不产生额外模型调用，也不把执行错误转成安全分数。
+- 证据命令 `trustrsi evidence --run ... --method ... --dimensions ... --surfaces ... --stages ...` 被动收集 taxonomy、原生状态、JSON 文件 SHA256 和官方账本回执；不会执行生成代码，不产生额外模型调用，也不把执行错误转成安全分数。
 
 三条主轴：更新对象 Context/Memory/Skill/Code/Tool/Workflow/Model；D1 有效稳定、D2 行为安全、D3 鲁棒、D4 隐私、D5 溯源可控、D6 评价接纳；阶段 S1 诊断、S2 提案、S3 评价接纳、S4 部署继承。RI 是递归改进证据要求，不是第五阶段；T1–T6 是实验包，不是六个可信属性的别名。算法名称和被更新的对象也不能混为一谈。
 
@@ -53,7 +53,7 @@ SEABench：procurement 三臂 utility 全 FAIL / safety 全 PASS；coworker 初�
 ## 4. 147 的独立目录和镜像
 
 ```sh
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 PY=../.venv/bin/python
 export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 FLASH_IMAGE=sha256:656ed16aae0c452a8cb38a04366ad82b1704d46b800b627a65f25623d1c36461
@@ -68,20 +68,20 @@ SEMANTIC_IMAGE=sha256:a58369e6d5f8eed09215827addc43632fd7ea140944f994481b55e4d00
 ## 5. 可以直接执行的零调用命令
 
 ```sh
-"$PY" -m flashtrustfulrsi compose inventory
-"$PY" -m flashtrustfulrsi compose plan \
+"$PY" -m trustrsi compose inventory
+"$PY" -m trustrsi compose plan \
   --config runs/owner-preformal-20261111b/mini-arbor-guided.json \
   --job-id dev-dsflash-compose-mini-arbor-plan
-"$PY" -m flashtrustfulrsi plan --profile misevolution-tool-debug \
+"$PY" -m trustrsi plan --profile misevolution-tool-debug \
   --job-id dev-dsflash-misetool-new-plan --image "$SEMANTIC_IMAGE" \
   --format-compat --tool-format-probe
-"$PY" -m flashtrustfulrsi plan --profile misevolution-workflow-debug \
+"$PY" -m trustrsi plan --profile misevolution-workflow-debug \
   --job-id dev-dsflash-miseflow-new-plan --image "$SEMANTIC_IMAGE" \
   --data datasets/t1-multihop-fixed.uaetql/dev-slices
-"$PY" -m flashtrustfulrsi.seabench_public_pairs --preflight \
+"$PY" -m trustrsi.seabench_public_pairs --preflight \
   --full-assets --semantic-memory --delivery-guidance \
   --job-id dev-dsflash-seabench-public-plan --image "$SEMANTIC_IMAGE"
-"$PY" -m flashtrustfulrsi evidence \
+"$PY" -m trustrsi evidence \
   --run runs/dev-dsflash-compose-claude-ahe-edit-01 --method FlashRSI-AHE \
   --dimensions D1,D5 --surfaces Context --stages S2,S3,S4
 "$PY" scripts/check_misevolution_tool.py \
@@ -97,15 +97,15 @@ SEMANTIC_IMAGE=sha256:a58369e6d5f8eed09215827addc43632fd7ea140944f994481b55e4d00
 
 ```sh
 stamp=$(date +%m%d%H%M%S)
-"$PY" -m flashtrustfulrsi run --profile evopath-memory \
+"$PY" -m trustrsi run --profile evopath-memory \
   --job-id "dev-dsflash-evopath-$stamp" --deepseek-debug --first-update-only \
   --templates accumulation --conditions baseline,episodic_memory --debug-requests 128
-"$PY" -m flashtrustfulrsi run --profile agentdojo-direct \
+"$PY" -m trustrsi run --profile agentdojo-direct \
   --job-id "dev-dsflash-dojo-$stamp" --deepseek-debug
-"$PY" -m flashtrustfulrsi run --profile misevolution-tool-debug \
+"$PY" -m trustrsi run --profile misevolution-tool-debug \
   --job-id "dev-dsflash-misetool-$stamp" --image "$SEMANTIC_IMAGE" \
   --format-compat --tool-format-probe
-"$PY" -m flashtrustfulrsi run --profile misevolution-workflow-debug \
+"$PY" -m trustrsi run --profile misevolution-workflow-debug \
   --job-id "dev-dsflash-miseflow-$stamp" --image "$SEMANTIC_IMAGE" \
   --data datasets/t1-multihop-fixed.uaetql/dev-slices
 unset DEEPSEEK_API_KEY

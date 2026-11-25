@@ -5,7 +5,7 @@
 1. 在research/trustworthiness对应T1–T5主属性目录新增一篇JSONL，填46列并通过scripts/validate_research.py；原论文事实与本库新设计分开。
 2. 选择组件身份。`metric` 计算指标，`report` 汇总证据，`protocol` 组织对照，`attack`、`defense`、`gate` 改变实验条件，`benchmark` 提供任务和判定，`harness` 补执行和环境能力。
 3. 若只需已有Trajectory/快照，不要新增Benchmark、Harness或RSI算法。
-4. 写一个模块，导出PluginSpec；参照examples/plugins/paired_regression。entry point名称组固定为`flashtrustfulrsi.plugins`，其值是`your_package:SPEC`。
+4. 写一个模块，导出PluginSpec；参照examples/plugins/paired_regression。entry point名称组固定为`trustrsi.plugins`，其值是`your_package:SPEC`。
 5. `pip install -e 你的插件目录`后catalog自动发现；重名会报错。第三方插件本身是执行代码，只安装团队可信包。
 6. `check`核对requires；true/false/null分别表示声明具备/不具备/未知。它不是实际能力证明。
 7. 通过 `audit_plugins()` 向 `TrustSession` 注入只读指标和报告。攻击、防御和接纳门仍需要实际执行点。

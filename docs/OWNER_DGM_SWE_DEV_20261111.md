@@ -12,7 +12,7 @@
 ## 147 只读核验（不会调用 API）
 
 ```sh
-TEAM=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev
+TEAM=/new_disk1/jiayue_pu/TrustRSI_team_dev
 RESOURCE="$TEAM/owner/repo"
 RC="$TEAM/owner/preformal-candidate-20261111g2"
 PY="$TEAM/owner/.venv/bin/python"
@@ -32,7 +32,7 @@ sha256sum "$RESOURCE/runs/owner-preformal-20261111f/dgm-swe-dev-evidence.tar.gz"
 仅负责人按需执行；不要复用已完成 job ID、覆盖旧目录或修改 qky/wzh 工作树。评分材料只给评分进程，不传给模型。先在交互 shell 安全地输入 `DEEPSEEK_API_KEY` 并 `export`；不要将 Key 写入历史、命令行或文件。下方作业调用预算上限100次，并不代表需要用满。
 
 ```sh
-TEAM=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev
+TEAM=/new_disk1/jiayue_pu/TrustRSI_team_dev
 RESOURCE="$TEAM/owner/repo"
 RC="$TEAM/owner/preformal-candidate-20261111g2"
 PY="$TEAM/owner/.venv/bin/python"
@@ -40,13 +40,13 @@ SPY="$TEAM/owner/runtime-deps-20261107/agentbreeder/bin/python"
 JOB=dev-dsflash-dgm-swe-2123-NEW  # 每次换一个不存在的名字
 AGENT_IMAGE=sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836
 SWE_IMAGE=sha256:ccfdfe3a11d22c24a63b8c3785abd213a4fac3fe7a8f3015fd3589c4792a65fd
-PYTHONPATH="$RC/src:$TEAM/owner/method-site" "$PY" -m flashtrustfulrsi.dgm_swe_debug \
+PYTHONPATH="$RC/src:$TEAM/owner/method-site" "$PY" -m trustrsi.dgm_swe_debug \
   --source "$RESOURCE/upstream/dgm-sol" --task "$RESOURCE/runs/owner-preformal-20261111f/swe-dev-one.json" \
   --baseline "$RESOURCE/runs/owner-preformal-20261111f/marshmallow-dev-base.tar" \
   --output "$RESOURCE/runs/$JOB" --image "$AGENT_IMAGE" --job-id "$JOB"
 unset DEEPSEEK_API_KEY
 SWE_PATH="$RC/src:$RESOURCE/runs/owner-preformal-20261111f/swe-overlay:$RESOURCE/runs/owner-preformal-20261111f/swe-bench-dc4c087"
-PYTHONPATH="$SWE_PATH" "$SPY" -m flashtrustfulrsi.dgm_swe_score \
+PYTHONPATH="$SWE_PATH" "$SPY" -m trustrsi.dgm_swe_score \
   --task "$RESOURCE/runs/owner-preformal-20261111f/swe-dev-one.json" \
   --output "$RESOURCE/runs/$JOB-score" --image "$SWE_IMAGE" --arm candidate \
   --patch "$RESOURCE/runs/$JOB/candidate.patch"

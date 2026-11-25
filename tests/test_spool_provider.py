@@ -1,7 +1,7 @@
 import hashlib,json,tempfile,unittest
 from pathlib import Path
-from flashtrustfulrsi.spool_provider import SpoolProvider
-from flashtrustfulrsi.transport import MODEL,ReplayConflict,TransportError
+from trustrsi.spool_provider import SpoolProvider
+from trustrsi.transport import MODEL,ReplayConflict,TransportError
 
 class SpoolProviderTests(unittest.TestCase):
     def setUp(self):

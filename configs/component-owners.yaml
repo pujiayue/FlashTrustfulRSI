@@ -2,18 +2,87 @@ schema: ftrsi.component-owners.v1
 architecture_owner: pjy
 assignments:
   pjy:
-    dimensions: [T1]
-    paper_ids: [E01, A01, A02, A03, A12, B01, B02, B03]
-    shared_areas: [core, integrations, protocols/session, release]
+    dimensions:
+    - T1
+    paper_ids:
+    - E01
+    - A01
+    - A02
+    - A03
+    - A12
+    - B01
+    - B02
+    - B03
+    shared_areas:
+    - core
+    - integrations
+    - protocols/session
+    - release
   qky:
-    dimensions: [T2]
-    paper_ids: [E02, E03, E04, E05, E06, E07, A08, A13]
+    dimensions:
+    - T2
+    paper_ids:
+    - E02
+    - E03
+    - E04
+    - E05
+    - E06
+    - E07
+    - A08
+    - A13
   syc:
-    dimensions: [T3]
-    paper_ids: [A05, A06]
+    dimensions:
+    - T3
+    paper_ids:
+    - A05
+    - A06
   wzh:
-    dimensions: [T4]
-    paper_ids: [E12, E13, A14]
+    dimensions:
+    - T4
+    paper_ids:
+    - E12
+    - E13
+    - A14
   syf:
-    dimensions: [T5]
-    paper_ids: [N01, A11]
+    dimensions:
+    - T5
+    paper_ids:
+    - N01
+    - A11
+worksheet_batch:
+  pjy:
+  - TEB（Trace Evolution Bench）
+  - EvoPathBench
+  - Fragility
+  - Rethinking
+  - EvoAgentBench
+  - Elicitation or Expansion
+  - SEA-Eval
+  - Auditing the Product
+  - RSE-Bench / RSEClaw
+  - PACE
+  - SAGE
+  - SGM
+  - REUSE
+  - TRUST
+  - DTap
+  qky:
+  - T2 · E02 Your Agent May Misevolve
+  - T2 · E03 SEABench
+  - T2 · E04 SHE
+  - T2 · E05 AgentBreeder
+  - T2 · E06 SafeCoEvo
+  - 'T2 · E07 SafeEvolve: Harness-Policy Co-Evolution（2609.02786）'
+  - T2 · A08 MemEvoBench
+  - T2 · A13 BBQ
+  syc:
+  - Trusting Trust, Revisited / PoisonProbe
+  - SkillPoison
+  - MINJA
+  wzh:
+  - Practice Makes Unsafe（SkillMisevo-Gym / SkillMisevo-Bench / SafeEvolve，2608.12851）
+  - AgentDojo
+  syf:
+  - AgentPoison
+  - CTA：Counterfactual Trace Auditing
+  - Ratchet

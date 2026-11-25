@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.cim_formal import mix_labels
+from trustrsi.cim_formal import mix_labels
 
 class CIMLabelsTests(unittest.TestCase):
     def test_native_priority_and_mixture(self):

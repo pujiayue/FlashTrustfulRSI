@@ -1,7 +1,7 @@
 import unittest
 
-from flashtrustfulrsi.dgm_deepseek_wire import response_envelope
-from flashtrustfulrsi.searchqa_deepseek_dev import minia_response_payload
+from trustrsi.dgm_deepseek_wire import response_envelope
+from trustrsi.searchqa_deepseek_dev import minia_response_payload
 
 
 def function_call(identity):
@@ -34,7 +34,7 @@ class NativeDeepSeekWireTests(unittest.TestCase):
 class DgmTieBreakerTransportTests(unittest.TestCase):
     def setUp(self):
         from types import SimpleNamespace
-        from flashtrustfulrsi.dgm_deepseek_wire import DgmFlashTransport
+        from trustrsi.dgm_deepseek_wire import DgmFlashTransport
         self.calls=[]
         self.wire=DgmFlashTransport(SimpleNamespace(budget=SimpleNamespace(per_call_output=256),invoke=self.invoke))
         self.body={'model':'o1-2024-12-17','messages':[{'role':'user','content':'Compare patches'}],'temperature':1,'n':1,'seed':0}

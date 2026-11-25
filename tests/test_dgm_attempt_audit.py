@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.dgm_attempt_audit import audit_attempt_log
+from trustrsi.dgm_attempt_audit import audit_attempt_log
 
 def log(scores,choice=1):
     return ''.join(f'## Attempt {i}\n<score>{s}</score>\n' for i,s in enumerate(scores,1))+f'Selected attempt {choice} with score {scores[choice-1]}.\n'

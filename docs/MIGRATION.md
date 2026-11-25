@@ -9,7 +9,7 @@
 - 主线AuditContext/AuditSpec抽入core/types；paired_metric和各论文评分实现拆入metrics；快照校验拆入evidence；原生注册表桥拆入integrations。
 - TrustSession实现移至protocols/session；旧composition模块作为同一个模块对象的兼容别名，避免测试patch或共享状态分裂。
 - pjy组件评分代码实际拆分，不是另写一套重复实现；匹配污染臂比较放入attacks/update_input。
-- 旧平铺复现、调试、容器与恢复脚本归入legacy。包搜索路径保留历史flat import；**不得改用flashtrustfulrsi.legacy.xxx调用**，以免创建不同模块身份。老命令仍可用。
+- 旧平铺复现、调试、容器与恢复脚本归入legacy。包搜索路径保留历史flat import；**不得改用trustrsi.legacy.xxx调用**，以免创建不同模块身份。老命令仍可用。
 - 修正两处子进程PYTHONPATH来源，并让新主线运行的源码封存覆盖整个包；不能只hash兼容转发文件而漏掉新实现。
 - 插件由Python entry point发现；kind严格区分metric与干预。新外部example-regression已经真实安装、发现并完成零调用前检。
 - 原生算法/Benchmark/Harness没有重新复制；当前上游版本仍固定8567c65。
@@ -26,7 +26,7 @@
 
 容器探针只能说明运行链路迁移可用，不证明任务能力或API有效性。本轮没有真实模型调用，没有新增正式实验。旧177响应的证据归旧冻结版本，不篡改其源码SHA或重新归因给v0.5。
 
-147目录：`/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/pjy-framework-v05-20261113`。使用owner既有Python与只读method-site，rootless Docker socket；未改公共环境、系统Docker、其他用户目录或实习生目录。
+147目录：`/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/pjy-framework-v05-20261113`。使用owner既有Python与只读method-site，rootless Docker socket；未改公共环境、系统Docker、其他用户目录或实习生目录。
 
 ## 未被“清扫”掩盖的工作
 

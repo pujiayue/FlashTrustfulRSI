@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from flashtrustfulrsi.deepseek_anthropic import DeepSeekAnthropicProvider, MESSAGES_URL, stream_message, normalize_native_messages
-from flashtrustfulrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
-from flashtrustfulrsi.transport import ReplayConflict, TransportError
+from trustrsi.deepseek_anthropic import DeepSeekAnthropicProvider, MESSAGES_URL, stream_message, normalize_native_messages
+from trustrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
+from trustrsi.transport import ReplayConflict, TransportError
 
 
 class AnthropicTransportTests(unittest.TestCase):

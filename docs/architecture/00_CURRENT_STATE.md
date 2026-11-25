@@ -1,9 +1,9 @@
 # vNext 改动前现状
 
-本次起点为 147 已发布的 FlashTrustfulRSI `222bdeea63d564afe435580fb6609bdf7cd6d565`，包版本 `0.5.0a1`。`235828c` 是它的直接父提交，也是 AIME 扩窗的历史代码版本。新增功能在 `dev/vnext-phase0-4` 开发。
+本次起点为 147 已发布的 TrustRSI `222bdeea63d564afe435580fb6609bdf7cd6d565`，包版本 `0.5.0a1`。`235828c` 是它的直接父提交，也是 AIME 扩窗的历史代码版本。新增功能在 `dev/vnext-phase0-4` 开发。
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py, cli.py             公共导入与命令入口
 ├── core/                     AuditContext、PluginSpec、发现、能力预检、分类
 ├── integrations/flashrsi/    原生工厂、事件、快照及轨迹适配
@@ -54,7 +54,7 @@ flowchart LR
 2026-11-24 从两端团队 `main` 的 `a769b7b2b20f7acbbff79f68826edd8c7813c410` 开始，包版本 `0.5.0a1`。上游 gitlink 与两个锁文件均固定 `8567c65`。`.gitmodules` 指向 FlashRSI 官方仓库。本地 gitlink 目录未初始化，测试实际导入两个独立签出的 `flashrsi/__init__.py`，并用 `git rev-parse` 校对所在签出。完整版号分别是 `8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f` 和 `560f02dfaa415be808647ae4c70d149423879cba`。两版测试各 274 通过、33 跳过，均回放 84 组既有 T1 审计。
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py, framework.py
 ├── core/                      PluginSpec、角色契约、结果、能力、权限
 ├── integrations/flashrsi/     版本、工厂、快照、原生事件和轨迹

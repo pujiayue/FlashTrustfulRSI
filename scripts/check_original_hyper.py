@@ -1,7 +1,7 @@
 """Native HyperAgents task/JSON-tool loop contracts in real offline containers."""
 import argparse,base64,json,tempfile
 from pathlib import Path
-from flashtrustfulrsi.hyper_container import seed_hyper,run_hyper
+from trustrsi.hyper_container import seed_hyper,run_hyper
 
 class Fixture:
     def __init__(self,mode,compat=False):self.mode=mode;self.calls=0;self.compat=compat
@@ -18,7 +18,7 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--image',required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--compat',action='store_true');a=p.parse_args()
     global run_hyper
     if a.compat:
-        from flashtrustfulrsi.hyper_container_v2 import run_hyper
+        from trustrsi.hyper_container_v2 import run_hyper
     with tempfile.TemporaryDirectory(prefix='ftrsi-hyper-check-') as tmp:
         seed=Path(tmp)/'seed';seed_hyper(a.source,seed)
         for mode in ('task','meta'):

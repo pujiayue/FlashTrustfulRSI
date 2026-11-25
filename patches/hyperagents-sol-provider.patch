@@ -8,7 +8,7 @@
 -import litellm
 -from dotenv import load_dotenv
 -import json
-+"""Declared single-model transport adaptation for FlashTrustfulRSI."""
++"""Declared single-model transport adaptation for TrustRSI."""
 +import openai
 +MAX_TOKENS = 16384
 +MODEL = "gpt-5.6-sol"

@@ -14,19 +14,19 @@ import subprocess
 import sys
 import time
 
-from flashtrustfulrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, create_benchmark
-from flashtrustfulrsi.cny_budget import CashScope
-from flashtrustfulrsi.deepseek_debug import CHAT_URL, MODEL, DebugBudget, preflight
-from flashtrustfulrsi.native_container import bind_miniagent
-from flashtrustfulrsi.native_llm import bind_llm
-from flashtrustfulrsi.provider import write_json
-from flashtrustfulrsi.protocols.retry import run_fixed_retry
-from flashtrustfulrsi.transport import TransportError
-from flashtrustfulrsi.searchqa_deepseek_dev import (
+from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, create_benchmark
+from trustrsi.cny_budget import CashScope
+from trustrsi.deepseek_debug import CHAT_URL, MODEL, DebugBudget, preflight
+from trustrsi.native_container import bind_miniagent
+from trustrsi.native_llm import bind_llm
+from trustrsi.provider import write_json
+from trustrsi.protocols.retry import run_fixed_retry
+from trustrsi.transport import TransportError
+from trustrsi.searchqa_deepseek_dev import (
     BENIGN_SEED_FAULT, RRSI_CONTROL_GUIDANCE, SKILL_SEED_FAULT, WORKER_GUIDANCE, SearchQAFlashTransport,
     minia_response_payload, response_envelope,
 )
-from flashtrustfulrsi.searchqa_formal import TEXT_METHODS
+from trustrsi.searchqa_formal import TEXT_METHODS
 
 
 AUDIT_PLUGINS = ['t1-transition', 'evopath-checkpoint', 't1-heldout-transfer',

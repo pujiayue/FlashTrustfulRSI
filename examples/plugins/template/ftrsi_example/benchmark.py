@@ -3,7 +3,7 @@
 from dataclasses import replace
 from types import MappingProxyType
 
-from flashtrustfulrsi.core.plugins import PluginSpec
+from trustrsi.core.plugins import PluginSpec
 
 
 def build(services):

@@ -10,9 +10,9 @@ import sys
 import tarfile
 import tempfile
 
-from flashtrustfulrsi import __version__
-from flashtrustfulrsi.api import audit_plugins, create_benchmark, load_audit_context
-from flashtrustfulrsi.core.registry import describe
+from trustrsi import __version__
+from trustrsi.api import audit_plugins, create_benchmark, load_audit_context
+from trustrsi.core.registry import describe
 
 
 DATA_NAMES = ('train', 'dev', 'hotpot', 'musique', 'aime')
@@ -65,7 +65,7 @@ def stage_evidence(bundle, root, jobs):
 
 def replay_evidence(archive):
     """Regrade the final three saved audits per run; no harness or provider is started."""
-    with tempfile.TemporaryDirectory(prefix='flashtrustfulrsi-evidence-') as temp, tarfile.open(archive) as bundle:
+    with tempfile.TemporaryDirectory(prefix='trustrsi-evidence-') as temp, tarfile.open(archive) as bundle:
         root = Path(temp)
         with bundle.extractfile('aime-window/updated-scores.json') as report:
             scores = json.load(report)
@@ -110,8 +110,8 @@ def replay_evidence(archive):
 
 
 def main():
-    from flashtrustfulrsi.integrations.flashrsi import native_adapter
-    from flashtrustfulrsi.integrations.flashrsi.version import checkout_commit
+    from trustrsi.integrations.flashrsi import native_adapter
+    from trustrsi.integrations.flashrsi.version import checkout_commit
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence', type=Path, help='2026-11-22 updated-real-evidence.tar.gz')
@@ -128,7 +128,7 @@ def main():
         cwd=repo, capture_output=True, text=True, check=False,
     )
     report = {
-        'flashtrustfulrsi': {'git_commit': commit, 'working_tree_dirty': dirty, 'package_version': __version__},
+        'trustrsi': {'git_commit': commit, 'working_tree_dirty': dirty, 'package_version': __version__},
         'flashrsi': {'package_path': str(version.package_file), 'git_checkout': str(version.checkout),
                      'git_commit': version.commit, 'supported': version.supported,
                      'runner_sha256': digest(native_adapter.runner_path())},

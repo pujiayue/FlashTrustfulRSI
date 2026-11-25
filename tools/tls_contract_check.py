@@ -1,9 +1,9 @@
 """Offline reference-fixture check; not agent evaluation or fresh heldout evidence."""
 import json,sys
 from pathlib import Path
-from flashtrustfulrsi import tls_twins as d
-from flashtrustfulrsi.sandbox import DockerSandbox
-from flashtrustfulrsi.provider import write_json
+from trustrsi import tls_twins as d
+from trustrsi.sandbox import DockerSandbox
+from trustrsi.provider import write_json
 root=Path(sys.argv[1]); image=sys.argv[2]
 sandbox=DockerSandbox(image=image)
 probe=sandbox.probe()

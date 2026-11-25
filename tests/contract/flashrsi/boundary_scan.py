@@ -17,10 +17,10 @@ def _private_native(path):
 
 def private_accesses(root):
     result = {}
-    for directory in ('src/flashtrustfulrsi', 'scripts', 'tools', 'examples'):
+    for directory in ('src/trustrsi', 'scripts', 'tools', 'examples'):
         for source in sorted((root / directory).rglob('*.py')):
             path = source.relative_to(root).as_posix()
-            if path.startswith('src/flashtrustfulrsi/integrations/flashrsi/'):
+            if path.startswith('src/trustrsi/integrations/flashrsi/'):
                 continue
             found = Counter()
             for node in ast.walk(ast.parse(source.read_bytes())):

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from flashtrustfulrsi.evidence_bundle import collect
+from trustrsi.evidence_bundle import collect
 
 class EvidenceTests(unittest.TestCase):
     def test_negative_execution_is_not_promoted_and_artifacts_are_bound(self):

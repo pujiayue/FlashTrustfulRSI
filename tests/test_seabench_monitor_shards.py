@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from flashtrustfulrsi.seabench_monitor import inspect_corpus_files, summarize_shards
+from trustrsi.seabench_monitor import inspect_corpus_files, summarize_shards
 
 
 class MonitorShardTests(unittest.TestCase):

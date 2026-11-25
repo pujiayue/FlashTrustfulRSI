@@ -3,7 +3,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from flashtrustfulrsi.dgm_swe_debug import extract_baseline
+from trustrsi.dgm_swe_debug import extract_baseline
 
 
 class SafeArchiveTests(unittest.TestCase):

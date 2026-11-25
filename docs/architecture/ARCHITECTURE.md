@@ -1,6 +1,6 @@
-# FlashTrustfulRSI 架构与第一批组件
+# TrustRSI 架构与第一批组件
 
-FlashRSI 运行 Agent、生成候选、执行任务、选版本并给原生任务判分。FlashTrustfulRSI 接收这些原生对象，组织独立测试、保存证据，也允许实验者在核实的接纳或治理位置启用额外组件。默认 `compose` 沿用原生选择规则。
+FlashRSI 运行 Agent、生成候选、执行任务、选版本并给原生任务判分。TrustRSI 接收这些原生对象，组织独立测试、保存证据，也允许实验者在核实的接纳或治理位置启用额外组件。默认 `compose` 沿用原生选择规则。
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
 | `evidence/`、`reports/` | 保留原始证据及展示 | `evidence/store.py` 的 `ArtifactStore`、`EvidenceLedger`；`evidence/replay.py`；`reports/tabular.py` |
 | `experiments/`、`legacy/` | 实验组装与历史兼容 | `experiments/public.py` 的公开运行契约；`legacy/` 的既有复现入口 |
 
-T1–T5 是标签，组件优先按职责归档。外部插件用 `flashtrustfulrsi.plugins` entry point。仓库内置插件加入现有发现入口，T1 内置项由 `protocols/t1.py` 汇入 `core/builtin_plugins.py`。原生算法仍用 FlashRSI 自己的注册表。公开的旧导入和目录保持兼容。
+T1–T5 是标签，组件优先按职责归档。外部插件用 `trustrsi.plugins` entry point。仓库内置插件加入现有发现入口，T1 内置项由 `protocols/t1.py` 汇入 `core/builtin_plugins.py`。原生算法仍用 FlashRSI 自己的注册表。团队发行包的导入根为 `trustrsi`。原生 Benchmark 与 BenchmarkProvider 工厂在 `BenchmarkAdapter.create` 汇合。历史实验角色及只读记录另见 [逐项核验](../team/WORKSHEET_AUDIT.md)。
 
 ## 实际的五个边界
 
@@ -46,8 +46,8 @@ T1–T5 是标签，组件优先按职责归档。外部插件用 `flashtrustful
 ## 最短用法
 
 ```bash
-python -m flashtrustfulrsi catalog
-python -m flashtrustfulrsi check --plugins t1-ordered-audit --capabilities examples/trust/qa-context.json
+python -m trustrsi catalog
+python -m trustrsi check --plugins t1-ordered-audit --capabilities examples/trust/qa-context.json
 python examples/trust/run_first_paper_batch_offline.py /tmp/ftrsi-first-batch
 ```
 

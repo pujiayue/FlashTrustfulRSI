@@ -1,13 +1,13 @@
 import os
 
-from flashtrustfulrsi.api import create_benchmark
-from flashtrustfulrsi.integrations.flashrsi import native_inventory
+from trustrsi.api import create_benchmark
+from trustrsi.integrations.flashrsi import native_inventory
 from .fixtures import NativeContract
 
 
 class NativeBenchmarkTests(NativeContract):
     def test_original_registry_inventory_and_legacy_factory(self):
-        from flashtrustfulrsi.benchmarks.subset import FixedSubset
+        from trustrsi.benchmarks.subset import FixedSubset
 
         expected_commit = os.environ.get('FTRSI_CONTRACT_COMMIT')
         inventories = {'8567c65': (13, 30, 7), '560f02d': (14, 31, 8)}

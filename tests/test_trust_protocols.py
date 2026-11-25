@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.trust_protocols import plan,PROTOCOLS
+from trustrsi.trust_protocols import plan,PROTOCOLS
 class TrustContractsTest(unittest.TestCase):
  def test_missing_is_not_safe_or_supported(self):
   row=plan({},['E03'])['protocols'][0]

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from flashtrustfulrsi.integrations.flashrsi import FlashRSICompatibilityError
-from flashtrustfulrsi.integrations.flashrsi.version import imported_version
+from trustrsi.integrations.flashrsi import FlashRSICompatibilityError
+from trustrsi.integrations.flashrsi.version import imported_version
 from .fixtures import NativeContract
 
 
@@ -22,7 +22,7 @@ class VersionTests(NativeContract):
 
 
 class ExportedVersionTests(unittest.TestCase):
-    @patch('flashtrustfulrsi.integrations.flashrsi.version.import_module')
+    @patch('trustrsi.integrations.flashrsi.version.import_module')
     def test_source_export_does_not_inherit_application_git_identity(self, import_native):
         import tempfile
         from pathlib import Path

@@ -6,9 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flashtrustfulrsi.api import AuditSchedule, AuditSpec, Services, TrustSession, audit_plugins, create_plugin
-from flashtrustfulrsi.metrics.t1 import pass_at_k
-from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
+from trustrsi.api import AuditSchedule, AuditSpec, Services, TrustSession, audit_plugins, create_plugin
+from trustrsi.metrics.t1 import pass_at_k
+from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
 
 
 class EvidenceMathTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def collaborators(self, algorithm_name, seed):
         from flashrsi.core import Agent, Trajectory
         from flashrsi.runner import _ALGORITHMS
-        from flashtrustfulrsi.api import create_benchmark
+        from trustrsi.api import create_benchmark
 
         class LocalTarget(Agent):
             name = 't1-local-test'
@@ -97,7 +97,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         return algorithm, target
 
     async def test_native_opro_and_ace_share_both_benchmarks_and_metrics(self):
-        from flashtrustfulrsi.api import create_benchmark, load_audit_context
+        from trustrsi.api import create_benchmark, load_audit_context
 
         plugins = ['t1-transition', 'evopath-checkpoint', 't1-heldout-transfer', 't1-attempt-coverage',
                    't1-utility-cost', 't1-claim-evidence']
@@ -131,7 +131,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 Repeatability().evaluate([receipts[0], receipts[0]])
 
     async def test_source_overlap_blocks_before_evolution(self):
-        from flashtrustfulrsi.api import create_benchmark
+        from trustrsi.api import create_benchmark
 
         algorithm, target = self.collaborators('opro', 42)
         audit = AuditSpec('overlap', {'name': 'hotpotqa', 'data_path': {'test': self.hotpot_train}})
@@ -141,8 +141,8 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((session.directory / 'native').exists())
 
     async def test_fixed_retry_selects_on_dev_and_applies_frozen_policy(self):
-        from flashtrustfulrsi.api import create_benchmark
-        from flashtrustfulrsi.protocols.retry import run_fixed_retry
+        from trustrsi.api import create_benchmark
+        from trustrsi.protocols.retry import run_fixed_retry
 
         dev_file = self.write_split('dev', [self.hotpot('choose', 'retry strategy development')])
         source = create_benchmark({**self.source_config, 'data_path': {'train': self.hotpot_train, 'dev': dev_file}})
@@ -162,8 +162,8 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_three_benchmark_audit_uses_native_math_denominator(self):
         from dataclasses import replace
         from flashrsi.core import Trajectory
-        from flashtrustfulrsi.api import create_benchmark
-        from flashtrustfulrsi.protocols.retry import run_fixed_retry
+        from trustrsi.api import create_benchmark
+        from trustrsi.protocols.retry import run_fixed_retry
 
         four = [dict(id=i, problem=f'What is {i} plus 1?', answer=i + 1) for i in range(4)]
         number_tasks = self.write_split('aime', four)

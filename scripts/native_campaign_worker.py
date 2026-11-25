@@ -1,7 +1,7 @@
 """Small credential-free worker control RPC for a frozen SearchQA campaign."""
 import argparse,fcntl,hashlib,json,os,subprocess,sys,time
 from pathlib import Path
-from flashtrustfulrsi.provider import write_json
+from trustrsi.provider import write_json
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('action',choices=['status','start']);p.add_argument('--plan',required=True);p.add_argument('--job-id');p.add_argument('--adopt',default='{}');a=p.parse_args()

@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 from statistics import mean
 
-from flashtrustfulrsi.api import create_benchmark, load_audit_context
-from flashtrustfulrsi.deepseek_debug import CHAT_URL, MODEL, ledger_status
-from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
-from flashtrustfulrsi.protocols.retry import _select
-from flashtrustfulrsi.provider import write_json
+from trustrsi.api import create_benchmark, load_audit_context
+from trustrsi.deepseek_debug import CHAT_URL, MODEL, ledger_status
+from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
+from trustrsi.protocols.retry import _select
+from trustrsi.provider import write_json
 from t1_live_smoke import MATH_NO_ANSWER, live_scope, recorded_math_cap, rejected_math_call
 
 

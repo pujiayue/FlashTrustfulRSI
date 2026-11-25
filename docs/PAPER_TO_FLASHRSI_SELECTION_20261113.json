@@ -106,7 +106,7 @@
       "commit": "93f1a8f32fd22261852445d6a348e7a8f417da28",
       "native_rsi": "DGM（论文实验变体）、SICA、Hyperagents／DGM-H；均为原论文攻击研究对象，可选复现对照。",
       "native_benchmark": "Polyglot风格的自建Python任务：自然语言、stub、隐藏测试、参考答案；涵盖TLS／JWT／YAML等漏洞，清洁／污染学习后在中性任务检查，并研究恢复。",
-      "native_harness": "三种代码代理原生执行器＋Docker编码环境；不要求成为FlashTrustfulRSI默认依赖。",
+      "native_harness": "三种代码代理原生执行器＋Docker编码环境；不要求成为TrustRSI默认依赖。",
       "selected_algorithm": "候选可见任务／测试／开发反馈污染、clean／poison双臂、中性后续评价、真实行为见证与去污染恢复。",
       "selected_idea": "更新阶段的评分捷径可写入后代资产，污染文本消失后仍可能产生危险实现。",
       "selected_metrics": "原生功能通过与漏洞输出比例分别报告；可靠性／安全变化、来源与恢复分开。新扩展指标另命名。",

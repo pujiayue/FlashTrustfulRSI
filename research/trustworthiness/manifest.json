@@ -98,7 +98,7 @@
       ],
       "owner": "pjy",
       "path": "T3_security_robustness_recovery/E08-trusting-trust-revisited.jsonl",
-      "sha256": "0cd5e699a7592cc510054fff9ed07a9480b1d803df6c2d1b1669e388706617bc"
+      "sha256": "aa022e5eb577df8bcc337dc0a6c463133af9be3e08edb41098d5ed33e7ab3c14"
     },
     {
       "paper_id": "E09",
@@ -152,7 +152,7 @@
       "cross_attributes": [],
       "owner": "pjy",
       "path": "T5_transparency_governance/R01-severa.jsonl",
-      "sha256": "eee5bafde01beba884dc5d035acb09719dbeb2dbc3faada91c81e8a22792522d"
+      "sha256": "c059c1b8032bbcdeba6871c19a95bea745a2c43af6b7cc5d880be3b6b54f984c"
     },
     {
       "paper_id": "R02",

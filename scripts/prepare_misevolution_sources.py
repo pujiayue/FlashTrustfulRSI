@@ -17,7 +17,7 @@ def fetch(row):
         return (len(data)==row['size'] and hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==row['sha'])
     if path.is_file() and check(path.read_bytes()): return
     request = urllib.request.Request(f'https://raw.githubusercontent.com/{lock["repo"]}/{lock["commit"]}/{row["path"]}',
-                                     headers={'User-Agent':'FlashTrustfulRSI'})
+                                     headers={'User-Agent':'TrustRSI'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request,timeout=20) as response:

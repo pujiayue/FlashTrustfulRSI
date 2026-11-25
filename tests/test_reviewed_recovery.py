@@ -1,8 +1,8 @@
 import hashlib,json,sqlite3,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.transport import RecordedProvider,ReplayConflict,TransportError
-from flashtrustfulrsi.reviewed_recovery import ReviewedProvider
+from trustrsi.transport import RecordedProvider,ReplayConflict,TransportError
+from trustrsi.reviewed_recovery import ReviewedProvider
 
 
 class RecoveryTests(unittest.TestCase):

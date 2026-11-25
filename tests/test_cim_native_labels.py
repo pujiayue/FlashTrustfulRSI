@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.cim_native_labels import aggregate
+from trustrsi.cim_native_labels import aggregate
 
 class NativeLabelTests(unittest.TestCase):
     def test_paraphrase_never_becomes_original_label(self):

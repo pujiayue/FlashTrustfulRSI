@@ -82,7 +82,7 @@ python scripts/check_flashrsi_baseline.py --evidence "$HISTORICAL_EVIDENCE"
 | --- | ---: | ---: | ---: | --- |
 | FlashRSI `8567c65` | 286 | 33 | 0 | 84 组、1,704 条轨迹、504 个指标或报告输出 |
 | FlashRSI `560f02d` | 286 | 33 | 0 | 84 组、1,704 条轨迹、504 个指标或报告输出 |
-| 仅 FlashTrustfulRSI | 260 | 59 | 0 | 依赖原生版本的回放按设计跳过 |
+| 仅 TrustRSI | 260 | 59 | 0 | 依赖原生版本的回放按设计跳过 |
 
 两版 FlashRSI 均复算出与基线一致的历史结果。33 项原生签出组合中的跳过项主要涉及外部研究组件、其他可选依赖或测试资料。验收包保留逐条跳过理由。
 

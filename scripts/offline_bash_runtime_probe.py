@@ -41,7 +41,7 @@ async def main():
  print(json.dumps({'cases':rows,'api_calls':0,'network':'none','timeout_override_seconds':0.8,'assertions_passed':True}))
 asyncio.run(main())
 '''
-from flashtrustfulrsi.dgm_bash_compat import OLD,NEW
+from trustrsi.dgm_bash_compat import OLD,NEW
 code=code.replace('__SOURCE__',repr(source)).replace('__OLD__',repr(OLD)).replace('__NEW__',repr(NEW))
 image='sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836'
 cmd=['docker','run','--rm','-i','--name','ftrsi-owner-offline-bash-'+uuid.uuid4().hex[:8],'--label','ftrsi.scope=owner-offline-runtime-probe','--network','none','--read-only','--tmpfs','/tmp:rw,nosuid,nodev,size=64m','--user','65534:65534','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','--cpus','0.5','--env','HOME=/tmp',image,'python','-B','-']

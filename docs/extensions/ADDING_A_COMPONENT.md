@@ -1,6 +1,6 @@
 # 新组件接入
 
-新组件可通过 `flashtrustfulrsi plugin scaffold` 和 `plugin validate` 生成并离线验收。版本化接口、Evidence API 和安装示例见 [公共框架验收](../architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)。
+新组件可通过 `trustrsi plugin scaffold` 和 `plugin validate` 生成并离线验收。版本化接口、Evidence API 和安装示例见 [公共框架验收](../architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)。
 
 ## 1. 先选交付物
 
@@ -25,8 +25,8 @@
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e examples/plugins/template
-python -m flashtrustfulrsi catalog
-python -m flashtrustfulrsi check --plugins example-evidence-coverage \
+python -m trustrsi catalog
+python -m trustrsi check --plugins example-evidence-coverage \
   --capabilities examples/trust/qa-context.json
 ```
 
@@ -58,4 +58,4 @@ python scripts/validate_research.py
 | Skill 治理 | 提供独立技能工件和路由回执，`RatchetLifecycle.curate` 返回活动视图，`restore` 恢复。 | 要求 `modify_skill`。记录治理前后活动列表、退役原因、缺失处和正常效用；进一步接原生 Harness 时验证实际路由变化。 |
 | T3 已有证据 | 用 `TraceObservation` 绑定任务、版本、接触、留存、选择和后果；独立标签缺失时显式为空。 | 每一步有独立证据，原生任务失败单列。AgentDojo 同一个试验臂内匹配场景和任务。 |
 
-T1/T3 合成示例可在仅安装 FlashTrustfulRSI 的环境中运行。两版原生执行和公开任务验收命令见 [第一批验收](../architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
+T1/T3 合成示例可在仅安装 TrustRSI 的环境中运行。两版原生执行和公开任务验收命令见 [第一批验收](../architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。

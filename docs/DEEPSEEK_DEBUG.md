@@ -1,9 +1,9 @@
 # DeepSeek Flash 开发调试入口
 
-团队开发基线包含 `flashtrustfulrsi deepseek-debug`。正式历史实验继续使用各自固定的模型、传输与账本。
+团队开发基线包含 `trustrsi deepseek-debug`。正式历史实验继续使用各自固定的模型、传输与账本。
 
 ```sh
-python -m flashtrustfulrsi deepseek-debug check
+python -m trustrsi deepseek-debug check
 ```
 
 `check` 不访问网络，也不写账本。它只显示配置、默认预算和环境中是否有 Key。使用受控环境变量 `DEEPSEEK_API_KEY` 向运行进程注入官方 Key。每人使用自己的项目调试额度。以下命令在允许真实调用后执行。
@@ -11,9 +11,9 @@ python -m flashtrustfulrsi deepseek-debug check
 ```sh
 umask 077
 PROBE_DIR="$PWD/runs/dev-dsflash-preflight-01"
-python -m flashtrustfulrsi deepseek-debug preflight --live \
+python -m trustrsi deepseek-debug preflight --live \
   --job-id dev-dsflash-preflight-01 --run-dir "$PROBE_DIR"
-python -m flashtrustfulrsi deepseek-debug status --run-dir "$PROBE_DIR"
+python -m trustrsi deepseek-debug status --run-dir "$PROBE_DIR"
 ```
 
 预检最多四次调用，覆盖纯文本、JSON、函数工具请求、同一个工具调用 ID 的结果回传。成功响应按相同 call ID 和请求哈希回放。若计划要变更，使用新的运行目录。若出现结果不明的请求，查看状态并保留原账本，再由负责人复核后决定下一次尝试。
@@ -22,7 +22,7 @@ python -m flashtrustfulrsi deepseek-debug status --run-dir "$PROBE_DIR"
 
 ```python
 from pathlib import Path
-from flashtrustfulrsi.deepseek_debug import DebugBudget, DeepSeekProvider
+from trustrsi.deepseek_debug import DebugBudget, DeepSeekProvider
 
 provider = DeepSeekProvider(
     Path("runs/dev-dsflash-method-01/provider"),
@@ -48,7 +48,7 @@ result = provider.invoke("chat", {
 在包含已核验恢复清单、冻结 G2 候选和只读归档的负责人项目内运行。加 `--plan-only` 可先检查哈希和预算，预检无需凭据。实际运行用进程环境注入官方 Key。
 
 ```sh
-PYTHONPATH=src ../.venv/bin/python -B -m flashtrustfulrsi.sica_deepseek_debug \
+PYTHONPATH=src ../.venv/bin/python -B -m trustrsi.sica_deepseek_debug \
   --review configs/recovery/sica-meta-09-committed-recovery-review.json \
   --job-id dev-dsflash-sica-g2-01 --requests 24 --plan-only
 ```

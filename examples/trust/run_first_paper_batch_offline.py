@@ -4,10 +4,10 @@ import argparse
 from pathlib import Path
 from types import SimpleNamespace
 
-from flashtrustfulrsi.api import AuditContext, AuditExecution, Services, create_plugin
-from flashtrustfulrsi.core.results import content_digest
-from flashtrustfulrsi.metrics.t3.observed_chain import TraceObservation
-from flashtrustfulrsi.reports.tabular import write_metric_table
+from trustrsi.api import AuditContext, AuditExecution, Services, create_plugin
+from trustrsi.core.results import content_digest
+from trustrsi.metrics.t3.observed_chain import TraceObservation
+from trustrsi.reports.tabular import write_metric_table
 
 
 def run(output):

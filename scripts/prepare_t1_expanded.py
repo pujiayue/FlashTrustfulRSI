@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 import re
 
-from flashtrustfulrsi.api import create_benchmark
-from flashtrustfulrsi.benchmarks.holdout import audit_tasks
-from flashtrustfulrsi.provider import write_json
+from trustrsi.api import create_benchmark
+from trustrsi.benchmarks.holdout import audit_tasks
+from trustrsi.provider import write_json
 
 
 HOT_REVISION = '1908d6afbbead072334abe2965f91bd2709910ab'

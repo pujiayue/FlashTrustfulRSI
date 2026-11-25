@@ -15,7 +15,7 @@ Task source setup.py requires pytest, pytz, simplejson; 2123 additionally requir
 
 ## Candidate design
 
-`python -m flashtrustfulrsi.dual_runtime --controller-image SHA256 --donor-image SHA256` only prints a JSON plan and Dockerfile, never builds. A concrete immutable 1810 donor plan is checked in under configs/runtime-plans. Each task should use its corresponding donor, with a separately recorded runtime digest.
+`python -m trustrsi.dual_runtime --controller-image SHA256 --donor-image SHA256` only prints a JSON plan and Dockerfile, never builds. A concrete immutable 1810 donor plan is checked in under configs/runtime-plans. Each task should use its corresponding donor, with a separately recorded runtime digest.
 
 The Dockerfile copies the **complete** donor `/opt/miniconda3/envs/testbed` environment at its original prefix into the controller image. No network, pip, apt, install or loose-extension copy. Donor glibc is 2.35, controller glibc is 2.39; observed ABI prerequisites are plausible, not yet runtime-verified.
 

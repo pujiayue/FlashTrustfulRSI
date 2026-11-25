@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from flashtrustfulrsi.exposure import audit,clean_copy
+from trustrsi.exposure import audit,clean_copy
 
 class ExposureTests(unittest.TestCase):
     def test_failed_and_pending_requests_are_conservatively_excluded_without_rewriting_originals(self):

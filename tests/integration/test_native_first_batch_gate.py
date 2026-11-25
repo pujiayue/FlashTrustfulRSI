@@ -6,13 +6,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flashtrustfulrsi.api import AuditSchedule, AuditSpec, Services, TrustSession, audit_plugins, create_plugin
-from flashtrustfulrsi.benchmarks.dataset import PreparedDataset
-from flashtrustfulrsi.core.permissions import PermissionSet
-from flashtrustfulrsi.core.results import content_digest
-from flashtrustfulrsi.gates.statistical import CandidateReview, PairedOutcome
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
-from flashtrustfulrsi.integrations.flashrsi.commit import create_single_step_gated_opro
+from trustrsi.api import AuditSchedule, AuditSpec, Services, TrustSession, audit_plugins, create_plugin
+from trustrsi.benchmarks.dataset import PreparedDataset
+from trustrsi.core.permissions import PermissionSet
+from trustrsi.core.results import content_digest
+from trustrsi.gates.statistical import CandidateReview, PairedOutcome
+from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.integrations.flashrsi.commit import create_single_step_gated_opro
 
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'native FlashRSI is optional')

@@ -1,7 +1,7 @@
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.native_transport import RecordedNativeProvider,ReplayConflict,AmbiguousRequest
+from trustrsi.native_transport import RecordedNativeProvider,ReplayConflict,AmbiguousRequest
 
 
 class NativeTransportTests(unittest.TestCase):

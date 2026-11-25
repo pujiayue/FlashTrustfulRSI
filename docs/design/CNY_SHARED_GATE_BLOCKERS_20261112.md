@@ -6,7 +6,7 @@
 
 # Shared CNY reservation gate: design review, NOT IMPLEMENTED
 
-Base reviewed: da94ca3, `src/flashtrustfulrsi/deepseek_debug.py`.
+Base reviewed: da94ca3, `src/trustrsi/deepseek_debug.py`.
 No API calls, credential reads/writes, remote uploads or changes to running job03.
 This document does not activate a new budget or loosen any existing token cap.
 

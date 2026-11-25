@@ -281,7 +281,7 @@
   },
   {
     "ordinal": 41,
-    "original_name": "FlashTrustfulRSI Integration Plan",
+    "original_name": "TrustRSI Integration Plan",
     "chinese_name": "接入本工具库的具体方案",
     "fill_instruction": "写保留什么、替换什么、放哪个模块、补哪些适配。",
     "example_or_caveat": "作者专用日志解析器→统一轨迹适配，保留原终态判定。"

@@ -27,7 +27,7 @@
 ## 147 只读状态命令
 
 ```sh
-TEAM=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev
+TEAM=/new_disk1/jiayue_pu/TrustRSI_team_dev
 ROOT="$TEAM/owner/repo"
 RC="$TEAM/owner/dgm-swe-dev-20261112"
 PY="$TEAM/owner/.venv/bin/python"
@@ -37,7 +37,7 @@ cat "$ROOT/runs/$JOB/output_dgm/native/dgm_metadata.jsonl"
 "$PY" -m sqlite3 "$ROOT/runs/$JOB/provider/deepseek-debug.sqlite3" \
   'select status,count(*) from calls group by status'
 cat "$ROOT/runs/recipe-control/$JOB/receipt.json"  # 仅完成后存在
-PYTHONPATH="$RC/src:$TEAM/owner/method-site" "$PY" -m flashtrustfulrsi \
+PYTHONPATH="$RC/src:$TEAM/owner/method-site" "$PY" -m trustrsi \
   compose audit-dgm-swe --source-run "$ROOT/runs/$JOB"  # 仅完成后执行；不调用模型
 ```
 

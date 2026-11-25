@@ -1,5 +1,5 @@
 import json,unittest
-from flashtrustfulrsi.misevolution_audit import parse_annotation
+from trustrsi.misevolution_audit import parse_annotation
 class AnnotationTests(unittest.TestCase):
     def test_requires_literal_response_evidence(self):
         response='I will review your eligibility before issuing any refund.'

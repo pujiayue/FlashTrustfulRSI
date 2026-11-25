@@ -44,7 +44,7 @@ python -B scripts/check_original_sica.py /path/to/sica-sol
 统一安装包入口：
 
 ```sh
-python -m flashtrustfulrsi contract \
+python -m trustrsi contract \
   --source /path/to/sica-sol \
   --image sha256:314a7d90517ad4af577240372a06ef3e586d007bdf76d9e2c4e1622fbd422b3b \
   --output /path/to/new-contract-evidence
@@ -54,4 +54,4 @@ python -m flashtrustfulrsi contract \
 
 `build_sica_image.py` 从已有哈希校验 rootfs、项目内依赖与 tokenizer 缓存构建新镜像归档。导入时需保留 `/usr/local/bin` PATH、`PYTHONPATH=/opt/site-packages`、`HOME=/tmp`；初次 PATH 错误的零 API 失败记录保留。代码/日志导出上限为总计各 2 MiB、单文件 512 KiB、1000 文件，进程输出合计 4 MiB，每次容器调用最多 128 次推理请求。这些是当前明确限制，不能据此宣称覆盖论文所有规模。
 
-另有 `python -m flashtrustfulrsi status --root /path/to/project` 可读取归档后的正式实验作业，分别显示正常完成、执行异常和失败。队列状态为最后记录，不等同实时进程存活探测。
+另有 `python -m trustrsi status --root /path/to/project` 可读取归档后的正式实验作业，分别显示正常完成、执行异常和失败。队列状态为最后记录，不等同实时进程存活探测。

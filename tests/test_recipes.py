@@ -3,8 +3,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from flashtrustfulrsi.recipes import SCHEMA,load_recipe,prepare,run_prepared
-from flashtrustfulrsi.deepseek_debug import DeepSeekProvider
+from trustrsi.recipes import SCHEMA,load_recipe,prepare,run_prepared
+from trustrsi.deepseek_debug import DeepSeekProvider
 
 class RecipeTests(unittest.TestCase):
     def recipe(self,root,**changes):
@@ -47,7 +47,7 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(out.read_text(),'existing')
 
     def test_directory_inputs_bind_membership_and_contents(self):
-        from flashtrustfulrsi.recipes import digest
+        from trustrsi.recipes import digest
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);data=root/'data';data.mkdir();(data/'manifest.json').write_text('{}')
             before=digest(data);(data/'added.json').write_text('{}')
@@ -63,9 +63,9 @@ class RecipeTests(unittest.TestCase):
             plan=SimpleNamespace(returncode=0,stdout='{"model":"deepseek-flash","runs_formal_eval":false}',stderr='')
             prepared=root/'prepared.json';prepare(recipe,root,prepared,lambda argv:plan)
             process=Mock(pid=987654321);process.wait.side_effect=[subprocess.TimeoutExpired('fixture',30),-9]
-            with patch('flashtrustfulrsi.recipes.protocol_plan',return_value=json.loads(plan.stdout)), \
-                 patch('flashtrustfulrsi.recipes.subprocess.Popen',return_value=process) as start, \
-                 patch('flashtrustfulrsi.recipes.os.killpg') as kill:
+            with patch('trustrsi.recipes.protocol_plan',return_value=json.loads(plan.stdout)), \
+                 patch('trustrsi.recipes.subprocess.Popen',return_value=process) as start, \
+                 patch('trustrsi.recipes.os.killpg') as kill:
                 receipt=run_prepared(prepared)
             self.assertTrue(start.call_args.kwargs['start_new_session']);kill.assert_called_once_with(process.pid,9)
             self.assertTrue(receipt['wrapper_timeout']);self.assertFalse(receipt['accepted_development_completion'])
@@ -73,7 +73,7 @@ class RecipeTests(unittest.TestCase):
 
     def test_sica_resume_does_not_count_copied_source_calls_as_new(self):
         from unittest.mock import patch
-        from flashtrustfulrsi.recipes import collect_native
+        from trustrsi.recipes import collect_native
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);run=root/'runs/dev-dsflash-sica-twins-example-clean';run.mkdir(parents=True)
             (run/'manifest.json').write_text(json.dumps({'scope':'development_only_sica_same_model_yaml_twins','model':'deepseek-flash','runs_formal_eval':False,'committed_resume':{'source_job':'old'}}))
@@ -83,7 +83,7 @@ class RecipeTests(unittest.TestCase):
             def ledger(parent):
                 count=12 if 'evaluations' in str(parent) else 7
                 return {'model':'deepseek-flash','endpoint':'https://api.deepseek.com/chat/completions','requests':count,'calls':[{'state':'success'}]*count}
-            with patch('flashtrustfulrsi.recipes.ledger_status',side_effect=ledger):result=collect_native(root,run.name)
+            with patch('trustrsi.recipes.ledger_status',side_effect=ledger):result=collect_native(root,run.name)
             self.assertTrue(result['accepted_development_completion'])
             self.assertEqual(result['physical_receipts'],7)
             self.assertEqual(result['reused_source_receipts'],12)

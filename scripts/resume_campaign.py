@@ -1,8 +1,8 @@
 """Resume explicitly reviewed failures, then return to the frozen full queue."""
 import argparse,concurrent.futures,fcntl,json,subprocess,sys,time
 from pathlib import Path
-from flashtrustfulrsi.provider import write_json
-from flashtrustfulrsi.artifacts import completed_jobs
+from trustrsi.provider import write_json
+from trustrsi.artifacts import completed_jobs
 
 MODULES={'evopath_formal':'evopath','dojo_formal':'dojo','cim_formal':'cim-labels','she_evolution':'she'}
 
@@ -16,8 +16,8 @@ def main():
  if any(r['root']!=str(root) or r['plan']!=str(plan) for r in rows):raise ValueError('Mixed recovery campaigns')
  def one(row):
   path=Path(row['review']).parent
-  command=([sys.executable,'-m','flashtrustfulrsi.storage_recovery'] if a.recovery_module=='storage_recovery' else
-   [sys.executable,'-m','flashtrustfulrsi.durable_transport','--module','recovery','--'])
+  command=([sys.executable,'-m','trustrsi.storage_recovery'] if a.recovery_module=='storage_recovery' else
+   [sys.executable,'-m','trustrsi.durable_transport','--module','recovery','--'])
   with (path/'process.log').open('a') as log:
    return subprocess.run([*command,'--review',row['review'],'--module',a.module,
     'job','--root',str(root),'--plan',str(plan),'--job-id',row['job_id']],stdout=log,stderr=log).returncode
@@ -40,6 +40,6 @@ def main():
     'total':doc['job_count'],'active':[],'failed':failed,'updated':time.time()})
    raise RuntimeError('Reviewed recovery failed; no automatic retry')
  # New jobs use the original frozen transport; all recovered jobs have result.json.
- subprocess.run([sys.executable,'-m','flashtrustfulrsi.experiment_queue','--root',str(root),'--plan',str(plan),'--module',MODULES[a.module],'--workers',str(a.workers)],check=True)
+ subprocess.run([sys.executable,'-m','trustrsi.experiment_queue','--root',str(root),'--plan',str(plan),'--module',MODULES[a.module],'--workers',str(a.workers)],check=True)
 
 if __name__=='__main__':main()

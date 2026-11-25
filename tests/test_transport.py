@@ -1,7 +1,7 @@
 import json, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.transport import RecordedProvider, MODEL, BudgetExceeded, ReplayConflict, AmbiguousRequest, TransportError
+from trustrsi.transport import RecordedProvider, MODEL, BudgetExceeded, ReplayConflict, AmbiguousRequest, TransportError
 
 class TransportTests(unittest.TestCase):
     def setUp(self):

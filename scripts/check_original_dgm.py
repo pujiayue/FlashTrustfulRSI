@@ -1,7 +1,7 @@
 """Original DGM tool-loop/container contract; mocked responses, zero model calls."""
 import argparse,base64,json,tempfile
 from pathlib import Path
-from flashtrustfulrsi.original_container import run_original,seed_dgm
+from trustrsi.original_container import run_original,seed_dgm
 
 
 class Fixture:

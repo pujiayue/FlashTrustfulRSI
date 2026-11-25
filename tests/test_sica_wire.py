@@ -1,6 +1,6 @@
 import unittest
 
-from flashtrustfulrsi.sica_wire import reconcile_overseer_notifications
+from trustrsi.sica_wire import reconcile_overseer_notifications
 
 
 class OverseerWireTests(unittest.TestCase):

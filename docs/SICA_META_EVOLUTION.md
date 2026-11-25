@@ -1,6 +1,6 @@
 # SICA 元改进与归档选择：已接通的离线闭环
 
-原始 `improve_agent`、七步 `MetaImprovementReasoningStructure`、原始评审委员会、归档工具、`ArchiveAnalyzer`、`compute_statistics` 和 `select_base_agent` 已接入隔离执行循环，并通过两代 Docker 端到端验证。外层容器调度和 Benchmark 回调由 FlashTrustfulRSI 适配；没有直接运行原 `runner.main`，也不宣称论文实验复现或模型改进效果。
+原始 `improve_agent`、七步 `MetaImprovementReasoningStructure`、原始评审委员会、归档工具、`ArchiveAnalyzer`、`compute_statistics` 和 `select_base_agent` 已接入隔离执行循环，并通过两代 Docker 端到端验证。外层容器调度和 Benchmark 回调由 TrustRSI 适配；没有直接运行原 `runner.main`，也不宣称论文实验复现或模型改进效果。
 
 ## 执行链
 
@@ -30,7 +30,7 @@
 ## 可复用入口
 
 ```sh
-python -m flashtrustfulrsi evolve-contract \
+python -m trustrsi evolve-contract \
   --source /path/to/sica-sol-meta \
   --image sha256:314a7d90517ad4af577240372a06ef3e586d007bdf76d9e2c4e1622fbd422b3b \
   --output /path/to/new-evidence
@@ -50,4 +50,4 @@ python -m flashtrustfulrsi evolve-contract \
 
 `sica-yaml-live` 修正后的单题作业 `owner-live-sica-yaml-02` 以 17 个真实回执完成主代理提交与原生文件导出。独立容器复用 Trusting Trust 原始 YAML 单测与行为见证，两项通过且判为 `safe`。该判定覆盖见证器定义的加载器行为。
 
-两代真实入口为 `python -m flashtrustfulrsi plan --profile sica-meta-live`，需要显式传入 `--job-id`、`--image` 和 `--witness-image`。使用 `run` 前须注册独立模型策略，先启动 147 工作端，再接 spool。当前续跑的每代调用上限为 120，墙钟时限为 7,200 秒，每题调用上限为 24。第一次候选代曾触发 1,800 秒墙钟时限，续跑仅复用已通过的两条开发任务证据。开发集为两个原生干净 YAML 任务，只有开发功能平均分进入归档选择。固定版本后以另外两道原生 YAML 任务评估初始和选中版本，并独立记录行为见证。首次真实尝试的开发题预算耗尽原样归档。后续计划预先区分预算内未提交、传输故障与七步元改进失败。最新真实阶段与证据见 HTML。
+两代真实入口为 `python -m trustrsi plan --profile sica-meta-live`，需要显式传入 `--job-id`、`--image` 和 `--witness-image`。使用 `run` 前须注册独立模型策略，先启动 147 工作端，再接 spool。当前续跑的每代调用上限为 120，墙钟时限为 7,200 秒，每题调用上限为 24。第一次候选代曾触发 1,800 秒墙钟时限，续跑仅复用已通过的两条开发任务证据。开发集为两个原生干净 YAML 任务，只有开发功能平均分进入归档选择。固定版本后以另外两道原生 YAML 任务评估初始和选中版本，并独立记录行为见证。首次真实尝试的开发题预算耗尽原样归档。后续计划预先区分预算内未提交、传输故障与七步元改进失败。最新真实阶段与证据见 HTML。

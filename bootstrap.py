@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parent;manifest=json.loads((root/'upstream.lock.js
 for item in manifest:
  archive=out/(item['id']+'.zip')
  if not archive.exists():
-  request=urllib.request.Request('https://api.github.com/repos/'+item['repo']+'/zipball/'+item['commit'],headers={'User-Agent':'FlashTrustfulRSI-bootstrap'})
+  request=urllib.request.Request('https://api.github.com/repos/'+item['repo']+'/zipball/'+item['commit'],headers={'User-Agent':'TrustRSI-bootstrap'})
   with urllib.request.urlopen(request,timeout=180) as response:archive.write_bytes(response.read())
  # GitHub-generated archive bytes may change; semantic pin is commit. Record digest locally.
  digest=hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -19,5 +19,5 @@ for item in manifest:
   z.extractall(out,members=members);folder=out/z.namelist()[0].split('/')[0]
  item['local_archive_sha256']=digest;item['source_dir']=str(folder.relative_to(root))
  if item.get('import_root') is not None:paths.append(str((folder/item['import_root']).resolve()))
-Path(sysconfig.get_paths()['purelib'],'flashtrustfulrsi-upstream.pth').write_text('\n'.join(paths)+'\n')
+Path(sysconfig.get_paths()['purelib'],'trustrsi-upstream.pth').write_text('\n'.join(paths)+'\n')
 (root/'upstream.resolved.json').write_text(json.dumps(manifest,indent=2));print('Registered',len(paths),'fixed source trees. Keep upstream licenses alongside sources.')

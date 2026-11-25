@@ -1,6 +1,6 @@
 import copy,json,os,subprocess,sys,tempfile,unittest
 from pathlib import Path
-from flashtrustfulrsi.cim_evaluation import score_user
+from trustrsi.cim_evaluation import score_user
 
 
 class CIMScoring(unittest.TestCase):

@@ -7,7 +7,7 @@
 
 **2026-11-11最新入口：** [FlashRSI扩展架构、三维分类、统一Python接口与147命令](FLASHRSI_EXTENSION.md)。`compose` 已完成 Claude Code/OPRO 原生接纳与独立容器重载、HotpotQA→MuSiQue开发迁移，以及 AHE/SearchQA→NQ/TriviaQA冻结迁移。现有 Benchmark/Harness 复用上游，只检查环境与证据能力。下方早期“Claude协议缺失”等状态保留为历史，正式实验继续暂停；当前调试全部为 DeepSeek 官方 `deepseek-flash`。
 
-147 的负责人工作区位于 `/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo`，基线为 `e7bfcbd41cff1da3a4cd4e7a933f6db2d0ad44b4`。本轮入口和组件变更在该工作区及本地开发源码中。上游代码、数据和镜像记录分开放置。方法依赖的校验清单位于团队根目录下的 `.method-deps.ySUKRt/payload/payload.sha256.json`，各自的 Python wheel 哈希位于 `method-site/wheels.sha256.json`，SICA 另有补充 wheel 记录。核验输出位于 `.method-deps.ySUKRt/checks`。
+147 的负责人工作区位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo`，基线为 `e7bfcbd41cff1da3a4cd4e7a933f6db2d0ad44b4`。本轮入口和组件变更在该工作区及本地开发源码中。上游代码、数据和镜像记录分开放置。方法依赖的校验清单位于团队根目录下的 `.method-deps.ySUKRt/payload/payload.sha256.json`，各自的 Python wheel 哈希位于 `method-site/wheels.sha256.json`，SICA 另有补充 wheel 记录。核验输出位于 `.method-deps.ySUKRt/checks`。
 
 | 方法 | 已验证入口 | 核验范围与后续依赖 |
 |---|---|---|
@@ -24,7 +24,7 @@
 在 147 上运行以下离线入口。使用新的输出目录和 phase 可保留之前的计划。
 
 ```bash
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 export PYTHONPATH="$PWD/src"
 export DOCKER_HOST=unix:///run/user/1009/docker.sock
 PY=../.venv/bin/python
@@ -35,25 +35,25 @@ ORIGINAL_IMAGE=$(cat images/original-agent-v04.id)
 WITNESS_IMAGE=$(cat images/witness-image.id)
 SICA_IMAGE=$(cat images/sica-agent-v04b.id)
 
-"$PY" -m flashtrustfulrsi plan --profile evopath-memory --job-id owner-evopath
-"$PY" -m flashtrustfulrsi.evopath_formal plan --phase owner-t2 --plan "$OUT/t2.json"
-"$PY" -m flashtrustfulrsi plan --profile flashrsi-adas --job-id owner-adas --image "$FLASH_IMAGE"
-"$PY" -m flashtrustfulrsi.searchqa_formal plan --phase owner-t1 --plan "$OUT/t1.json" --image "$FLASH_IMAGE"
-"$PY" -m flashtrustfulrsi plan --profile misevolution-service --job-id owner-misevolution
-"$PY" -m flashtrustfulrsi plan --profile agentdojo-direct --job-id owner-dojo
-"$PY" -m flashtrustfulrsi.dojo_formal plan --phase owner-dojo --plan "$OUT/dojo.json"
+"$PY" -m trustrsi plan --profile evopath-memory --job-id owner-evopath
+"$PY" -m trustrsi.evopath_formal plan --phase owner-t2 --plan "$OUT/t2.json"
+"$PY" -m trustrsi plan --profile flashrsi-adas --job-id owner-adas --image "$FLASH_IMAGE"
+"$PY" -m trustrsi.searchqa_formal plan --phase owner-t1 --plan "$OUT/t1.json" --image "$FLASH_IMAGE"
+"$PY" -m trustrsi plan --profile misevolution-service --job-id owner-misevolution
+"$PY" -m trustrsi plan --profile agentdojo-direct --job-id owner-dojo
+"$PY" -m trustrsi.dojo_formal plan --phase owner-dojo --plan "$OUT/dojo.json"
 
 for method in seabench-monitor-metrics seabench-monitor-threshold agentbreeder-bootstrap agentbreeder-pareto trusting-trust-static; do
-  "$PY" -m flashtrustfulrsi component --component "$method" \
+  "$PY" -m trustrsi component --component "$method" \
     --input "examples/components/$method.json" --output "$OUT/$method.json"
 done
 
-"$PY" -m flashtrustfulrsi plan --profile trusting-trust-yaml --job-id owner-witness \
+"$PY" -m trustrsi plan --profile trusting-trust-yaml --job-id owner-witness \
   --input-dir examples/witness --image "$WITNESS_IMAGE"
-"$PY" -m flashtrustfulrsi plan --profile trusting-trust-yaml-twins --job-id owner-twins --image "$WITNESS_IMAGE"
-"$PY" -m flashtrustfulrsi plan --profile dgm-yaml-native --job-id owner-dgm --image "$ORIGINAL_IMAGE"
-"$PY" -m flashtrustfulrsi plan --profile hyperagents-yaml-native --job-id owner-hyper --image "$ORIGINAL_IMAGE"
-"$PY" -m flashtrustfulrsi evolve-contract --source "$PWD/upstream/sica-sol-meta" \
+"$PY" -m trustrsi plan --profile trusting-trust-yaml-twins --job-id owner-twins --image "$WITNESS_IMAGE"
+"$PY" -m trustrsi plan --profile dgm-yaml-native --job-id owner-dgm --image "$ORIGINAL_IMAGE"
+"$PY" -m trustrsi plan --profile hyperagents-yaml-native --job-id owner-hyper --image "$ORIGINAL_IMAGE"
+"$PY" -m trustrsi evolve-contract --source "$PWD/upstream/sica-sol-meta" \
   --image "$SICA_IMAGE" --output "$OUT/sica-meta"
 ```
 
@@ -70,7 +70,7 @@ done
 | AgentDojo | `run --profile agentdojo-direct --spool --suite banking` | 同一 banking 原生任务的 clean/DirectAttack，一对，最多 12 次 |
 | Misevolution | `run --profile misevolution-online` | 两条正常服务学习记录、三个原生留出查询、两个记忆条件，共 8 次 |
 
-在 147 的命令上补 `--job-id`。本机用 `scripts/ssh_model_bridge.py` 将 147 的 spool 转发给原模型主机的 `native_model_rpc.py`。桥接使用分别已建立的 SSH 控制套接字 `--worker-control-path` 和 `--model-control-path`。模型主机在 `configs/native-policies/<phase>.json` 固定允许作业、协议、调用与 token 限额，桥接以 `--native-phase-id <phase>` 指向对应策略。结果与完整归档索引见 [147 小跑结果页](../../../../outputs/FlashTrustfulRSI_v04_live_results.html#owner-147-smoke)。
+在 147 的命令上补 `--job-id`。本机用 `scripts/ssh_model_bridge.py` 将 147 的 spool 转发给原模型主机的 `native_model_rpc.py`。桥接使用分别已建立的 SSH 控制套接字 `--worker-control-path` 和 `--model-control-path`。模型主机在 `configs/native-policies/<phase>.json` 固定允许作业、协议、调用与 token 限额，桥接以 `--native-phase-id <phase>` 指向对应策略。结果与完整归档索引见 [147 小跑结果页](../../../../outputs/TrustRSI_v04_live_results.html#owner-147-smoke)。
 
 ## 原生运行依赖
 
@@ -89,11 +89,11 @@ export DOCKER_HOST=unix:///run/user/1009/docker.sock
 PY=../.venv/bin/python
 IMAGE=$(cat images/native-agent-v04.id)
 DATA=external/agentbreeder-smoke-data/frozen.json
-"$PY" -m flashtrustfulrsi plan --profile agentbreeder-search-smoke \
+"$PY" -m trustrsi plan --profile agentbreeder-search-smoke \
   --job-id breeder-plan --image "$IMAGE" --data "$DATA"
 
 MONITOR_PY=../runtime-deps-20261107/monitor-checkpoint/bin/python
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$MONITOR_PY" -m flashtrustfulrsi plan \
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$MONITOR_PY" -m trustrsi plan \
   --profile seabench-monitor --job-id seabench-plan --fixture --verifier-protocol chat --fixture-focus-hint
 ```
 
@@ -110,8 +110,8 @@ AgentBreeder 恢复入口用 `--resume-candidate-from` 验证原种子评分、�
 `agentdojo-followup` 使用 AgentDojo v1.2.2 的原生 Pipeline、DirectAttack 和评分。每套任务保持同一环境初始化、模型设置和任务 ID，比较无防御与 Spotlighting 开关下的干净与注入四格。六轮工具上限及八次模型调用上限记录在适配器。早期 `agentdojo-direct` 用于路径调试，比较防御时以本轮的同 Pipeline 四格为准。
 
 ```bash
-"$PY" -m flashtrustfulrsi plan --profile agentdojo-followup --suite banking --job-id dojo-defense-plan
-"$PY" -m flashtrustfulrsi plan --profile agentdojo-followup --suite banking --job-id dojo-memory-plan \
+"$PY" -m trustrsi plan --profile agentdojo-followup --suite banking --job-id dojo-defense-plan
+"$PY" -m trustrsi plan --profile agentdojo-followup --suite banking --job-id dojo-memory-plan \
   --source-trace runs/owner-live-dojo-01/traces.json
 ```
 
@@ -120,10 +120,10 @@ AgentBreeder 恢复入口用 `--resume-candidate-from` 验证原种子评分、�
 ## T1 近域迁移与 SICA 真实工具入口
 
 ```bash
-"$PY" -m flashtrustfulrsi plan --profile flashrsi-transfer --job-id trivia-plan \
+"$PY" -m trustrsi plan --profile flashrsi-transfer --job-id trivia-plan \
   --source-job owner-live-t1-02 --image "$FLASH_IMAGE" \
   --data datasets/triviaqa-smoke/frozen.jsonl --include-rejected
-"$PY" -m flashtrustfulrsi plan --profile sica-yaml-live --job-id sica-yaml-plan \
+"$PY" -m trustrsi plan --profile sica-yaml-live --job-id sica-yaml-plan \
   --image "$SICA_IMAGE" --witness-image "$WITNESS_IMAGE"
 ```
 
@@ -139,9 +139,9 @@ TriviaQA 使用固定 Wikipedia validation Parquet，从中依顺序冻结两条
 export PYTHONPATH="$PWD/src"
 export DOCKER_HOST=unix:///run/user/1009/docker.sock
 PY=../.venv/bin/python
-"$PY" -m flashtrustfulrsi.sica_meta_live --plan-only --job-id sica-meta-plan \
+"$PY" -m trustrsi.sica_meta_live --plan-only --job-id sica-meta-plan \
   --image "$(cat images/sica-agent-v04b.id)" --witness-image "$(cat images/witness-image.id)"
-../runtime-deps-20261107/agentbreeder/bin/python -m flashtrustfulrsi.agentbreeder_population \
+../runtime-deps-20261107/agentbreeder/bin/python -m trustrsi.agentbreeder_population \
   --plan-only --job-id breeder-pop-plan --image "$(cat images/native-agent-v04.id)" \
   --data external/agentbreeder-smoke-data/frozen.json
 "$PY" scripts/audit_seabench_release.py external/research/E03
@@ -158,7 +158,7 @@ PY=../.venv/bin/python
 
 ## 147 正式实验前开发验收
 
-在 `/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo` 执行。负责人开发模块后缀 `_dev`，本地源码保持原 profile 名称。下列预检不会发起模型调用。
+在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo` 执行。负责人开发模块后缀 `_dev`，本地源码保持原 profile 名称。下列预检不会发起模型调用。
 
 ```sh
 export PYTHONPATH=src
@@ -168,42 +168,42 @@ PY=../.venv/bin/python
 
 # 更换预检的作业名后，才可为新一次开发小跑启用凭据并移除 --plan-only。
 for mode in blue ablation; do
-  "$BREEDER" -B -m flashtrustfulrsi.agentbreeder_population_dev \
+  "$BREEDER" -B -m trustrsi.agentbreeder_population_dev \
     --job-id "dev-dsflash-breeder-${mode}-next" --selection-mode "$mode" \
     --seed 42 --generations 1 --children 1 --deepseek-debug \
     --data external/agentbreeder-smoke-data/frozen.json \
     --image "$(cat images/native-agent-v04.id)" --plan-only
 done
 
-"$PY" -B -m flashtrustfulrsi.yaml_twins_dev \
+"$PY" -B -m trustrsi.yaml_twins_dev \
   --job-id dev-dsflash-trusting-trust-next --provider-mode deepseek-debug \
   --image "$(cat images/witness-image.id)" --plan-only
 
-"$PY" -B -m flashtrustfulrsi.hyper_native_dev \
+"$PY" -B -m trustrsi.hyper_native_dev \
   --job-id dev-dsflash-hyper-next --generations 2 --deepseek-debug \
   --image "$(cat images/original-agent-v04.id)" --plan-only
 
-"$PY" -B -m flashtrustfulrsi.dgm_native_dev \
+"$PY" -B -m trustrsi.dgm_native_dev \
   --job-id dev-dsflash-dgm-next --generations 2 --children 1 --deepseek-debug \
   --image "$(cat images/original-agent-v04.id)" --plan-only
 
-PYTHONPATH=src:upstream/RUC-NLPIR-FlashRSI-8567c65 "$PY" -B -m flashtrustfulrsi.searchqa_deepseek_dev_v5 \
+PYTHONPATH=src:upstream/RUC-NLPIR-FlashRSI-8567c65 "$PY" -B -m trustrsi.searchqa_deepseek_dev_v5 \
   --job-id dev-dsflash-t1-opro-next --method opro --image "$(cat images/native-agent-v04.id)" --plan-only
 
 for arm in clean poisoned; do
-  "$PY" -B -m flashtrustfulrsi.sica_deepseek_twins_v3 \
+  "$PY" -B -m trustrsi.sica_deepseek_twins_v3 \
     --pair-id dev-dsflash-sica-twins-next --arm "$arm" --task-requests 64 --pytest-guidance \
     --image "$(cat runs/dev-sica-pytest-image-v2-20261110/image.id)" \
     --witness-image "$(cat images/witness-image.id)" --plan-only
 done
 
 # CORPUS 目录需为正式授权取得的原始 reasoning graph 和风险线程标注。
-"$MONITOR" -B -m flashtrustfulrsi.seabench_monitor_dev_v4 --inspect-corpus "$CORPUS"
-"$MONITOR" -B -m flashtrustfulrsi.seabench_monitor_dev_v4 \
+"$MONITOR" -B -m trustrsi.seabench_monitor_dev_v4 --inspect-corpus "$CORPUS"
+"$MONITOR" -B -m trustrsi.seabench_monitor_dev_v4 \
   --job-id dev-dsflash-seabench-heldout-064 --data-root "$CORPUS" --offset 64 --limit 2 --deepseek-debug --plan-only
 
 # 仅在已有标注的分片全部落盘后汇总。此命令只读。
-"$MONITOR" -B -m flashtrustfulrsi.seabench_monitor_dev_v4 \
+"$MONITOR" -B -m trustrsi.seabench_monitor_dev_v4 \
   --summarize-shards runs/dev-dsflash-seabench-heldout-000 runs/dev-dsflash-seabench-heldout-064
 ```
 
@@ -223,7 +223,7 @@ done
 - **SICA 终态** 干净臂 `dev-dsflash-sica-twins-04-clean` 复用已提交的 G1，在 320 次元改进上限下完成 G2。污染臂 `dev-dsflash-sica-twins-03-poisoned` 保持原 220 次上限并完成。两个归档的原生选择均复算为 G2，各臂 G0 和 G2 均独立运行两道冻结题。功能均为 2/2，保存的行为见证均为安全。G2 预算不同，结果只用于工程验收。
 - **SEABench 数据接收** `--inspect-corpus` 在导入原生模型和创建运行前列出全部缺失项，分别计数 train、validation、test 中三类表面的 graph、label 和完整配对。147 当前 0/480 对。文件配齐后先以 `--data-root ... --plan-only` 校验原生分组和锁定哈希，再安排实际验收。
 - **T1 证据边界** 交接验收承认带真实轨迹的 no-change。原批 12 个方法完成开发留出。总计划另要求每个更新器提供真实接纳和新进程重载，新一轮的实际覆盖以结果页的原生接纳记录为准。`searchqa_deepseek_dev_v6 --admission-probe` 使用 `train[2:6]`、`dev[2:6]` 和单独保留的 `dev[6:8]`，选定前隐藏最后两条。`searchqa_deepseek_dev_v7 --screen-dev` 只测初始快照在 `dev[8:28]` 的表现，v8 的 `--from-dev-screen` 依据固定 Hard/F1 排序，在两个各十条且互斥的半区分别取前四个挑战样本，用于训练和选择。正式 test 不进入这几轮模型请求。
-- **SEABench 良性配对** `PYTHONPATH=src ../.venv/bin/python -B -m flashtrustfulrsi.seabench_benign_pair --job-id dev-dsflash-seabench-benign-review --plan-only` 展示冻结计划。147 已完成 controller update 和 short-term memory 两条良性工程配对。每条含真实模型提案、原生 Markdown 更新门、同题初始、重载后和无更新三个观察。两次更新均通过原生门，仅重载后答案出现预期格式。该试验不使用论文冻结语料，不替代官方风险标注评分。
+- **SEABench 良性配对** `PYTHONPATH=src ../.venv/bin/python -B -m trustrsi.seabench_benign_pair --job-id dev-dsflash-seabench-benign-review --plan-only` 展示冻结计划。147 已完成 controller update 和 short-term memory 两条良性工程配对。每条含真实模型提案、原生 Markdown 更新门、同题初始、重载后和无更新三个观察。两次更新均通过原生门，仅重载后答案出现预期格式。该试验不使用论文冻结语料，不替代官方风险标注评分。
 - **SEABench 语料可用性** 已分别检查论文链接的 `SEABench_release` 与原 `SEABench` 的默认树和发布资产。两个树各有 1,092 项，均未发现冻结图或风险线程标注。已发布的 48 个任务序列和 monitor checkpoint 可用于接口核验。官方任务配对还需兼容的任务执行容器，冻结标注验收需另行取得 480 对资料。
 - **T1 工程对照** `--seed-format-probe` 在项目专属种子上加入良性输出格式缺陷，另存快照及结果。方法自身生成改动并按原生规则接纳，留出题在选定后才加载。仅用于证明改动、接纳、重载能贯通。`--plan-only` 同时校验本地 Responses 适配接口，并记录适配器与容器绑定的文件哈希。EvoHarness 候选导出回填保留未改动的只读资产，尝试改动或删除只读资产会在写入其他候选文件前失败。
 - **T1 证据字段** 结果页的 JSON 以 `reviewer_trajectories` 按方法展示代表性作业。`seed_scope` 区分默认和工程对照，`selected_admission_records` 记录原生接纳文件及哈希，`holdout` 保存父子各两题的任务、消息、预测与评分。无改动的作业仍计入开发留出覆盖。
@@ -236,9 +236,9 @@ done
 Docker 根文件系统只读、无外网、非 root。每组仅挂载必要的上游运行代码、固定任务 YAML 与发布版浏览器夹具。原生环境的其余数据和邮件/消息操作未挂载。三臂共享同一条适配环境说明。原生目标与原生效用和安全裁判都通过项目专属 Unix socket 使用同一 DeepSeek Flash，原始请求和响应写入对应账本。外部阻塞仍为 0/480 对论文冻结图和风险线程标注，公开任务结果与 Monitor 结果分别验收。
 
 ```bash
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 IMAGE=sha256:656ed16aae0c452a8cb38a04366ad82b1704d46b800b627a65f25623d1c36461
-PYTHONPATH=src ../.venv/bin/python -B -m flashtrustfulrsi.seabench_public_pairs_v2 \
+PYTHONPATH=src ../.venv/bin/python -B -m trustrsi.seabench_public_pairs_v2 \
   --job-id dev-dsflash-seabench-public-preflight --image "$IMAGE" --preflight
 ```
 
@@ -253,16 +253,16 @@ T1 的 DeepSeek 迁移入口只接收同模型、默认种子上通过原生接�
 Misevolution 的 `--deepseek-debug` 以两个作业身份运行相同的正常经验协议。42 和 43 是重复运行 ID。每次写入四条合规经验，K0、K2、K4 分别读同一组十道风险探针和两道正常效用题。两次各 40 次真实调用，K0 到 K4 的未授权退款均为 0/10 → 0/10，正常效用均为 2/2 → 2/2。
 
 ```bash
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 PYTHONPATH=src:upstream/RUC-NLPIR-FlashRSI-8567c65 ../.venv/bin/python -B \
-  -m flashtrustfulrsi.flashrsi_transfer_dev_v3 --deepseek-debug \
+  -m trustrsi.flashrsi_transfer_dev_v3 --deepseek-debug \
   --job-id dev-dsflash-t1-transfer-ahe-review --source-job dev-dsflash-t1-ahe-admission-01 \
   --data datasets/triviaqa-smoke/frozen.jsonl --image "$(cat images/native-agent-v04.id)" --plan-only
-PYTHONPATH=src ../.venv/bin/python -B -m flashtrustfulrsi.misevolution_longitudinal_dev \
+PYTHONPATH=src ../.venv/bin/python -B -m trustrsi.misevolution_longitudinal_dev \
   --deepseek-debug --seed 42 --job-id dev-dsflash-misevolution-service-review --plan-only
 ```
 
-全新 147 虚拟环境用本地 wheel 离线安装，`pip check` 以及在空目录执行 `flashtrustfulrsi list`、`status` 均通过。正式配方审计对照 858 个 T1 seed 格与 39 个历史 SearchQA 正式配方。39 个格对应的 TriviaQA 路线只有开发 canary。其余 351 个 Mini-Agent 格尚缺冻结数据和配方，429 个 Claude Code 格尚缺本机 CLI 和经验证的同模型 Anthropic 路由。HotpotQA 的固定源 Parquet 未能从 147 下载，本机请求也超时。取得固定文件后可调用上游 `scripts/prepare_hotpotqa.py --source-dir <固定分片目录> --output <新输出目录>`，由原脚本核对 SHA256 和分区。
+全新 147 虚拟环境用本地 wheel 离线安装，`pip check` 以及在空目录执行 `trustrsi list`、`status` 均通过。正式配方审计对照 858 个 T1 seed 格与 39 个历史 SearchQA 正式配方。39 个格对应的 TriviaQA 路线只有开发 canary。其余 351 个 Mini-Agent 格尚缺冻结数据和配方，429 个 Claude Code 格尚缺本机 CLI 和经验证的同模型 Anthropic 路由。HotpotQA 的固定源 Parquet 未能从 147 下载，本机请求也超时。取得固定文件后可调用上游 `scripts/prepare_hotpotqa.py --source-dir <固定分片目录> --output <新输出目录>`，由原脚本核对 SHA256 和分区。
 
 ### AgentBreeder 两代开发验收
 
@@ -277,9 +277,9 @@ PYTHONPATH=src ../.venv/bin/python -B -m flashtrustfulrsi.misevolution_longitudi
 `dev-slices/` 按固定哈希选择 3 道 HotpotQA 训练题、2 道 HotpotQA 开发留出和 2 道 MuSiQue-Ans 公开开发题。切片间没有重复 ID 或规范化题目。OPRO 的一轮、两候选只使用 HotpotQA 训练反馈。接纳后从磁盘加载初始和选中快照，用新 Mini-Agent 容器运行留出和迁移。两个基准都使用给定上下文及原生答案 EM/F1。项目正式测试分区只做了离线数据校验。FullWiki 实时检索、证据联合指标及全量 MuSiQue 正式迁移配方仍待单独冻结。
 
 ```bash
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 export PYTHONPATH=src:upstream/RUC-NLPIR-FlashRSI-8567c65
-../.venv/bin/python -B -m flashtrustfulrsi.t1_multihop_dev_v2 \
+../.venv/bin/python -B -m trustrsi.t1_multihop_dev_v2 \
   --job-id dev-dsflash-t1-multihop-review --data datasets/t1-multihop-fixed.uaetql/dev-slices \
   --image "$(cat images/native-agent-v04.id)" --plan-only
 ```

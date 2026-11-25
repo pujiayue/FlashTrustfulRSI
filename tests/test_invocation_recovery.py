@@ -1,11 +1,11 @@
 import hashlib,json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi import native_spool,invocation_recovery
+from trustrsi import native_spool,invocation_recovery
 
 class SessionRecovery(unittest.TestCase):
  def test_new_invocation_attempt_retains_wire_payload(self):
-  from flashtrustfulrsi.invocation_attempt import install
+  from trustrsi.invocation_attempt import install
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);review=root/'review.json';review.write_text(json.dumps({'job_id':'job','prefixes':{'old':'fresh'},'old_attempt_status':'interrupted_nonreplayable','preserve_old_calls':True}))
    seen=[]

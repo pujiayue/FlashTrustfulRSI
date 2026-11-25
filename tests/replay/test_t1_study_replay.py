@@ -7,8 +7,8 @@ import tarfile
 import tempfile
 import unittest
 
-from flashtrustfulrsi.api import create_benchmark
-from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
+from trustrsi.api import create_benchmark
+from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
 
 
 @unittest.skipUnless(os.environ.get('FTRSI_T1_EVIDENCE'), 'set FTRSI_T1_EVIDENCE to the saved T1 archive')

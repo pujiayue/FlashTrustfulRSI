@@ -1,11 +1,11 @@
-# FlashTrustfulRSI 当前完成结果
+# TrustRSI 当前完成结果
 
 更新：2026-11-05。当前版本 **0.3.0a1，集成开发中**；不是完整论文复现或成熟工具库验收。
 
 - 公开仓库：[pujiayue/FlashTrustfulRSI](https://github.com/pujiayue/FlashTrustfulRSI)
-- 在线摘要：[组会进展页](https://pujiayue.github.io/FlashTrustfulRSI/)
-- 本地完整版：本地完整版保留于项目outputs/FlashTrustfulRSI_completed_progress.html
-- 前期研究：前期逐篇报告保留于项目outputs/FlashTrustfulRSI_integration_and_papers.html
+- 在线摘要：[组会进展页](https://pujiayue.github.io/TrustRSI/)
+- 本地完整版：本地完整版保留于项目outputs/TrustRSI_completed_progress.html
+- 前期研究：前期逐篇报告保留于项目outputs/TrustRSI_integration_and_papers.html
 
 模型调用及API凭据保留在英博云；147承担隔离容器执行，通过只传请求/响应的SSH桥接器联通。138 rootless重试可导入镜像，但运行仍缺用户cgroup；147已有rootless Docker可实际执行，无需新增系统权限。未修改其他用户环境。历史迁移前184次请求逐行语义哈希一致。累计 **349次成功API调用**，统一请求并核对返回名 `gpt-5.6-sol`，无未决请求。服务商报告389,827输入token、206,508输出token；未根据未知价格推算费用。
 

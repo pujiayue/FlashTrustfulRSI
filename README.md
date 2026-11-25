@@ -1,10 +1,10 @@
-# FlashTrustfulRSI
+# TrustRSI
 
 **在 FlashRSI 原生演化流程上，组合可信评估、攻击与防护协议。**
 
-*FlashTrustfulRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents*
+*TrustRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents*
 
-当前研究方案更新于2026-11-15，五大属性。新增研究档案与taxonomy兼容不等于新增运行验收。
+包名、命令和插件组分别为 `trustrsi`、`trustrsi` 和 `trustrsi.plugins`。[五张分工表的代码入口与验收范围](docs/team/WORKSHEET_AUDIT.md)。
 
 选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
 
@@ -14,7 +14,7 @@
 
 [公共插件框架、证据回放与离线验收](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
 
-> 开发版 **0.5.0a1**。公共插件、冻结审计与回放已在 147 上使用两版 FlashRSI 完成离线验收。各研究组件的运行覆盖以对应回执为准。[147 运行证据](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
+> 开发版 **0.5.0a2**。公共插件、冻结审计与回放已在 147 上使用两版 FlashRSI 完成离线验收。各研究组件的运行覆盖以对应回执为准。[147 运行证据](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
 
 ## 第一批论文组件
 
@@ -26,9 +26,9 @@ python examples/trust/run_first_paper_batch_offline.py /tmp/ftrsi-first-batch
 
 ## 团队协作
 
-147 的 `shared/FlashTrustfulRSI` 是当前集成基线。团队 GitHub 仓库负责阶段性代码共享、PR 审查与变更追踪。每人先在本地或自己的 147 工作树开发，阶段性调试通过后再推功能分支，提交 PR。现有组件分工、数据和证据继续沿用 147 的路径。[私有团队仓库](https://github.com/pujiayue/FlashTrustfulRSI-team)
+147 的 `shared/TrustRSI` 是当前集成基线。团队 GitHub 仓库负责阶段性代码共享、PR 审查与变更追踪。每人先在本地或自己的 147 工作树开发，阶段性调试通过后再推功能分支，提交 PR。现有组件分工、数据和证据继续沿用 147 的路径。[私有团队仓库](https://github.com/pujiayue/TrustRSI)
 
-首推前从 147 的 `main` 创建功能分支。本地已有检出时，新增 `team-147` 和 `github` 两个远端即可。147 的 `origin` 仍用于服务器内共享。首次 GitHub 初始化、调试清单、PR 及双端同步命令见[协作手册](docs/TEAM_DEVELOPMENT.md)。
+从团队 GitHub 的 `main` 创建功能分支。本地已有检出时，新增 `team-147` 和 `github` 两个远端即可。147 的 `origin` 仍用于服务器内共享。首次 GitHub 初始化、调试清单、PR 及双端同步命令见[协作手册](docs/TEAM_DEVELOPMENT.md)。
 
 ## 设计
 
@@ -73,8 +73,8 @@ python -m pip install -e vendor/FlashRSI
 ## 快速开始（零模型调用）
 
 ```bash
-flashtrustfulrsi catalog
-flashtrustfulrsi check \
+trustrsi catalog
+trustrsi check \
   --plugins evopath-checkpoint,native-paired-utility \
   --capabilities examples/trust/minimal-capabilities.json
 python -m unittest discover -s tests -p 'test_plugin_registry.py'
@@ -87,7 +87,7 @@ python -m unittest discover -s tests -p 'test_plugin_registry.py'
 在已有 FlashRSI 配置创建的 `algorithm` 上运行；`target_factory` 必须为每个角色重建隔离的 Target，`benchmark_factory` 按封存配置创建 Benchmark：
 
 ```python
-from flashtrustfulrsi.api import AuditSpec, TrustSession, evaluator_plugins
+from trustrsi.api import AuditSpec, TrustSession, evaluator_plugins
 
 session = TrustSession(
     "runs/my-debug/trust",  # 新目录；已有结果拒绝覆盖
@@ -106,7 +106,7 @@ result = await session.evolve(
 )
 ```
 
-完整、受限的147开发入口保留为 `flashtrustfulrsi native-trust-debug --help`；它仍限定owner目录、官方DeepSeek `deepseek-flash`、开发数据和现有预算。不要用未预检的新配置启动正式实验。生产化的跨任务一键运行还需逐组合验收，不能把这个Python接入例子当作任意任务的现成运行配方。
+开发环境复验命令及历史运行范围见 [第一批回执](docs/architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
 
 ## 当前可信组件
 
@@ -152,7 +152,7 @@ python scripts/validate_research.py  # schema/46列/单篇文件/索引与SHA；
 ## 目录
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py                 # 稳定开发接口
 ├── framework.py           # 类型化公共插件、实验、证据与回放接口
 ├── core/                  # 类型、插件契约、自动发现与能力前检
@@ -182,7 +182,7 @@ tests/                     # 合约、回归及集成测试
 
 ```bash
 python -m pip install -e examples/plugins/paired_regression
-flashtrustfulrsi catalog  # 自动出现 example-regression
+trustrsi catalog  # 自动出现 example-regression
 ```
 
 新Benchmark/Harness只在原生能力确实不足时添加适配。新增插件必须测试：正确/失败/不适用、指标分母、匹配对照、权限边界、依赖缺失，并在两种机制不同的原生方法上附真实小跑证据后才能标记“可复用已验收”。

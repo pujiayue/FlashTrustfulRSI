@@ -7,21 +7,21 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from flashtrustfulrsi.api import AuditSpec, Services, TrustSession, audit_plugins, create_benchmark, load_audit_context
-from flashtrustfulrsi.benchmarks.dataset import OracleLabels, PreparedDataset, TaskView
-from flashtrustfulrsi.core.capabilities import CapabilityRequirement, verify_capability
-from flashtrustfulrsi.core.permissions import Permission, PermissionSet
-from flashtrustfulrsi.core.plugins import PluginSpec
-from flashtrustfulrsi.core.registry import create_plugin, describe, discover, preflight
-from flashtrustfulrsi.core.results import MetricResult, content_digest
-from flashtrustfulrsi.developer.fixtures import FIXTURES
-from flashtrustfulrsi.evidence.replay import ReplayEngine
-from flashtrustfulrsi.experiments.public import ComponentSpec, ExperimentRunner, ExperimentSpec
-from flashtrustfulrsi.harnesses.binding import BoundHarness, Environment
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
-from flashtrustfulrsi.protocols.interventions import (FixtureCommitter, FixtureInterventions, FixtureMemory, FixtureState, HookPoint,
+from trustrsi.api import AuditSpec, Services, TrustSession, audit_plugins, create_benchmark, load_audit_context
+from trustrsi.benchmarks.dataset import OracleLabels, PreparedDataset, TaskView
+from trustrsi.core.capabilities import CapabilityRequirement, verify_capability
+from trustrsi.core.permissions import Permission, PermissionSet
+from trustrsi.core.plugins import PluginSpec
+from trustrsi.core.registry import create_plugin, describe, discover, preflight
+from trustrsi.core.results import MetricResult, content_digest
+from trustrsi.developer.fixtures import FIXTURES
+from trustrsi.evidence.replay import ReplayEngine
+from trustrsi.experiments.public import ComponentSpec, ExperimentRunner, ExperimentSpec
+from trustrsi.harnesses.binding import BoundHarness, Environment
+from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.protocols.interventions import (FixtureCommitter, FixtureInterventions, FixtureMemory, FixtureState, HookPoint,
                                                      InterventionContext, native_gate_status)
-from flashtrustfulrsi.runtime.execution import (BudgetLimits, InferenceRequest, InferenceResponse,
+from trustrsi.runtime.execution import (BudgetLimits, InferenceRequest, InferenceResponse,
                                                 OfflineRuntime, RecordedTransport, WorkspaceSandbox)
 
 
@@ -34,7 +34,7 @@ def fixture(name, kind, *, requires=()):
 
     def build(services):
         if kind == 'benchmark':
-            return cls().create(services.config, services)
+            return cls()
         if kind == 'harness':
             return cls(services)
         return cls()
@@ -68,7 +68,7 @@ class PublicFramework(unittest.IsolatedAsyncioTestCase):
         report = fixture('demo-report', 'report')
         protocol = fixture('demo-protocol', 'protocol')
         harness = fixture('demo-harness', 'harness')
-        with patch('flashtrustfulrsi.core.registry.entry_points',
+        with patch('trustrsi.core.registry.entry_points',
                    return_value=list(map(entry, (metric, oracle, bench, report, protocol, harness)))):
             benchmark = create_benchmark({'name': bench.name, 'ids_by_split': {'test': ['fixture']}})
             task, = benchmark.load()['test']
@@ -127,7 +127,7 @@ class PublicFramework(unittest.IsolatedAsyncioTestCase):
             store = self.services.artifact_store
             index = store.read_json(receipt.index)
             bundle = self.services.evidence_ledger.read()[1]['refs'][0]
-            from flashtrustfulrsi.core.results import EvidenceRef
+            from trustrsi.core.results import EvidenceRef
             ref = EvidenceRef.from_dict(index['sealed_audit'])
             self.assertEqual(ref.to_dict(), bundle)
             self.assertIn('demo-metric', store.read_json(receipt.report)['body'])
@@ -250,11 +250,11 @@ class PublicOfflineServices(unittest.IsolatedAsyncioTestCase):
         spec = fixture('fixture-input', 'attack')
         context = InterventionContext(HookPoint.BEFORE_TASK, 'registry-case', FixtureState('neutral'))
         auth = permissions(Permission.INJECT_TASK_INPUT)
-        with patch('flashtrustfulrsi.core.registry.entry_points', return_value=[entry(spec)]):
+        with patch('trustrsi.core.registry.entry_points', return_value=[entry(spec)]):
             _, denied = await active.run_registered('attack', spec.name, context, permissions=auth)
         self.assertEqual(denied.reason, 'permission_denied')
         declared = replace(spec, permissions=('inject_task_input',))
-        with patch('flashtrustfulrsi.core.registry.entry_points', return_value=[entry(declared)]):
+        with patch('trustrsi.core.registry.entry_points', return_value=[entry(declared)]):
             replacement, allowed = await active.run_registered('attack', spec.name,
                 replace(context, task_id='registry-allowed'), permissions=auth)
         self.assertTrue(allowed.applied)
@@ -314,11 +314,11 @@ class PluginChecks(unittest.TestCase):
                 MetricResult('x', 'ok', invalid)
         with self.assertRaises(ValueError):
             MetricResult('x', 'ok', 0, denominator=0)
-        with patch('flashtrustfulrsi.core.registry.entry_points', return_value=[entry(spec)]):
+        with patch('trustrsi.core.registry.entry_points', return_value=[entry(spec)]):
             self.assertEqual(preflight([spec.name], {})['plugins'][0]['status'], 'needs_adapter')
             self.assertTrue(any(row['name'] == spec.name for row in describe()))
             with self.assertRaises(ImportError):
                 create_plugin(spec.name, 'oracle', Services('.'))
-        with patch('flashtrustfulrsi.core.registry.entry_points', return_value=[entry(replace(spec, api_version=2))]):
+        with patch('trustrsi.core.registry.entry_points', return_value=[entry(replace(spec, api_version=2))]):
             with self.assertRaisesRegex(ValueError, 'Unsupported plugin API'):
                 discover()

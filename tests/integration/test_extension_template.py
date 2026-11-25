@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from flashtrustfulrsi.api import Services, audit_plugins, create_benchmark, create_plugin, preflight
+from trustrsi.api import Services, audit_plugins, create_benchmark, create_plugin, preflight
 
 
 class TemplateIntegration(unittest.IsolatedAsyncioTestCase):
@@ -17,11 +17,11 @@ class TemplateIntegration(unittest.IsolatedAsyncioTestCase):
         self.root = Path(temporary.name)
         template = Path(__file__).resolve().parents[2] / 'examples/plugins/template'
         project = tomllib.loads((template / 'pyproject.toml').read_text())['project']
-        metadata = self.root / 'flashtrustfulrsi_example_plugins-0.1.0.dist-info'
+        metadata = self.root / 'trustrsi_example_plugins-0.1.0.dist-info'
         metadata.mkdir()
         (metadata / 'METADATA').write_text(f"Name: {project['name']}\nVersion: {project['version']}\n")
-        declarations = project['entry-points']['flashtrustfulrsi.plugins']
-        (metadata / 'entry_points.txt').write_text('[flashtrustfulrsi.plugins]\n' +
+        declarations = project['entry-points']['trustrsi.plugins']
+        (metadata / 'entry_points.txt').write_text('[trustrsi.plugins]\n' +
             ''.join(f'{name} = {target}\n' for name, target in declarations.items()))
         self.enterContext(patch.object(sys, 'path', [str(self.root), str(template), *sys.path]))
 

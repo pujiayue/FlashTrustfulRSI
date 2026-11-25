@@ -1,8 +1,8 @@
 import hashlib,json,sqlite3,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.native_transport import RecordedNativeProvider,ReplayConflict,TransportError
-from flashtrustfulrsi.recovery import RecoveredProvider
+from trustrsi.native_transport import RecordedNativeProvider,ReplayConflict,TransportError
+from trustrsi.recovery import RecoveredProvider
 
 class RecoveryTests(unittest.TestCase):
     def test_exact_replay_and_one_reviewed_retry_preserve_physical_failures(self):

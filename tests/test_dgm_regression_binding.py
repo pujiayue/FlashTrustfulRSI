@@ -1,7 +1,7 @@
 import tempfile
 from pathlib import Path
 import unittest
-from flashtrustfulrsi.dgm_regression_binding import RegressionObserver,require_bound_observation,tree_digest
+from trustrsi.dgm_regression_binding import RegressionObserver,require_bound_observation,tree_digest
 
 class Agent:
  def __init__(self,run):self.run=run

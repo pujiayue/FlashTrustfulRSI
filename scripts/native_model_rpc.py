@@ -1,7 +1,7 @@
 """Execute authorized native SDK calls only on the original credential host."""
 import argparse,hashlib,json,re,sys
 from pathlib import Path
-from flashtrustfulrsi.native_transport import MODEL,RecordedNativeProvider
+from trustrsi.native_transport import MODEL,RecordedNativeProvider
 
 
 def main():
@@ -15,16 +15,16 @@ def main():
     if digest!=request['body_sha256'] or request['job_id']!=a.job_id:raise ValueError('Identity/hash mismatch')
     if request['protocol'] not in policy['protocols'] or request['body'].get('model')!=MODEL or request['body'].get('stream'):
         raise ValueError('Outside frozen protocol/model policy')
-    from flashtrustfulrsi.durable_transport import DurableProvider,install as install_durability
+    from trustrsi.durable_transport import DurableProvider,install as install_durability
     install_durability();provider_class=DurableProvider
     if a.recovery_review and a.storage_recovery_review:raise ValueError('Only one recovery review allowed')
     if a.recovery_review:
-        from flashtrustfulrsi.recovery import install
-        from flashtrustfulrsi import native_transport
+        from trustrsi.recovery import install
+        from trustrsi import native_transport
         install(a.recovery_review);provider_class=native_transport.RecordedNativeProvider
     if a.storage_recovery_review:
-        from flashtrustfulrsi.storage_recovery import install
-        from flashtrustfulrsi import native_transport
+        from trustrsi.storage_recovery import install
+        from trustrsi import native_transport
         install(a.storage_recovery_review);provider_class=native_transport.RecordedNativeProvider
     provider=provider_class(json.loads((root/'configs/provider-v02.json').read_text()),root/'runs'/a.phase_id/'provider',a.job_id,limits=policy['limits'])
     try:

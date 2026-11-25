@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "FlashTrustfulRSI literature integration card",
+  "title": "TrustRSI literature integration card",
   "type": "object",
   "required": [
     "id",

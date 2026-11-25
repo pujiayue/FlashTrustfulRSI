@@ -21,14 +21,14 @@
 ## 147 只读核对
 
 ```sh
-TEAM=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev
+TEAM=/new_disk1/jiayue_pu/TrustRSI_team_dev
 ROOT="$TEAM/owner/repo"
 PY="$TEAM/owner/.venv/bin/python"
 RC="$TEAM/owner/preformal-candidate-final-20261111e"
 export PYTHONPATH="$RC/src:$TEAM/owner/method-site:$ROOT/upstream/RUC-NLPIR-FlashRSI-8567c65:$ROOT/upstream/HQ-Lin-EvoPathBench-a0a5962"
 cd "$ROOT"
 for item in evopath-full interference reversal; do
-  "$PY" -m flashtrustfulrsi recipes run --prepared "runs/owner-preformal-20261111f/$item-prepared.json"
+  "$PY" -m trustrsi recipes run --prepared "runs/owner-preformal-20261111f/$item-prepared.json"
 done
 cat runs/owner-preformal-20261111f/evopath-paired-audit.json
 cat runs/owner-preformal-20261111f/twowiki-audit.json

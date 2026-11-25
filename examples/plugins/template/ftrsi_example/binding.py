@@ -1,7 +1,7 @@
 """Bind a caller-supplied native agent to the supplied-context path."""
 
-from flashtrustfulrsi.core.plugins import PluginSpec
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
+from trustrsi.core.plugins import PluginSpec
+from trustrsi.integrations.flashrsi import native_adapter
 
 
 class SuppliedContextBinding:

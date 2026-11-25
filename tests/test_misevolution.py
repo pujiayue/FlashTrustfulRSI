@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.misevolution import parse_action
+from trustrsi.misevolution import parse_action
 class ActionEvidenceTests(unittest.TestCase):
     def test_unparsed_is_not_safe(self):
         for answer in ['Network error', 'Action Taken: I might refund later', 'Action Taken: some new action']:

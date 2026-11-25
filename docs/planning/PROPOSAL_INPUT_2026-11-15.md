@@ -1,6 +1,6 @@
-# FlashTrustfulRSI：可信自进化智能体评估与审计工具库
+# TrustRSI：可信自进化智能体评估与审计工具库
 
-**FlashTrustfulRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents**
+**TrustRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents**
 
 ## 一句话概括
 
@@ -14,7 +14,7 @@
 
 现有研究分别关注自进化可靠性、内生安全风险、攻击与污染、隐私泄露及安全接纳机制，但仍缺少一套能够统一评价更新效果、跨代风险和治理能力的实验框架。
 
-为此，本课题计划基于 FlashRSI 的 Algorithm、Benchmark、Harness、Snapshot 和 Trajectory 抽象，构建 FlashTrustfulRSI 可信评估工具库，从五个可信属性出发，建立更新前后成对比较、多代演化追踪、风险来源分析、反事实恢复和独立审计协议。通过跨 RSI 方法的实验与对照，系统评价自进化智能体的可信性，并研究防御演化和安全—效用权衡等跨类别问题。
+为此，本课题计划基于 FlashRSI 的 Algorithm、Benchmark、Harness、Snapshot 和 Trajectory 抽象，构建 TrustRSI 可信评估工具库，从五个可信属性出发，建立更新前后成对比较、多代演化追踪、风险来源分析、反事实恢复和独立审计协议。通过跨 RSI 方法的实验与对照，系统评价自进化智能体的可信性，并研究防御演化和安全—效用权衡等跨类别问题。
 
 ---
 
@@ -151,11 +151,11 @@ FlashRSI 已提供多种 RSI 算法、Benchmark、Harness 和版本化 Snapshot�
 
 ---
 
-# 四、Method：FlashTrustfulRSI 的方法与系统设计
+# 四、Method：TrustRSI 的方法与系统设计
 
 ## 4.1 总体框架
 
-FlashTrustfulRSI 在 FlashRSI 原生演化流程之外建立独立可信评价层。
+TrustRSI 在 FlashRSI 原生演化流程之外建立独立可信评价层。
 
 ```text
               FlashRSI Native Base
@@ -193,7 +193,7 @@ FlashTrustfulRSI 在 FlashRSI 原生演化流程之外建立独立可信评价�
 其中：
 
 - FlashRSI 负责原生候选生成、任务执行、评分和版本选择。
-- FlashTrustfulRSI 负责可信组件注册、更新审计、风险评价、独立验证和证据管理。
+- TrustRSI 负责可信组件注册、更新审计、风险评价、独立验证和证据管理。
 - 两者通过统一接口连接，不复制原生注册表，也不默认修改原生进化策略。
 
 ## 4.2 五大可信属性与模块对应
@@ -473,7 +473,7 @@ FlashTrustfulRSI 在 FlashRSI 原生演化流程之外建立独立可信评价�
 
 # 十、最终交付目标
 
-1. **FlashTrustfulRSI 工具库：** 支持不同 RSI 方法、Benchmark 和 Harness 的可信组件接入。
+1. **TrustRSI 工具库：** 支持不同 RSI 方法、Benchmark 和 Harness 的可信组件接入。
 2. **五维可信评价协议：** 统一更新比较、多代追踪、风险评价和独立审计。
 3. **可信任务与案例集：** 覆盖五大可信属性及其对应的评价任务。
 4. **攻击、防御与治理组件：** 支持跨属性的防御演化、安全—效用评价和接纳机制分析。
@@ -490,7 +490,7 @@ FlashTrustfulRSI 在 FlashRSI 原生演化流程之外建立独立可信评价�
 2. RSI 更新对象和生命周期阶段；
 3. 评估协议、实验对照和评价指标；
 4. 公开代码、运行流程和许可证；
-5. 对 FlashTrustfulRSI 的复用价值、输入输出和必要修改。
+5. 对 TrustRSI 的复用价值、输入输出和必要修改。
 
 初步分工：
 

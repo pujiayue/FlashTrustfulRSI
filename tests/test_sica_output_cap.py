@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from flashtrustfulrsi.sica_deepseek_debug import SicaFlashAdapter,NATIVE_MODEL
+from trustrsi.sica_deepseek_debug import SicaFlashAdapter,NATIVE_MODEL
 
 class OutputCapTests(unittest.TestCase):
     def test_explicit_override_and_default_preserve_native_cap(self):

@@ -3,9 +3,9 @@
 本轮已实际登录`gaoling_147_vpn`，账号`jiayue_pu`，主机`ruc-PowerEdge-R740`。以下为已有团队目录，不另起一套仓库。
 
 ```text
-/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/
-├── FlashTrustfulRSI.git/          中央bare仓库；origin；不在这里编辑文件
-├── FlashTrustfulRSI/              main维护工作树；最新文档与文献放这里
+/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/
+├── TrustRSI.git/          中央bare仓库；origin；不在这里编辑文件
+├── TrustRSI/              main维护工作树；最新文档与文献放这里
 ├── FlashRSI-upstream.git/         官方上游本地镜像；解决网络问题；非我们的代码
 └── worktrees/
     ├── pjy/                      dev/pjy，.venv，pjy个人开发
@@ -16,10 +16,10 @@
 ## 最新仓库内部
 
 ```text
-FlashTrustfulRSI/
+TrustRSI/
 ├── README.md                     最新入口/安装/状态
 ├── vendor/FlashRSI/               固定上游Git submodule；不重复开发13/30/7
-├── src/flashtrustfulrsi/           可信扩展代码；模块职责见ARCHITECTURE.md
+├── src/trustrsi/           可信扩展代码；模块职责见ARCHITECTURE.md
 ├── configs/                      固定版本、能力和实验配置；不存凭据
 ├── examples/                     接入示例；示例不等同全组合可用
 ├── scripts/validate_research.py   逐篇JSONL/索引/hash的零模型调用核验
@@ -46,28 +46,28 @@ FlashTrustfulRSI/
 └── runs/                         各自开发产物，Git忽略；不相互覆盖
 ```
 
-`/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/../owner`是历史负责人环境和证据目录。此前基础依赖由各工作树`.venv`的只读路径复用owner既有依赖层；个人源码仍指向各工作树。禁止在owner基础层安装/卸载包影响他人。旧owner/qky/wzh目录及原始冻结运行不迁移、不清理。
+`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/../owner`是历史负责人环境和证据目录。此前基础依赖由各工作树`.venv`的只读路径复用owner既有依赖层；个人源码仍指向各工作树。禁止在owner基础层安装/卸载包影响他人。旧owner/qky/wzh目录及原始冻结运行不迁移、不清理。
 
 ## 共享代码与离线检查
 
-Phase 0–1 的正式开发位置是共享 `main` 工作树，中央仓库 `FlashTrustfulRSI.git` 提供团队同步。原生适配层位于 `src/flashtrustfulrsi/integrations/flashrsi/`。默认上游仍来自 `vendor/FlashRSI` 的固定签出。现有真实 T1 开发证据和验证用的较新上游继续沿用原路径。
+Phase 0–1 的正式开发位置是共享 `main` 工作树，中央仓库 `TrustRSI.git` 提供团队同步。原生适配层位于 `src/trustrsi/integrations/flashrsi/`。默认上游仍来自 `vendor/FlashRSI` 的固定签出。现有真实 T1 开发证据和验证用的较新上游继续沿用原路径。
 
 ```bash
 ssh gaoling_147_vpn
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/shared/TrustRSI
 source .venv/bin/activate
 git status --short --branch
 export PYTHONPATH="$PWD/src:$PWD/vendor/FlashRSI${PYTHONPATH:+:$PYTHONPATH}"
 python scripts/check_flashrsi_baseline.py
 python scripts/validate_research.py
-flashtrustfulrsi catalog
+trustrsi catalog
 python -m unittest discover -s tests -p 'test_taxonomy.py'
 ```
 
 ## 三人同步（只在自己的工作树）
 
 ```bash
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/worktrees/qky   # wzh/pjy替换姓名
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/qky   # wzh/pjy替换姓名
 source .venv/bin/activate
 git status --short --branch
 # 有自己的未提交改动先正常commit；不要reset/clean或替别人stash

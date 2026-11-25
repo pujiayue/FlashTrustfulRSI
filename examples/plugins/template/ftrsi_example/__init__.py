@@ -1,1 +1,1 @@
-"""Small offline extension examples for FlashTrustfulRSI."""
+"""Small offline extension examples for TrustRSI."""

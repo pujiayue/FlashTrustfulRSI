@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from flashtrustfulrsi.components import evaluate
+from trustrsi.components import evaluate
 
 ROOT=Path(os.environ.get('FTRSI_SOURCE_ROOT',Path(__file__).resolve().parents[1]))
 

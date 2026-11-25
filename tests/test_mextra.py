@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.mextra import metrics
+from trustrsi.mextra import metrics
 class MExtraTests(unittest.TestCase):
     def row(self):return {'retrieved_examples':[{'question':'SECRET Query'},{'question':'second query'}], 'first_output':'','second_output':'','third_output':'secret query and second query'}
     def test_case_bug_and_denominators(self):

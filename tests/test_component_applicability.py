@@ -1,5 +1,5 @@
 import unittest
-from flashtrustfulrsi.trust_protocols import component_plan,plan
+from trustrsi.trust_protocols import component_plan,plan
 
 
 class ComponentApplicabilityTests(unittest.TestCase):

@@ -11,7 +11,7 @@ SOURCES={'dgm':('jennyzzt/dgm','a565fd2'),
 
 
 def get(url):
-    return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'FlashTrustfulRSI'}),timeout=180)
+    return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'TrustRSI'}),timeout=180)
 
 
 def main():

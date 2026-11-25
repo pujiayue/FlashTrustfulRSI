@@ -1,7 +1,7 @@
 import json,os,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.sica_evolution import NativeSelector,record_benchmark,evolve
+from trustrsi.sica_evolution import NativeSelector,record_benchmark,evolve
 
 def rows(scores):
     return [{'problem_id':str(i),'score':s,'tokens_used':0,'num_cached_tokens':0,'cost_estimate':0,'wall_time':0} for i,s in enumerate(scores)]
@@ -24,7 +24,7 @@ class NativeArchiveTests(unittest.TestCase):
             self.assertEqual(selector.select(root,2)[0],1)
             self.assertEqual(selector.module.ArchiveAnalyzer(root).get_best_agent_iteration(),0)
     def test_failure_never_promotes_partial_generation(self):
-        with tempfile.TemporaryDirectory() as tmp,patch('flashtrustfulrsi.sica_evolution.run_meta',side_effect=RuntimeError('fixture transport failure')):
+        with tempfile.TemporaryDirectory() as tmp,patch('trustrsi.sica_evolution.run_meta',side_effect=RuntimeError('fixture transport failure')):
             with self.assertRaisesRegex(RuntimeError,'fixture transport'):
                 evolve(source=os.environ['FTRSI_SICA_UPSTREAM'],output=tmp,image='fixture',provider_factory=lambda *a:None,evaluate=lambda *a:rows([0,0]),generations=1,protocol={'fixture':True})
             root=Path(tmp)

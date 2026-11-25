@@ -10,10 +10,10 @@ import sys
 
 from flashrsi._records import _trajectory_record
 from flashrsi.benchmarks.math._grade import _last_boxed
-from flashtrustfulrsi import api
-from flashtrustfulrsi.deepseek_debug import DebugBudget
-from flashtrustfulrsi.provider import write_json
-from flashtrustfulrsi.protocols.retry import _collect, _score
+from trustrsi import api
+from trustrsi.deepseek_debug import DebugBudget
+from trustrsi.provider import write_json
+from trustrsi.protocols.retry import _collect, _score
 from t1_live_smoke import (
     AUDIT_PLUGINS, MATH_POLICY, SearchQAFlashTransport, complete_ledger, digest, live_scope, llm_config,
     recipe, target_factory,

@@ -48,7 +48,7 @@ def archive_job(job):
             path.unlink();removed.append(relative)
         for path in sorted((p for p in job.rglob('*') if p.is_dir()),key=lambda p:len(p.parts),reverse=True):
             if not any(path.iterdir()):path.rmdir()
-        index.write_text(json.dumps({'schema':'flashtrustfulrsi.evidence-archive.v1','archive':'evidence.tar.gz','archive_sha256':sha(archive),
+        index.write_text(json.dumps({'schema':'trustrsi.evidence-archive.v1','archive':'evidence.tar.gz','archive_sha256':sha(archive),
             'files_sha256':hashes,'unpacked_files_removed':removed,'verification':'every archived file SHA256 verified before removal',
             'time':time.time()},indent=2))
         return True

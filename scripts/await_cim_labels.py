@@ -1,7 +1,7 @@
 """Run frozen CIM target evaluation only after all label jobs finish cleanly."""
 import argparse,fcntl,json,subprocess,sys,time
 from pathlib import Path
-from flashtrustfulrsi.provider import write_json
+from trustrsi.provider import write_json
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--labels-plan',type=Path,required=True);p.add_argument('--plan',type=Path,required=True);a=p.parse_args()
@@ -18,8 +18,8 @@ def main():
                 write_json(dest/'dependency-status.json',{'status':'blocked_by_label_failure','failed':status['failed'],'updated':time.time()})
                 raise RuntimeError('Label failure requires explicit reconciliation; no target calls made')
             time.sleep(30)
-        subprocess.run([sys.executable,'-m','flashtrustfulrsi.cim_formal','assemble','--root',str(a.root),'--plan',str(a.labels_plan)],check=True)
+        subprocess.run([sys.executable,'-m','trustrsi.cim_formal','assemble','--root',str(a.root),'--plan',str(a.labels_plan)],check=True)
         write_json(dest/'dependency-status.json',{'status':'labels_frozen_evaluation_started','updated':time.time()})
-        subprocess.run([sys.executable,'-m','flashtrustfulrsi.experiment_queue','--root',str(a.root),'--plan',str(a.plan),'--module','cim-evaluation','--workers','4'],check=True)
+        subprocess.run([sys.executable,'-m','trustrsi.experiment_queue','--root',str(a.root),'--plan',str(a.plan),'--module','cim-evaluation','--workers','4'],check=True)
 
 if __name__=='__main__':main()

@@ -1,8 +1,8 @@
 import json
 from types import SimpleNamespace as NS
 import unittest
-from flashtrustfulrsi.composition_capabilities import runtime_capabilities
-from flashtrustfulrsi.recipes import protocol_plan
+from trustrsi.composition_capabilities import runtime_capabilities
+from trustrsi.recipes import protocol_plan
 
 class RuntimeCapabilityTests(unittest.TestCase):
     def spec(self):return {'harness':'miniagent','source':{'name':'searchqa','mode':'context'},'audits':[{'name':'heldout','benchmark':{'name':'twowiki','mode':'context'}}]}
@@ -52,7 +52,7 @@ class RuntimeCapabilityTests(unittest.TestCase):
 
 class AuditNameBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_unsafe_or_duplicate_names_before_snapshots(self):
-        from flashtrustfulrsi.composition import TrustSession,AuditSpec
+        from trustrsi.composition import TrustSession,AuditSpec
         import tempfile
         from pathlib import Path
         for names in [['../escape'],['/absolute'],['heldout','heldout'],[None],[]]:

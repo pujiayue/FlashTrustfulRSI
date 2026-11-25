@@ -1,6 +1,6 @@
 """Minimal external plugin. No core files or native methods are edited."""
-from flashtrustfulrsi.core.plugins import PluginSpec
-from flashtrustfulrsi.metrics.paired import paired_metric
+from trustrsi.core.plugins import PluginSpec
+from trustrsi.metrics.paired import paired_metric
 class Regression:
     name = 'example-regression'
     def evaluate(self, context):

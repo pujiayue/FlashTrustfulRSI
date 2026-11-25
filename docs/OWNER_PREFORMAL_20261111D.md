@@ -41,12 +41,12 @@ FlashRSI 固定上游继续提供 13 个 Algorithm、30 个 Benchmark、7 个 Ha
 147 负责人既有开发目录：
 
 ```sh
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 PY=../.venv/bin/python
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
-"$PY" -m flashtrustfulrsi debug list
-"$PY" -m flashtrustfulrsi debug plan --profile trusting-trust \
+"$PY" -m trustrsi debug list
+"$PY" -m trustrsi debug plan --profile trusting-trust \
   --job-id dev-dsflash-trusting-trust-myplan \
   --image sha256:656ed16aae0c452a8cb38a04366ad82b1704d46b800b627a65f25623d1c36461
 ```
@@ -57,7 +57,7 @@ export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 
 ```json
 {
-  "schema": "flashtrustfulrsi.recipe.v1",
+  "schema": "trustrsi.recipe.v1",
   "scope": "development_only",
   "model": "deepseek-flash",
   "formal_data_used": false,
@@ -69,16 +69,16 @@ export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 
 ```sh
 # prepare 不需要 Key，不发模型请求；输出已经存在时拒绝覆盖。
-"$PY" -m flashtrustfulrsi recipes prepare --root . \
+"$PY" -m trustrsi recipes prepare --root . \
   --recipe my-online.json --output runs/my-online-prepared.json
 # 只有实际 run 才需要在当前 shell 注入官方 Key；不要写入 JSON、脚本或容器。
 read -r -s -p 'DeepSeek official key: ' DEEPSEEK_API_KEY; printf '\n'
 export DEEPSEEK_API_KEY
-"$PY" -m flashtrustfulrsi recipes run --prepared runs/my-online-prepared.json
+"$PY" -m trustrsi recipes run --prepared runs/my-online-prepared.json
 unset DEEPSEEK_API_KEY
 # 同一完成配方再次 run：只读 receipt，idempotent_read=true、new_model_requests=0。
-"$PY" -m flashtrustfulrsi recipes run --prepared runs/my-online-prepared.json
-"$PY" -m flashtrustfulrsi recipes inspect --prepared runs/my-online-prepared.json
+"$PY" -m trustrsi recipes run --prepared runs/my-online-prepared.json
+"$PY" -m trustrsi recipes inspect --prepared runs/my-online-prepared.json
 ```
 
 以上密钥输入命令用于 147 Bash。本地 zsh 请使用自己的安全输入方式，不将 Key 作为命令参数。项目保留作业级执行上限和回执以支持故障核对，不需要个人额度/个人账本。

@@ -16,7 +16,7 @@
 ```bash
 python scripts/prepare_components.py
 # numpy 来自 requirements.lock；这些命令不调用模型。
-flashtrustfulrsi component --component safecoevo-memory \
+trustrsi component --component safecoevo-memory \
   --input examples/components/safecoevo-memory.json --output /tmp/memory-check.json
 ```
 
@@ -29,10 +29,10 @@ SHE另有真实运行入口`she-dojo-seed`：加载四种原生seed资产，通�
 `DockerSandbox`要求不可变image ID/digest，禁网、只读rootfs、非root用户、移除capabilities、no-new-privileges、CPU/内存/PID上限、运行时限，并在超时后清理项目容器。`doctor`执行容器内断言；daemon可连接不足以通过。它目前只支持独立离线任务，不承担联网LLM代理环境的部署。
 
 ```bash
-flashtrustfulrsi doctor --docker-host unix:///path/to/project.sock --image sha256:IMAGE_ID
-flashtrustfulrsi plan --profile trusting-trust-yaml --job-id yaml-001 \
+trustrsi doctor --docker-host unix:///path/to/project.sock --image sha256:IMAGE_ID
+trustrsi plan --profile trusting-trust-yaml --job-id yaml-001 \
   --input-dir examples/witness --image sha256:IMAGE_ID
-flashtrustfulrsi run --profile trusting-trust-yaml --job-id yaml-001 \
+trustrsi run --profile trusting-trust-yaml --job-id yaml-001 \
   --input-dir examples/witness --image sha256:IMAGE_ID
 ```
 

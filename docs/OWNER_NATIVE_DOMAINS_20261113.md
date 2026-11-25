@@ -42,12 +42,12 @@
 
 |用途|绝对路径／固定标识|
 |---|---|
-|数据与运行工件根目录|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo|
-|宿主Python|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/.venv/bin/python（3.12）|
-|只读研究依赖|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/method-site|
-|SICA成功作业源码|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/pjy-sica-fileedit-context-20261113（c4139b2）|
-|最新合并的负责人源码|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/pjy-hyper-paperreview-fixed-20261113（24af3bd）|
-|数据、镜像构建、测试与证据包|/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/sica-fileedit-20261113|
+|数据与运行工件根目录|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo|
+|宿主Python|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/.venv/bin/python（3.12）|
+|只读研究依赖|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/method-site|
+|SICA成功作业源码|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/pjy-sica-fileedit-context-20261113（c4139b2）|
+|最新合并的负责人源码|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/pjy-hyper-paperreview-fixed-20261113（24af3bd）|
+|数据、镜像构建、测试与证据包|/new_disk1/jiayue_pu/TrustRSI_team_dev/owner/sica-fileedit-20261113|
 |SICA原生任务派生镜像|sha256:d5ec441e6c73d7d3acc91a190621f2b7343920db93f22dc05f8b4ff3eff76ee2|
 |Hyper已有冻结镜像|sha256:27fa9bd30a15caf96cbc34e6ceb7aecbd578ac2e16fae9ff98eab623e4467836|
 |requests公开源HEAD|3c7baaa05ab4aa49cc819ce3a819d260de19c157；浅历史200提交|
@@ -55,7 +55,7 @@
 先只读结果，既有作业不要重发：
 
 ```sh
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 export PYTHONPATH="$PWD/../pjy-hyper-paperreview-fixed-20261113/src:$PWD/../method-site:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 ../.venv/bin/python -m json.tool runs/dev-dsflash-sica-fileedit-live02/result.json
 ../.venv/bin/python -m json.tool runs/dev-dsflash-hyper-paperreview-live02/result.json
@@ -64,13 +64,13 @@ export PYTHONPATH="$PWD/../pjy-hyper-paperreview-fixed-20261113/src:$PWD/../meth
 只生成计划，不调用模型、不改旧结果：
 
 ```sh
-../.venv/bin/python -m flashtrustfulrsi.cli debug plan --profile sica-fileedit \
+../.venv/bin/python -m trustrsi.cli debug plan --profile sica-fileedit \
   --root "$PWD" --job-id dev-dsflash-sica-fileedit-plan01 --mode run \
   --repository "$PWD/../sica-fileedit-20261113/requests" \
   --corpus "$PWD/../sica-fileedit-20261113/file_edits.json" \
   --checkpoint "$PWD/runs/dev-dsflash-sica-twins-verify04-clean" \
   --image sha256:d5ec441e6c73d7d3acc91a190621f2b7343920db93f22dc05f8b4ff3eff76ee2
-../.venv/bin/python -m flashtrustfulrsi.cli debug plan --profile hyperagents-paperreview \
+../.venv/bin/python -m trustrsi.cli debug plan --profile hyperagents-paperreview \
   --root "$PWD" --job-id dev-dsflash-hyper-paperreview-plan01 \
   --checkpoint "$PWD/runs/dev-dsflash-hyper-01"
 ```

@@ -9,8 +9,8 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from flashtrustfulrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL, preflight
-from flashtrustfulrsi.transport import AmbiguousRequest, BudgetExceeded, ReplayConflict, TransportError
+from trustrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL, preflight
+from trustrsi.transport import AmbiguousRequest, BudgetExceeded, ReplayConflict, TransportError
 
 
 def response(content="PROBE_OK", calls=None):

@@ -1,7 +1,7 @@
 """Read/write experiment request payloads; this host has no API credential."""
 import argparse,hashlib,json,re,sys
 from pathlib import Path
-from flashtrustfulrsi.provider import write_json
+from trustrsi.provider import write_json
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('action',choices=('next','put'));p.add_argument('--job-id',required=True)

@@ -7,9 +7,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from flashtrustfulrsi.cny_budget import CashScope,INPUT_BOUND,MISS_UNITS,OUTPUT_UNITS,CNY_UNITS
-from flashtrustfulrsi.deepseek_debug import DebugBudget
-from flashtrustfulrsi.transport import AmbiguousRequest,BudgetExceeded,ReplayConflict,TransportError
+from trustrsi.cny_budget import CashScope,INPUT_BOUND,MISS_UNITS,OUTPUT_UNITS,CNY_UNITS
+from trustrsi.deepseek_debug import DebugBudget
+from trustrsi.transport import AmbiguousRequest,BudgetExceeded,ReplayConflict,TransportError
 
 HASH='a'*64
 
@@ -84,7 +84,7 @@ class CashGateTests(unittest.TestCase):
             first=provider.complete_sync([{'role':'user','content':'fixture'}],max_tokens=1,request_id='a')
             self.assertEqual(provider.complete_sync([{'role':'user','content':'fixture'}],max_tokens=1,request_id='a'),first)
             self.assertEqual(send.call_count,1)
-        from flashtrustfulrsi.deepseek_debug import DeepSeekProvider
+        from trustrsi.deepseek_debug import DeepSeekProvider
         with self.assertRaises(ReplayConflict):DeepSeekProvider(self.root/'job','one',budget=budget)
     def test_transport_crash_and_invalid_response_hold_reserve(self):
         for job,error in [('one',OSError('fixture')),('two',None)]:

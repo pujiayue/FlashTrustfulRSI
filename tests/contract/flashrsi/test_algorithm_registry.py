@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 import unittest
 
-from flashtrustfulrsi.integrations.flashrsi import FlashRSIAdapter, FlashRSICompatibilityError
+from trustrsi.integrations.flashrsi import FlashRSIAdapter, FlashRSICompatibilityError
 from .fixtures import NativeContract
 
 

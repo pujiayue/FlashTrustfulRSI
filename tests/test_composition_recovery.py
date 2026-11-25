@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
-from flashtrustfulrsi.composition_recovery import prepare,restore_rows
+from trustrsi.composition_recovery import prepare,restore_rows
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'),'optional native package')
 class RecoveryTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):restore_rows([value],[task])
 
     def test_pending_source_call_prevents_recovery_before_any_snapshot_read(self):
-        from flashtrustfulrsi.deepseek_debug import DeepSeekProvider
+        from trustrsi.deepseek_debug import DeepSeekProvider
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,{'DEEPSEEK_API_KEY':'fixture'}):
             run=Path(temp);(run/'manifest.json').write_text('{"model":"deepseek-flash","runs_formal_eval":false}')
             (run/'status.json').write_text('{"status":"failed"}')

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from flashtrustfulrsi.dgm_bash_compat import OLD,NEW,patch_tool
+from trustrsi.dgm_bash_compat import OLD,NEW,patch_tool
 
 class BashCompatTest(unittest.TestCase):
     def test_exact_patch_and_refuse_unknown(self):

@@ -1,5 +1,5 @@
 {
-  "schema": "flashtrustfulrsi.design.v1",
+  "schema": "trustrsi.design.v1",
   "kind": "design_matrix_not_executable_manifest",
   "score_cells": 286,
   "seed_cells": 858,

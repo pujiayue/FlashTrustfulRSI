@@ -1,6 +1,6 @@
 # Environment status — 2026-11-05
 
-Target: yingboyun_pare (`pjy1pare`), project `/root/data1/FlashTrustfulRSI`.
+Target: yingboyun_pare (`pjy1pare`), project `/root/data1/TrustRSI`.
 
 - Source, pinned dependencies, completed trajectories, credentials reference and SQLite request ledger migrated from 138.
 - 184 pre-migration request rows have identical semantic SHA-256 on both servers: `a5848012de5e21adbdbbd3324a8239142836016784a46def9eebf08247b898e5`.

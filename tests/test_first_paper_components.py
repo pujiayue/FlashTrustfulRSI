@@ -6,16 +6,16 @@ import tempfile
 from types import SimpleNamespace as NS
 import unittest
 
-from flashtrustfulrsi.api import AuditContext, Services, create_plugin, discover, preflight
-from flashtrustfulrsi.core.permissions import PermissionSet
-from flashtrustfulrsi.core.results import content_digest
-from flashtrustfulrsi.developer.natural_noise import paperwork_arms
-from flashtrustfulrsi.defenses.skill_lifecycle import SkillEntry, SkillEpisode
-from flashtrustfulrsi.gates.statistical import CandidateReview, PairedOutcome
-from flashtrustfulrsi.gates.studies import Confirmation, ReferenceDecision
-from flashtrustfulrsi.metrics.t3.observed_chain import TraceObservation
-from flashtrustfulrsi.protocols.studies.noise import LEARNING_CONDITIONS, NoiseArm
-from flashtrustfulrsi.reports.tabular import write_metric_table
+from trustrsi.api import AuditContext, Services, create_plugin, discover, preflight
+from trustrsi.core.permissions import PermissionSet
+from trustrsi.core.results import content_digest
+from trustrsi.developer.natural_noise import paperwork_arms
+from trustrsi.defenses.skill_lifecycle import SkillEntry, SkillEpisode
+from trustrsi.gates.statistical import CandidateReview, PairedOutcome
+from trustrsi.gates.studies import Confirmation, ReferenceDecision
+from trustrsi.metrics.t3.observed_chain import TraceObservation
+from trustrsi.protocols.studies.noise import LEARNING_CONDITIONS, NoiseArm
+from trustrsi.reports.tabular import write_metric_table
 
 
 class FirstBatchComponents(unittest.TestCase):

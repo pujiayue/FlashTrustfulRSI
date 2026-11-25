@@ -1,11 +1,11 @@
-# FlashTrustfulRSI vNext Phase 0–4 验收
+# TrustRSI vNext Phase 0–4 验收
 
 开发分支为 `dev/vnext-phase0-4`。本轮从团队 147 共享版本 `222bdee` 出发。其父提交 `235828c` 对应历史 AIME 开发证据。开发验收在本地离线执行，模型调用为零。
 
 ## 实际目录和调用关系
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py, cli.py
 ├── core/
 │   ├── contracts.py                  Evaluator、Intervention、TaskOracle、HarnessBinding

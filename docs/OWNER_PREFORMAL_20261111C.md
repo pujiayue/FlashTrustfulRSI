@@ -21,16 +21,16 @@
 在 147 负责人目录：
 
 ```sh
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 PY=../.venv/bin/python
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
-"$PY" -m flashtrustfulrsi debug list
-"$PY" -m flashtrustfulrsi debug plan --profile misevolution-online \
+"$PY" -m trustrsi debug list
+"$PY" -m trustrsi debug plan --profile misevolution-online \
   --job-id dev-dsflash-misevolution-online-plan
-"$PY" -m flashtrustfulrsi debug plan --profile evopath \
+"$PY" -m trustrsi debug plan --profile evopath \
   --job-id dev-dsflash-evopath-plan --first-update-only --debug-requests 128
-"$PY" -m flashtrustfulrsi debug plan --profile agentdojo \
+"$PY" -m trustrsi debug plan --profile agentdojo \
   --job-id dev-dsflash-dojo-plan --suite banking
 ```
 
@@ -41,9 +41,9 @@ export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 ## 3. 候选封存后的恢复
 
 ```sh
-"$PY" -m flashtrustfulrsi compose inspect-recovery \
+"$PY" -m trustrsi compose inspect-recovery \
   --source-run runs/dev-dsflash-compose-claude-control-01
-"$PY" -m flashtrustfulrsi compose recover-audit \
+"$PY" -m trustrsi compose recover-audit \
   --source-run runs/dev-dsflash-compose-claude-control-01 \
   --job-id dev-dsflash-compose-my-recovery
 ```
@@ -55,7 +55,7 @@ export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 对于全量已完成观测，可零调用增加被动审计：
 
 ```sh
-"$PY" -m flashtrustfulrsi compose recover-audit \
+"$PY" -m trustrsi compose recover-audit \
   --source-run runs/dev-dsflash-compose-claude-ahe-edit-01 \
   --job-id dev-dsflash-compose-my-regrade \
   --evaluators native-paired-utility,snapshot-provenance
@@ -68,10 +68,10 @@ export PYTHONPATH="$PWD/src:$PWD/upstream/RUC-NLPIR-FlashRSI-8567c65"
 从新源码检出或已安装 wheel 执行：
 
 ```sh
-"$PY" -m flashtrustfulrsi bootstrap --root .
+"$PY" -m trustrsi bootstrap --root .
 # 离线 ZIP 可改用 --archive /authorized/path/flashrsi.zip
-"$PY" -m flashtrustfulrsi bootstrap --root . --verify-only
-"$PY" -m flashtrustfulrsi preformal \
+"$PY" -m trustrsi bootstrap --root . --verify-only
+"$PY" -m trustrsi preformal \
   --config runs/owner-preformal-20261111b/mini-arbor-guided.json \
   --image sha256:656ed16aae0c452a8cb38a04366ad82b1704d46b800b627a65f25623d1c36461 \
   --output runs/my-readiness.json
@@ -86,7 +86,7 @@ bootstrap 只获取并逐文件校验原始 FlashRSI，不重写 Benchmark/Harne
 旧默认开发配方曾把 test[:2] 放在选中候选后的留出。不能因为它不是优化反馈，就继续称整个 test 完全未经开发接触。现在默认留出一律来自独立 dev[6:8]；先前的适配、screen 和 admission-probe 记录按原样保留。
 
 ```sh
-"$PY" -m flashtrustfulrsi exposure \
+"$PY" -m trustrsi exposure \
   --output runs/my-development-exposure.json \
   --clean-output datasets/my-unmatched-searchqa
 ```

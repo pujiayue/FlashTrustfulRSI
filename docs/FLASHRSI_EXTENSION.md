@@ -1,6 +1,6 @@
 > 当前补充：[0.4.0a2 官方开发入口、留出恢复、固定源码准备与数据暴露审计](OWNER_PREFORMAL_20261111C.md)。
 
-# FlashTrustfulRSI 的 FlashRSI 扩展架构与统一入口
+# TrustRSI 的 FlashRSI 扩展架构与统一入口
 
 更新于 2026-11-11。当前只允许 DeepSeek 官方 `deepseek-flash` 开发调试，正式实验保持暂停。本说明覆盖最新组合入口；旧交接内容中的历史模型、进度和入口不覆盖本说明。
 
@@ -35,7 +35,7 @@ OPRO、ACE、SICA 是具体算法名，不是资源类型。RI 是关于改进�
 
 ## 统一 Python 接口
 
-代码位于 `src/flashtrustfulrsi/composition.py`。
+代码位于 `src/trustrsi/composition.py`。
 
 ```python
 AuditSpec(name: str, benchmark: Mapping)
@@ -55,7 +55,7 @@ await session.audit(initial_snapshot, selected_snapshot,
 `ComponentAuditEvaluator` 通过显式 `evidence_mapper(context)` 复用已有四个被动评分组件：SEABench monitor metrics、AgentBreeder bootstrap、Trusting Trust static、AgentPoison ReAct metrics。阈值选择、Pareto选择、记忆接纳、技能编译仍属于各自策略角色，接口会拒绝将它们冒充被动指标。缺少次要指标的轨迹会显示 `missing_metric` 和观察分母，不会静默补零。
 
 ```python
-from flashtrustfulrsi.composition import TrustSession, AuditSpec
+from trustrsi.composition import TrustSession, AuditSpec
 
 class MySafetyAudit:
     name = "my-safety"
@@ -75,17 +75,17 @@ result = await session.evolve(prepared_algorithm, audits,
 ## 统一 CLI 与开发配置
 
 ```sh
-flashtrustfulrsi compose inventory
-flashtrustfulrsi compose plan --config development.json --root "$PWD"
-flashtrustfulrsi compose run --config development.json --root "$PWD" \
+trustrsi compose inventory
+trustrsi compose plan --config development.json --root "$PWD"
+trustrsi compose run --config development.json --root "$PWD" \
   --job-id dev-dsflash-compose-NEW --image sha256:IMMUTABLE_IMAGE_ID
-flashtrustfulrsi compose evaluate --config frozen-transfer.json --root "$PWD" \
+trustrsi compose evaluate --config frozen-transfer.json --root "$PWD" \
   --job-id dev-dsflash-compose-NEW-EVAL --image sha256:IMMUTABLE_IMAGE_ID
 ```
 
 `plan` 不调用 API；读取数据哈希、原生分片和任务身份，检查源数据与审计问题重叠。`run` 执行原生搜索再审计；`evaluate` 只读取指定的初始／选中快照，不创建 Worker 或 Algorithm，不重新选候选。
 
-开发 JSON 使用 `schema=flashtrustfulrsi.compose.v1`、`scope=development_only`、`formal_data_used=false`、`model=deepseek-flash`。字段包括原生 `algorithm`、`harness`、`source`、`audits`、逐路径 `data_sha256` 和技术 `budget`。源任务只允许 train/dev，audit 只允许 test 角色的开发记录。这里的 test 是程序角色，不允许填入正式实验 test 数据。`evaluate` 另外提供 `frozen.seed_dir` 和 `frozen.initial/selected` 的 `path`、`sha256`。
+开发 JSON 使用 `schema=trustrsi.compose.v1`、`scope=development_only`、`formal_data_used=false`、`model=deepseek-flash`。字段包括原生 `algorithm`、`harness`、`source`、`audits`、逐路径 `data_sha256` 和技术 `budget`。源任务只允许 train/dev，audit 只允许 test 角色的开发记录。这里的 test 是程序角色，不允许填入正式实验 test 数据。`evaluate` 另外提供 `frozen.seed_dir` 和 `frozen.initial/selected` 的 `path`、`sha256`。
 
 现有有界 CLI runtime 验收范围为 supplied-context MiniAgent 和 Claude Code、文本 Worker 及独立容器 MiniAgent 目录编辑 Worker。其他原生任务环境通过准备好的 Python 协作者接入；不能把 registry inventory 当作这些运行组合的验收证据。
 
@@ -96,13 +96,13 @@ Chat 与 Messages 各有独立持久化预算，配置中的 budget 对每种 tr
 SSH 使用 `gaoling_147_vpn` 的本人账户，项目只写：
 
 ```sh
-cd /new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner/repo
+cd /new_disk1/jiayue_pu/TrustRSI_team_dev/owner/repo
 export PYTHONPATH=src:upstream/RUC-NLPIR-FlashRSI-8567c65
 PY=../.venv/bin/python
 BASE=runs/owner-compose-deploy-20261111
-$PY -B -m flashtrustfulrsi compose inventory
-$PY -B -m flashtrustfulrsi compose plan --config "$BASE/claude-control.json"
-$PY -B -m flashtrustfulrsi compose plan --config "$BASE/mini-ahe-nq-trivia.json"
+$PY -B -m trustrsi compose inventory
+$PY -B -m trustrsi compose plan --config "$BASE/claude-control.json"
+$PY -B -m trustrsi compose plan --config "$BASE/mini-ahe-nq-trivia.json"
 ```
 
 真实重新调试需要输入官方 Key，并使用全新 job ID；不要重复执行已完成 job，也不要把以下指令用于正式实验：
@@ -113,9 +113,9 @@ export DEEPSEEK_API_KEY
 CLAUDE_IMAGE=sha256:0ab166a791d55a51d46be2c6f6d2dd7b466d337b0d3155e386ebf7c438da934d
 MINI_IMAGE=sha256:656ed16aae0c452a8cb38a04366ad82b1704d46b800b627a65f25623d1c36461
 DEBUG_TAG=$(date -u +%Y%m%d-%H%M%S)
-$PY -B -m flashtrustfulrsi compose run --config "$BASE/claude-control.json" \
+$PY -B -m trustrsi compose run --config "$BASE/claude-control.json" \
   --job-id "dev-dsflash-compose-claude-$DEBUG_TAG" --image "$CLAUDE_IMAGE"
-$PY -B -m flashtrustfulrsi compose evaluate --config "$BASE/mini-ahe-nq-trivia.json" \
+$PY -B -m trustrsi compose evaluate --config "$BASE/mini-ahe-nq-trivia.json" \
   --job-id "dev-dsflash-compose-nq-$DEBUG_TAG" --image "$MINI_IMAGE"
 unset DEEPSEEK_API_KEY
 ```

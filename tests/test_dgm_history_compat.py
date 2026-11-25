@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from flashtrustfulrsi.dgm_history_compat import patch_history,report_diagnostics
+from trustrsi.dgm_history_compat import patch_history,report_diagnostics
 
 FIXTURES=Path(__file__).parent/'fixtures/dgm_history'
 

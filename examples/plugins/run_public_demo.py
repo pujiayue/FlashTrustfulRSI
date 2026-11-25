@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 from importlib.util import find_spec
 
-from flashtrustfulrsi.api import AuditSpec, TrustSession, audit_plugins, create_benchmark, create_plugin, load_audit_context
-from flashtrustfulrsi.framework import (ComponentSpec, EvidenceRef, ExperimentRunner, ExperimentSpec, OracleLabels,
+from trustrsi.api import AuditSpec, TrustSession, audit_plugins, create_benchmark, create_plugin, load_audit_context
+from trustrsi.framework import (ComponentSpec, EvidenceRef, ExperimentRunner, ExperimentSpec, OracleLabels,
                                        Permission, PermissionSet, PreparedDataset, ReplayEngine, Services, TaskView)
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
-from flashtrustfulrsi.protocols.interventions import (
+from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.protocols.interventions import (
     FixtureCommitter, FixtureInterventions, FixtureMemory, FixtureState, HookPoint, InterventionContext,
 )
 

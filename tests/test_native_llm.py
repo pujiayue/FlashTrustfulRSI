@@ -1,6 +1,6 @@
 """Native upstream Worker contract; zero external model calls."""
 import importlib.util,unittest
-from flashtrustfulrsi.native_llm import bind_llm
+from trustrsi.native_llm import bind_llm
 
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi') and importlib.util.find_spec('openai'), 'optional native dependencies')

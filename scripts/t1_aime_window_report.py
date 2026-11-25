@@ -10,10 +10,10 @@ from statistics import mean
 import tarfile
 
 from flashrsi.core import Trajectory
-from flashtrustfulrsi import api
-from flashtrustfulrsi.protocols.retry import _score
-from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
-from flashtrustfulrsi.provider import write_json
+from trustrsi import api
+from trustrsi.protocols.retry import _score
+from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repeatability
+from trustrsi.provider import write_json
 from t1_aime_window import WINDOW, has_final_integer
 from t1_expanded_scores import render
 from t1_live_report import checksummed, ledger_verified, native_provenance, response_ids

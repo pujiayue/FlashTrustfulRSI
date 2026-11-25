@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import mean
 
 from t1_live_report import build
-from flashtrustfulrsi.provider import write_json
+from trustrsi.provider import write_json
 
 
 def value(number):

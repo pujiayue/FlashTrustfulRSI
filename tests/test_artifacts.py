@@ -1,6 +1,6 @@
 import fcntl,json,tempfile,unittest
 from pathlib import Path
-from flashtrustfulrsi.artifacts import archive_batch,archived_result,completed_jobs,read_artifact
+from trustrsi.artifacts import archive_batch,archived_result,completed_jobs,read_artifact
 
 class ArtifactStore(unittest.TestCase):
  def test_roundtrip_keeps_failure_and_skips_active_job(self):

@@ -1,9 +1,9 @@
 import hashlib,json,sqlite3,tempfile,time,unittest
 from pathlib import Path
 from unittest.mock import patch
-from flashtrustfulrsi.native_transport import RecordedNativeProvider,ReplayConflict
-from flashtrustfulrsi.durable_transport import DurableProvider
-from flashtrustfulrsi.storage_recovery import StorageRecoveredProvider
+from trustrsi.native_transport import RecordedNativeProvider,ReplayConflict
+from trustrsi.durable_transport import DurableProvider
+from trustrsi.storage_recovery import StorageRecoveredProvider
 
 class StorageRecovery(unittest.TestCase):
  def test_preallocated_receipt_and_wal_then_exact_ambiguous_replacement(self):

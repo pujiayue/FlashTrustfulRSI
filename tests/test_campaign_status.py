@@ -1,12 +1,12 @@
 import io,json,sqlite3,subprocess,sys,tarfile,tempfile,unittest
 from pathlib import Path
-from flashtrustfulrsi.campaign_status import summarize,inventory
-from flashtrustfulrsi.artifacts import read_artifact
+from trustrsi.campaign_status import summarize,inventory
+from trustrsi.artifacts import read_artifact
 
 class CampaignStatusTests(unittest.TestCase):
     def test_packaged_cli_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
-            p=subprocess.run([sys.executable,'-m','flashtrustfulrsi','status','--root',tmp],text=True,capture_output=True,check=True)
+            p=subprocess.run([sys.executable,'-m','trustrsi','status','--root',tmp],text=True,capture_output=True,check=True)
             self.assertEqual(json.loads(p.stdout),[])
     def test_archived_jobs_errors_and_stale_queue(self):
         with tempfile.TemporaryDirectory() as tmp:

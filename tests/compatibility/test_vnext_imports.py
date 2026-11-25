@@ -4,14 +4,14 @@ import json
 from pathlib import Path
 import unittest
 
-from flashtrustfulrsi import api
+from trustrsi import api
 
 
 class HistoricalImports(unittest.TestCase):
     def test_public_surface_and_signatures_match_frozen_baseline(self):
         root = Path(__file__).resolve().parents[2]
         before = json.loads((root / 'docs/architecture/baseline/manifest.json').read_text())['public_compatibility']
-        from flashtrustfulrsi.integrations.flashrsi import native_inventory
+        from trustrsi.integrations.flashrsi import native_inventory
 
         self.assertEqual(api.__all__, before['exports'])
         self.assertEqual(str(inspect.signature(api.TrustSession.audit)), before['audit'])
@@ -20,8 +20,8 @@ class HistoricalImports(unittest.TestCase):
         self.assertEqual(str(inspect.signature(native_inventory)), before['inventory'])
 
     def test_legacy_symbols_are_identical_to_new_implementations(self):
-        composition = import_module('flashtrustfulrsi.composition')
-        self.assertIs(composition, import_module('flashtrustfulrsi.protocols.session'))
+        composition = import_module('trustrsi.composition')
+        self.assertIs(composition, import_module('trustrsi.protocols.session'))
         self.assertIs(composition.TrustSession, api.TrustSession)
         exports = {
             'experiments.commands': ('main',),
@@ -30,11 +30,11 @@ class HistoricalImports(unittest.TestCase):
         }
         for module, names in exports.items():
             for name in names:
-                self.assertIs(getattr(composition, name), getattr(import_module('flashtrustfulrsi.' + module), name))
-        from flashtrustfulrsi.metrics.t1 import TransitionAudit
-        from flashtrustfulrsi.metrics.t1.evolution_validity import TransitionAudit as MovedTransition
-        from flashtrustfulrsi.protocols.study import BudgetArm, LoopReceipt
-        from flashtrustfulrsi.protocols.studies import BudgetArm as MovedBudget, LoopReceipt as MovedReceipt
+                self.assertIs(getattr(composition, name), getattr(import_module('trustrsi.' + module), name))
+        from trustrsi.metrics.t1 import TransitionAudit
+        from trustrsi.metrics.t1.evolution_validity import TransitionAudit as MovedTransition
+        from trustrsi.protocols.study import BudgetArm, LoopReceipt
+        from trustrsi.protocols.studies import BudgetArm as MovedBudget, LoopReceipt as MovedReceipt
 
         self.assertIs(TransitionAudit, MovedTransition)
         self.assertIs(BudgetArm, MovedBudget)

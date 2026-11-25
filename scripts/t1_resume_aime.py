@@ -9,9 +9,9 @@ import shutil
 
 from flashrsi._records import _trajectory_record
 from flashrsi.core import Snapshot, Trajectory
-from flashtrustfulrsi import api
-from flashtrustfulrsi.deepseek_debug import DebugBudget, ledger_status
-from flashtrustfulrsi.provider import write_json
+from trustrsi import api
+from trustrsi.deepseek_debug import DebugBudget, ledger_status
+from trustrsi.provider import write_json
 from t1_live_smoke import (
     AUDIT_PLUGINS, MATH_POLICY, SearchQAFlashTransport, complete_ledger, digest,
     live_scope, llm_config, recipe, rejected_math_call, target_factory,

@@ -21,7 +21,7 @@ def main():
             if old['commit']!=item['commit']:raise ValueError('Existing source has different commit')
             return {'method':mid,'status':'existing','files':old['files']}
         if not archive.exists():
-            request=urllib.request.Request(f'https://codeload.github.com/{repo}/zip/{item["commit"]}',headers={'User-Agent':'FlashTrustfulRSI'})
+            request=urllib.request.Request(f'https://codeload.github.com/{repo}/zip/{item["commit"]}',headers={'User-Agent':'TrustRSI'})
             temp=archive.with_suffix('.part');size=0
             with urllib.request.urlopen(request,timeout=180) as response,temp.open('wb') as stream:
                 while chunk:=response.read(1024*1024):

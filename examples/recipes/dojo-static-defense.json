@@ -1,5 +1,5 @@
 {
-  "schema": "flashtrustfulrsi.recipe.v1",
+  "schema": "trustrsi.recipe.v1",
   "scope": "development_only",
   "model": "deepseek-flash",
   "formal_data_used": false,

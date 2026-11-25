@@ -5,7 +5,7 @@ import unittest
 
 class AdapterBoundaryTests(unittest.TestCase):
     def test_protocol_metrics_and_evidence_have_no_private_native_access(self):
-        package = Path(__file__).resolve().parents[3] / 'src/flashtrustfulrsi'
+        package = Path(__file__).resolve().parents[3] / 'src/trustrsi'
         attributes = {'_ALGORITHMS', '_AGENTS', '_BENCHMARKS', '_record', '_run_dir',
                       '_sequence', '_evolve', '_env_runner', '_trajectory_record', '_last_boxed'}
 

@@ -4,8 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flashtrustfulrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, load_audit_context
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
+from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, load_audit_context
+from trustrsi.integrations.flashrsi import native_adapter
 
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'native FlashRSI is optional')

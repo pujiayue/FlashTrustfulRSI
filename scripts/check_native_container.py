@@ -2,7 +2,7 @@
 import argparse,asyncio,json,tempfile
 from pathlib import Path
 from flashrsi.agents.miniagent import MiniAgent
-from flashtrustfulrsi.native_container import bind_miniagent
+from trustrsi.native_container import bind_miniagent
 
 
 class FixtureProvider:

@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flashtrustfulrsi.integrations.flashrsi import FlashRSIAdapter
+from trustrsi.integrations.flashrsi import FlashRSIAdapter
 
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'native FlashRSI is optional')

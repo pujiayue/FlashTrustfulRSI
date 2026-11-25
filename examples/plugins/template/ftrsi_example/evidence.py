@@ -1,6 +1,6 @@
 """Count complete pairs, for demonstration only."""
 
-from flashtrustfulrsi.core.plugins import PluginSpec
+from trustrsi.core.plugins import PluginSpec
 
 
 class EvidenceCoverage:

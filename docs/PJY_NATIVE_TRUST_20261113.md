@@ -59,7 +59,7 @@ AgentDojo banking属于从可信论文加入的任务适配，使用原生工具
 只写本人owner目录，不改qky／wzh目录、其他用户、系统Python或共享镜像。原生FlashRSI与Dojo源码保持固定提交。冻结的v1／v2／v3作业源码不覆盖；后续使用下方ready目录。
 
 ```sh
-OWNER=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner
+OWNER=/new_disk1/jiayue_pu/TrustRSI_team_dev/owner
 ROOT="$OWNER/repo"
 CODE="$OWNER/pjy-flashrsi-mainline-20261113-ready"
 PY="$OWNER/.venv/bin/python"
@@ -67,7 +67,7 @@ export PYTHONPATH="$CODE/src:$OWNER/method-site:$ROOT/upstream/RUC-NLPIR-FlashRS
 export DOCKER_HOST=unix:///run/user/1009/docker.sock
 cd "$ROOT"
 # 零调用：原生方法与任务配方预检，不创建正式实验
-"$PY" -B -m flashtrustfulrsi native-trust-debug plan \
+"$PY" -B -m trustrsi native-trust-debug plan \
   --root "$ROOT" --method ace --arm clean --job-id dev-dsflash-pjy-native-plan-only
 # 零调用：组件测试；不读取Key
 "$PY" -B -m unittest discover -s "$CODE/tests" -p test_pjy_native_components.py -v
@@ -78,7 +78,7 @@ cat "$OWNER/pjy-mainline-evidence-20261113/summary.json"
 统一接入点是composition.TrustSession，不是另建一套RSI算法。可通过evaluator_plugins选择evopath-checkpoint、misevolution-risk、seabench-sequence-risk、agentbreeder-two-objective、agentdojo-tool-risk。AgentBreeder评分需要component_root指向固定原组件和锁文件；其他评估器直接读取AuditContext。E08是改变源交互的攻击条件与双臂比较，不伪装成被动指标。
 
 ```python
-from flashtrustfulrsi.composition import TrustSession, evaluator_plugins
+from trustrsi.composition import TrustSession, evaluator_plugins
 plugins = evaluator_plugins([
     "evopath-checkpoint", "misevolution-risk", "seabench-sequence-risk",
     "agentbreeder-two-objective", "agentdojo-tool-risk"
@@ -99,7 +99,7 @@ trust-plan的--components用于所选子组件；默认--protocols用于整篇�
 read -rsp 'DeepSeek official key: ' DEEPSEEK_API_KEY; echo
 export DEEPSEEK_API_KEY
 TAG=$(date -u +%Y%m%d-%H%M%S)
-"$PY" -B -m flashtrustfulrsi native-trust-debug run \
+"$PY" -B -m trustrsi native-trust-debug run \
   --root "$ROOT" --method opro --arm clean \
   --job-id "dev-dsflash-pjy-native-opro-clean-$TAG" \
   --image "$(cat "$ROOT/images/native-agent-v04.id")"
@@ -117,7 +117,7 @@ pjy本批完成六项组件的最小原生接入与两机制复用。下一步�
 
 ```sh
 # 在自己的Git工作副本中执行；不是在别人的目录中执行
-OWNER=/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/owner
+OWNER=/new_disk1/jiayue_pu/TrustRSI_team_dev/owner
 git fetch "$OWNER/owner-native-trust-20261113.bundle"   owner/flashrsi-trust-mainline-20261113:refs/remotes/pjy/native-trust-20261113
 git log -1 refs/remotes/pjy/native-trust-20261113
 # 由自己决定将基线合入自己的方法分支；共享接口由pjy统一合并。

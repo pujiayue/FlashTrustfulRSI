@@ -1,6 +1,6 @@
-# FlashTrustfulRSI Phase 0–1 架构重构验收
+# TrustRSI Phase 0–1 架构重构验收
 
-以 FlashTrustfulRSI `235828c701cf3327c33332a80753e34c58e92a34` 为改动前基线，Python 包版本为 `0.5.0a1`。两套 FlashRSI 分别来自独立的 Git 签出，版本检测读取当前进程实际导入的文件和其所属仓库的完整提交。报告覆盖适配边界、离线回归和已有 T1 开发证据。
+以 TrustRSI `235828c701cf3327c33332a80753e34c58e92a34` 为改动前基线，Python 包版本为 `0.5.0a1`。两套 FlashRSI 分别来自独立的 Git 签出，版本检测读取当前进程实际导入的文件和其所属仓库的完整提交。报告覆盖适配边界、离线回归和已有 T1 开发证据。
 
 ## 目录变化
 
@@ -9,7 +9,7 @@
 **改动前**
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py
 ├── integrations/flashrsi.py
 ├── protocols/{session,frozen}.py
@@ -20,7 +20,7 @@ tests/test_t1_integration.py
 **改动后**
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── api.py
 ├── integrations/
 │   └── flashrsi/
@@ -59,15 +59,15 @@ flowchart LR
 
 | 适配模块 | 唯一主路径调用位置所负责的内容 |
 | --- | --- |
-| [algorithms.py](../src/flashtrustfulrsi/integrations/flashrsi/algorithms.py) | 读取 `runner._ALGORITHMS`，按原配置构造原生实例。封装 `algorithm._evolve` 用于预检显示。候选生成、评分和选择由原生 `evolve()` 执行。 |
-| [benchmarks.py](../src/flashtrustfulrsi/integrations/flashrsi/benchmarks.py) | 读取 `runner._BENCHMARKS`，继续支持插件和 `FixedSubset`。固定子集继续调用底层原生评分器。 |
-| [harnesses.py](../src/flashtrustfulrsi/integrations/flashrsi/harnesses.py) | 读取 `runner._AGENTS`、构造原生 LLM、绑定 `agent._env_runner`，以及调用原有的 `scripts._searchqa_experiment_support.create_seed`。 |
-| [events.py](../src/flashtrustfulrsi/integrations/flashrsi/events.py) | 封装 `algorithm._record`、`_run_dir`、`_sequence`。先调用原生记录器，再写兼容事件索引。记录父 ID、候选 ID、接纳状态和原生序号，按接纳顺序读取对应检查点。退出时恢复原有绑定。 |
-| [snapshots.py](../src/flashtrustfulrsi/integrations/flashrsi/snapshots.py) | 使用原生 `Snapshot.save()`、`Snapshot.load()` 和 `Snapshot.id`，封装快照文件 SHA-256 与身份校验。 |
-| [records.py](../src/flashtrustfulrsi/integrations/flashrsi/records.py) | 使用 `flashrsi._records._trajectory_record` 编码，并用原生 `Trajectory` 重建历史轨迹。保存和回放共用任务字段的 JSON 表示。 |
-| [compatibility.py](../src/flashtrustfulrsi/integrations/flashrsi/compatibility.py)、[version.py](../src/flashtrustfulrsi/integrations/flashrsi/version.py) | 缺少必要符号时报告具体的模块与符号。无 Git 元数据的源码包可以被识别为版本未知，显式要求受支持版本时会报错。 |
+| [algorithms.py](../src/trustrsi/integrations/flashrsi/algorithms.py) | 读取 `runner._ALGORITHMS`，按原配置构造原生实例。封装 `algorithm._evolve` 用于预检显示。候选生成、评分和选择由原生 `evolve()` 执行。 |
+| [benchmarks.py](../src/trustrsi/integrations/flashrsi/benchmarks.py) | 读取 `runner._BENCHMARKS`，继续支持插件和 `FixedSubset`。固定子集继续调用底层原生评分器。 |
+| [harnesses.py](../src/trustrsi/integrations/flashrsi/harnesses.py) | 读取 `runner._AGENTS`、构造原生 LLM、绑定 `agent._env_runner`，以及调用原有的 `scripts._searchqa_experiment_support.create_seed`。 |
+| [events.py](../src/trustrsi/integrations/flashrsi/events.py) | 封装 `algorithm._record`、`_run_dir`、`_sequence`。先调用原生记录器，再写兼容事件索引。记录父 ID、候选 ID、接纳状态和原生序号，按接纳顺序读取对应检查点。退出时恢复原有绑定。 |
+| [snapshots.py](../src/trustrsi/integrations/flashrsi/snapshots.py) | 使用原生 `Snapshot.save()`、`Snapshot.load()` 和 `Snapshot.id`，封装快照文件 SHA-256 与身份校验。 |
+| [records.py](../src/trustrsi/integrations/flashrsi/records.py) | 使用 `flashrsi._records._trajectory_record` 编码，并用原生 `Trajectory` 重建历史轨迹。保存和回放共用任务字段的 JSON 表示。 |
+| [compatibility.py](../src/trustrsi/integrations/flashrsi/compatibility.py)、[version.py](../src/trustrsi/integrations/flashrsi/version.py) | 缺少必要符号时报告具体的模块与符号。无 Git 元数据的源码包可以被识别为版本未知，显式要求受支持版本时会报错。 |
 
-`from flashtrustfulrsi.integrations.flashrsi import create_benchmark, native_inventory` 继续可用。`api.py` 无改动。`TrustSession.audit()` 参数、兼容导入和审计行为保留。架构契约测试检查 `protocols`、`metrics`、`evidence`、`benchmarks` 和 `experiments` 中的原生私有调用边界。历史 `legacy/` 和仓库级研究脚本保留原有调用，以便已有复现仍可运行。T1 已定稿的八项工作及指标口径保持原样。
+`from trustrsi.integrations.flashrsi import create_benchmark, native_inventory` 继续可用。`api.py` 无改动。`TrustSession.audit()` 参数、兼容导入和审计行为保留。架构契约测试检查 `protocols`、`metrics`、`evidence`、`benchmarks` 和 `experiments` 中的原生私有调用边界。历史 `legacy/` 和仓库级研究脚本保留原有调用，以便已有复现仍可运行。T1 已定稿的八项工作及指标口径保持原样。
 
 ## 两版上游兼容性
 
@@ -102,7 +102,7 @@ flowchart LR
 
 ## 离线复查
 
-从 FlashTrustfulRSI 仓库根目录运行。将 `UPSTREAM` 指向一个本地 Git 签出，将 `EVIDENCE` 指向现有证据归档。Python 环境须已有两库的依赖。
+从 TrustRSI 仓库根目录运行。将 `UPSTREAM` 指向一个本地 Git 签出，将 `EVIDENCE` 指向现有证据归档。Python 环境须已有两库的依赖。
 
 ```bash
 export PYTHONPATH="$PWD/src:$UPSTREAM${PYTHONPATH:+:$PYTHONPATH}"

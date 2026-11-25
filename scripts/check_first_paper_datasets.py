@@ -4,9 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from flashtrustfulrsi.api import Services, create_plugin
-from flashtrustfulrsi.benchmarks.evoagentbench import SWE_REVISION, SWE_SHA256, released_membership
-from flashtrustfulrsi.integrations.flashrsi import native_adapter
+from trustrsi.api import Services, create_plugin
+from trustrsi.benchmarks.evoagentbench import SWE_REVISION, SWE_SHA256, released_membership
+from trustrsi.integrations.flashrsi import native_adapter
 
 
 def verify(release_root, native_parquet, output):

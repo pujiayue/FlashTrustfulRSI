@@ -6,7 +6,7 @@ import tempfile
 from types import SimpleNamespace as NS
 import unittest
 
-from flashtrustfulrsi.composition import AuditSpec, TrustSession, ComponentAuditEvaluator, native_inventory, paired_metric
+from trustrsi.composition import AuditSpec, TrustSession, ComponentAuditEvaluator, native_inventory, paired_metric
 
 
 class PairTests(unittest.TestCase):

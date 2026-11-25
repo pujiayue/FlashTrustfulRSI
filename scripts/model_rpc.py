@@ -1,7 +1,7 @@
 """Execute one recorded request on the original credential host; never export keys."""
 import argparse,hashlib,json,re,sys
 from pathlib import Path
-from flashtrustfulrsi.transport import MODEL,RecordedProvider
+from trustrsi.transport import MODEL,RecordedProvider
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--job-id',required=True)

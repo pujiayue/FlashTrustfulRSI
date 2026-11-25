@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from flashtrustfulrsi.bootstrap import prepare
+from trustrsi.bootstrap import prepare
 
 class NativeBootstrapTests(unittest.TestCase):
     def test_source_verified_atomic_and_existing_mismatch_not_overwritten(self):

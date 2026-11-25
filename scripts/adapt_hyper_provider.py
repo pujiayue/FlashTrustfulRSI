@@ -2,7 +2,7 @@
 import argparse,difflib,hashlib,json,shutil
 from pathlib import Path
 
-PROVIDER='''"""Declared single-model transport adaptation for FlashTrustfulRSI."""
+PROVIDER='''"""Declared single-model transport adaptation for TrustRSI."""
 import openai
 MAX_TOKENS = 16384
 MODEL = "gpt-5.6-sol"

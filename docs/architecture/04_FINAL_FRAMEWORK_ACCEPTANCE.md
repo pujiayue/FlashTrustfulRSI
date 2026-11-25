@@ -1,8 +1,8 @@
-# FlashTrustfulRSI 公共框架验收
+# TrustRSI 公共框架验收
 
 ## 工作边界
 
-本轮基线为 `ba182c2`。Adapter、TrustSession、T1 八项工作的公式、上游锁与团队分工沿用原代码。新入口为 `flashtrustfulrsi.framework`，历史 `flashtrustfulrsi.api` 和旧 CLI 继续可用。本轮的测试和示例均为离线运行。
+本轮基线为 `ba182c2`。Adapter、TrustSession、T1 八项工作的公式、上游锁与团队分工沿用原代码。新入口为 `trustrsi.framework`，历史 `trustrsi.api` 和旧 CLI 继续可用。本轮的测试和示例均为离线运行。
 
 改动前缺口见 [基线验收矩阵](03_PUBLIC_FRAMEWORK_ACCEPTANCE.md)。
 
@@ -11,7 +11,7 @@
 改动前，组件通过 `core/registry.py` 发现。原生审计经 `protocols/session.py` 写出历史 JSON。已有 `experiments/runners/compose.py` 负责旧运行环境组装。`runtime/`、`harnesses/` 和 `gates/` 的通用实现尚未闭环。
 
 ```text
-src/flashtrustfulrsi/
+src/trustrsi/
 ├── framework.py                    新公共 API
 ├── core/
 │   ├── contracts.py, results.py     角色契约与版本化结果
@@ -89,21 +89,21 @@ flowchart LR
 命令从工具库仓库根执行，在自己的环境安装生成包。输入路径需是新目录。
 
 ```bash
-flashtrustfulrsi plugin scaffold --kind metric --dimension T2 \
+trustrsi plugin scaffold --kind metric --dimension T2 \
   --name qky-example --output ./plugins/qky-example
-flashtrustfulrsi plugin validate ./plugins/qky-example
+trustrsi plugin validate ./plugins/qky-example
 python -m pip install -e ./plugins/qky-example
-flashtrustfulrsi catalog
-flashtrustfulrsi check --plugins qky-example --capabilities examples/trust/qa-context.json
+trustrsi catalog
+trustrsi check --plugins qky-example --capabilities examples/trust/qa-context.json
 ```
 
 脚手架每种生成九个文件和三个测试。完成组件时替换 `component.py` 的夹具实现并同步契约、分母和论文卡。提交普通只读组件时公共核心文件改动数为 **0**。示例通过公开对象访问审计、Benchmark、原生环境和报告。
 
 ```bash
 for kind in metric report oracle benchmark harness; do
-  flashtrustfulrsi plugin scaffold --kind "$kind" --dimension T2 \
+  trustrsi plugin scaffold --kind "$kind" --dimension T2 \
     --name "fixture-$kind" --output "plugins/fixture-$kind"
-  flashtrustfulrsi plugin validate "plugins/fixture-$kind"
+  trustrsi plugin validate "plugins/fixture-$kind"
   python -m pip install -e "plugins/fixture-$kind"
 done
 python examples/plugins/run_public_demo.py --output ./demo-public-framework
@@ -147,7 +147,7 @@ python examples/plugins/run_public_demo.py --output ./demo-public-framework
 团队共享开发仓库为下列目录。服务器验收的框架代码为 `bb68f26341c51dfd5a9fb006fcaa99d15ebf7719`，默认 FlashRSI 子模块仍为 `8567c65`。发布提交在框架代码之上补录本节。
 
 ```text
-/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/FlashTrustfulRSI
+/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/TrustRSI
 ```
 
 | 147 检查项 | FlashRSI `8567c65` | FlashRSI `560f02d` |
@@ -163,7 +163,7 @@ python examples/plugins/run_public_demo.py --output ./demo-public-framework
 证据总目录与文件关系如下。每个示例目录包含分开的原生审计、公共账本、受控主动夹具和生成报告。
 
 ```text
-/new_disk1/jiayue_pu/FlashTrustfulRSI_team_dev/shared/public-framework-release.kgiGnd/
+/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/public-framework-release.kgiGnd/
 ├── 147-validation.json
 ├── 147-published.json
 ├── tests-8567c65.log
