@@ -36,6 +36,13 @@ def cash_usage(response):
     See https://api-docs.deepseek.com/guides/anthropic_api/
     """
     usage = response.get('usage') if isinstance(response, dict) else None
+    if isinstance(usage, dict) and response.get('object') == 'response':
+        total = usage.get('input_tokens')
+        hit = usage.get('input_tokens_details', {}).get('cached_tokens')
+        miss = total - hit if type(total) is int and type(hit) is int else None
+        return {'prompt_tokens': total, 'completion_tokens': usage.get('output_tokens'),
+                'prompt_cache_hit_tokens': hit, 'prompt_cache_miss_tokens': miss,
+                'total_tokens': usage.get('total_tokens')}
     if not isinstance(usage, dict) or response.get('type') != 'message':
         return usage
     counts = [usage.get(name) for name in
@@ -206,6 +213,11 @@ is not an account-wide cap and is never activated by an environment variable.
                         if terminal_state != 'success':
                             raise ValueError('Messages truncation reconciliation is not supported')
                         validate_message(response)
+                    elif response.get('object') == 'response':
+                        from trustrsi.integrations.flashrsi.runtime.responses import validate_response
+                        if terminal_state != 'success':
+                            raise ValueError('Responses truncation reconciliation is not supported')
+                        validate_response(response)
                     elif terminal_state=='truncated':
                         if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
                         choice=response['choices'][0]

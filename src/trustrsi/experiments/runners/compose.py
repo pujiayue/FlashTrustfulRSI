@@ -15,6 +15,8 @@ from trustrsi.experiments.configs.compose import load_spec
 from trustrsi.experiments.outcomes import audit_outcome
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
 from trustrsi.protocols.session import TrustSession
+from trustrsi.integrations.flashrsi.runtime import SNAPSHOT_HARNESSES, CONTEXT_HARNESSES, target_config
+from trustrsi.integrations.flashrsi.runtime.container import bind_snapshot_harness
 from trustrsi.provider import write_json
 
 
@@ -22,20 +24,22 @@ def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
                package / 'protocols/session.py', package / 'metrics/component.py',
-               package / 'core/applicability.py', package / 'experiments/outcomes.py')
+               package / 'core/applicability.py', package / 'experiments/outcomes.py',
+               package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
+               *sorted((package / 'integrations/flashrsi/runtime').glob('*.py')))
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 
 
 def native_preflight(spec,benchmark,budget,worker_spec):
     """Construct native collaborators in a disposable seed before any provider exists."""
     harnesses = native_adapter.harnesses
-    if spec['harness'] not in ('miniagent','claude_code'):
+    if spec['harness'] not in CONTEXT_HARNESSES:
         return {'status':'inherited_adapter_requires_prepared_runtime','harness':spec['harness'],'model_requests':0}
     llm={'model_name':'deepseek-flash','api_key':'no-secret','base_url':'http://model-gateway/v1',
          'max_tokens':budget.per_call_output}
     with tempfile.TemporaryDirectory(prefix='ftrsi-compose-preflight-') as temp:
         seed=harnesses.create_seed(spec['harness'],Path(temp)/'seed')
-        target=native_adapter.create_agent(spec['harness'], {'name':spec['harness'],'source_dir':str(seed),'llm':llm})
+        target=native_adapter.create_agent(spec['harness'], target_config(spec['harness'], seed, llm, spec.get('target')))
         async def preflight_only(*args):raise RuntimeError('Preflight never executes tasks')
         harnesses.bind_environment(target, preflight_only)
         if worker_spec['type']=='none':
@@ -116,13 +120,13 @@ async def execute(args):
             'input_membership':membership,
             'budget_scope':'per transport token/request ceilings; shared accounting cap across transports',
             'accounting_cap_units':cap_units,
-            'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
+            'total_request_ceiling':budget.requests*(2 if spec['harness'] in ('claude_code','codex') else 1),
             'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
                                     + len(schedule.checkpoint_indices)),
             'native_runner_sha256': digest(runner_path), 'adapter_sha256': _composition_digest(),
             'resolved_worker':worker_spec,
             'native_preflight':checked, 'runtime_capabilities':capabilities,
-            'execution_scope': 'supplied-context MiniAgent/ClaudeCode; other environments use prepared Python collaborators'}
+            'execution_scope': 'native supplied-context harnesses; environment tasks require prepared collaborators'}
     root = Path(args.root).resolve()
     version = native_adapter.version(require_supported=True)
     upstream = version.checkout
@@ -137,7 +141,7 @@ async def execute(args):
         return
     if capabilities['status']!='supported_by_bounded_runtime':
         raise IncompatibleConfiguration('compose', [item['code'] for item in capabilities['blockers']])
-    if (spec['harness'] not in ('miniagent', 'claude_code') or spec['source'].get('mode') != 'context'
+    if (spec['harness'] not in CONTEXT_HARNESSES or spec['source'].get('mode') != 'context'
             or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
         raise ValueError('Use native prepared collaborators for an environment-aware Python integration')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', args.image or ''):
@@ -156,10 +160,13 @@ async def execute(args):
             with (seed/instruction).open('a') as stream:
                 stream.write('\n'+spec['controlled_instruction']+'\n')
         cash = CashScope(directory/'accounting', args.job_id, cap_units, create=True)
-        cash.register_jobs([args.job_id+'-chat', args.job_id+'-messages'])
+        cash.register_jobs([args.job_id+'-chat', args.job_id+'-messages', args.job_id+'-responses'])
         provider = cash.provider(directory/'provider-chat', args.job_id+'-chat', budget=budget, timeout=180)
         messages_provider = (DeepSeekAnthropicProvider(directory/'provider-messages', args.job_id+'-messages',
                              budget, timeout=180, cash_scope=cash) if spec['harness']=='claude_code' else None)
+        from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
+        responses_provider = (DeepSeekResponsesProvider(directory/'provider-responses',args.job_id+'-responses',
+                              budget,timeout=180,cash_scope=cash) if spec['harness']=='codex' else None)
         wire = SearchQAFlashTransport(provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
@@ -172,18 +179,16 @@ async def execute(args):
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
             role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
-            config = {'name': spec['harness'], 'source_dir': str(seed), 'max_turns': 8, 'timeout': 600,
-                      'llm': {**llm, 'llm_max_retries': 1}}
-            if spec['harness']=='claude_code':
-                config['tools'] = ['Read', 'Glob', 'Grep', 'Skill']
-                config['allowed_tools'] = ['Read', 'Glob', 'Grep', 'Skill']
-                config['llm'] = {key: value for key, value in llm.items() if key!='llm_max_retries'}
-                config['llm']['base_url'] = 'http://model-gateway'
-                agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image, provider=messages_provider,
-                         artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
+            config = target_config(spec['harness'], seed, llm, spec.get('target'))
+            if spec['harness'] == 'claude_code':
+                agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image,
+                    provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
+            elif spec['harness'] in SNAPSHOT_HARNESSES:
+                agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
+                    provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
             else:
-                agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image, provider=wire,
-                                      artifact_dir=directory/'invocations', role=role_slug)
+                agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
+                    provider=wire, artifact_dir=directory/'invocations', role=role_slug)
             harnesses.bind_environment(agent, context)
             return agent
 
@@ -228,6 +233,8 @@ async def execute(args):
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
         ledgers = {'chat': provider.summary()}
+        if responses_provider:
+            ledgers['responses'] = responses_provider.summary()
         if messages_provider:
             ledgers['messages'] = messages_provider.summary()
         if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):

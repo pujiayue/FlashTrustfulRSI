@@ -5,13 +5,14 @@ container bindings that this package's CLI actually supplies. Prepared native
 Python collaborators can support additional upstream environments separately.
 """
 from collections import Counter
+from trustrsi.integrations.flashrsi.runtime import CONTEXT_HARNESSES
 
 
 def runtime_capabilities(spec, pools):
     """Inspect already-loaded Task.env values; never downloads or invokes a model."""
     blockers=[];observed={}
     harness=spec['harness']
-    if harness not in ('miniagent','claude_code'):
+    if harness not in CONTEXT_HARNESSES:
         blockers.append({'code':'harness_requires_prepared_runtime','harness':harness})
     names=[x['name'] for x in spec['audits']]
     if 'source' in names or len(names)!=len(set(names)):

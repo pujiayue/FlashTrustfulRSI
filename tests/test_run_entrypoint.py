@@ -71,10 +71,9 @@ class RunEntryPointTests(unittest.TestCase):
                 self.assertEqual(plan['native_preflight']['model_requests'], 0)
             with patch('trustrsi.deepseek_debug.DeepSeekProvider._send', side_effect=AssertionError('network')):
                 output = io.StringIO()
-                with redirect_stdout(output), self.assertRaises(SystemExit) as error:
+                with redirect_stdout(output):
                     main(['--config', str(path), '--harness', 'codex', '--check-only'])
-                self.assertEqual(error.exception.code, 2)
-                self.assertEqual(json.loads(output.getvalue())['status'], 'invalid')
+                self.assertEqual(json.loads(output.getvalue())['native_preflight']['model_requests'], 0)
             with self.assertRaises(ValueError):
                 load_spec(path, ['model=gpt-5'])
             with self.assertRaises(IncompatibleConfiguration):

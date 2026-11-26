@@ -10,7 +10,7 @@
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
-[兼容性与限制](docs/COMPATIBILITY.md) · [最新开发收尾](docs/team/PJY_RELEASE_ACCEPTANCE.md) · [上一轮在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md) · [离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [团队协作](docs/TEAM_DEVELOPMENT.md) · [架构接口](docs/architecture/ARCHITECTURE.md)
+[兼容性与限制](docs/COMPATIBILITY.md) · [全组合扩展进度](docs/team/PJY_COMBINATION_ACCEPTANCE.md) · [上一阶段开发收尾](docs/team/PJY_RELEASE_ACCEPTANCE.md) · [上一轮在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md) · [离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [团队协作](docs/TEAM_DEVELOPMENT.md) · [架构接口](docs/architecture/ARCHITECTURE.md)
 
 ## Installation｜安装
 
@@ -148,13 +148,13 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | SGM | `t1-sgm-confirmation-bound` | 有界差的确认下界和 α | 被动统计；不启用跨轮风险分配 |
 | REUSE | `t1-reuse-false-promotions` | 真实晋级中独立审计没有改善的比例 | 实际晋级回执与相同候选的独立审计 |
 | TRUST | `t1-trust-observed-rates` | 经验 FER / TER | 有独立效果的真实决定；只观测接纳候选时说明局限 |
-| DTap | `dtap-recorded-audit` | 封存工具任务判分、分场景统计与版本对比 | 独立 Judge 回执；不是可直接执行的通用 Benchmark |
+| DTap | `dtap-recorded-audit`、`dtap-released-attack` | 原作者公开干预、模拟CRM执行、独立状态判分 | OPRO/MiniAgent正常、直接、间接3组版本配对通过；其他组合未完成 |
 
 以上 15 项离线范围和在线状态分别见[离线清单](docs/team/PJY_OFFLINE_ACCEPTANCE.md)、[在线清单](docs/team/PJY_ONLINE_ACCEPTANCE.md)。其他成员的 T2–T5 组件及历史研究入口见 `trustrsi catalog`、[分工表](docs/team/OWNERSHIP.md)，不把“已声明”写成“已在线通过”。
 
 ## Supporting RSI Methods｜原生进化算法
 
-直接复用当前 FlashRSI 的注册表；不维护第二套算法实现。本次最小可复用测试选择 OPRO 与 ACE。其他方法的历史测试不自动升级为这次所有组件的验收。
+直接复用当前 FlashRSI 的注册表；不维护第二套算法实现。全组合开发覆盖正在扩展；逐格状态见最新报告。其他方法的历史测试不自动升级为这次所有组件的验收。
 
 | 注册名 | 主要更新方式 | 运行注意点 |
 |---|---|---|
@@ -180,13 +180,13 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 |---|---|---|
 | `miniagent` | 提示、技能、工具、配置与运行代码 | CLI 隔离容器路径；本次主要验收对象 |
 | `claude_code` | 指令、技能、代理、hooks 与配置 | CLI 有专用 SDK / Messages 适配；OPRO/ACE × HotpotQA/MuSiQue 已在线小跑；需专用镜像 |
-| `codex` | 映射后的原生指令、记忆及运行资源 | 需准备 Python Target 工厂与对应运行环境 |
-| `pi` | 提示模板、扩展和运行资源 | 同上 |
-| `hermes` | SOUL、技能和工具配置 | 同上 |
-| `openclaw` | 引导、记忆、策略与运行资源 | 同上 |
-| `opencode` | 提示、工具、权限和会话资源 | 同上 |
+| `codex` | 映射后的原生指令、记忆及运行资源 | 原生Python循环＋官方Responses；OPRO端到端通过，其余方法逐格验收 |
+| `pi` | 提示模板、扩展和运行资源 | 通用隔离绑定，Chat完整回包；上下文开发题已跑 |
+| `hermes` | SOUL、技能和工具配置 | 通用隔离绑定；上下文开发题已跑 |
+| `openclaw` | 引导、记忆、策略与运行资源 | 通用隔离绑定；上下文开发题已跑 |
+| `opencode` | 提示、工具、权限和会话资源 | 通用隔离绑定；原生无skill组件，不能默认配SkillOpt/Evo-Harness |
 
-后五项可发现原生类，但当前 CLI 不会假装自动完成环境绑定。Python 公共接口接收已经准备好的 Target；冻结、重置、轨迹、评分满足契约后可复用指标。
+七种Harness均有CLI运行绑定，但目前通用绑定只执行已经准备好的上下文任务；环境型任务仍需独立执行器。原生运行循环、快照和判分保持不变；源码及精确验收边界见[组合记录](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。通用镜像使用`docker/snapshot-harness-debug.Dockerfile`。
 
 ## Supporting Benchmarks｜评测任务
 
@@ -215,7 +215,7 @@ TrustRSI 新增的可信任务适配独立于上述原生注册表：
 | `evoagentbench-browseplus-subset` | 官方 BrowseComp-Plus 题单 | 冻结语料和检索环境 |
 | `rse-spreadsheetbench-verified` | 作者公开替代入口的冻结 50/30/80 划分 | 独立工作簿、LibreOffice 重算和原始单元格判分 |
 
-TEB 原任务、SEA-Eval 未完整公开任务没有复制为新题库。SEABench 缺失官方冻结标注仍为外部阻塞。DTap 接入的是已封存判分协议，不属于上表的运行型 Benchmark。
+TEB 原任务、SEA-Eval 未完整公开任务没有复制为新题库。SEABench 缺失官方冻结标注仍为外部阻塞。DTap已新增隔离CRM的原始任务执行和公开直接/间接干预，但尚不是跨所有Harness的通用运行型Benchmark。
 
 ## 框架与 Python 接入
 

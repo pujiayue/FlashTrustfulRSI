@@ -1,0 +1,35 @@
+"""Isolated execution of selected native harness snapshots."""
+
+CHAT_HARNESSES = frozenset({'opencode', 'openclaw', 'hermes', 'pi'})
+SNAPSHOT_HARNESSES = CHAT_HARNESSES | {'codex'}
+CONTEXT_HARNESSES = SNAPSHOT_HARNESSES | {'miniagent', 'claude_code'}
+
+
+def target_config(name, seed, llm, runtime=None):
+    """Native configuration only; never replace the upstream reasoning loop."""
+    config = {'name': name, 'source_dir': str(seed), 'max_turns': 8, 'timeout': 600,
+              'llm': dict(llm)}
+    if name == 'miniagent':
+        config['llm']['llm_max_retries'] = 1
+    elif name == 'claude_code':
+        config.update(tools=['Read', 'Glob', 'Grep', 'Skill'],
+                      allowed_tools=['Read', 'Glob', 'Grep', 'Skill'])
+        config['llm']['base_url'] = 'http://model-gateway'
+    elif name in CHAT_HARNESSES:
+        config.update(stream=False, request_timeout=180)
+        config['llm'].update(stream=False, api_mode='chat_completions')
+    if name == 'codex':
+        config.pop('max_turns')
+        config['llm'].pop('max_tokens',None)
+    if name == 'pi':
+        config['llm'].update(provider_name='deepseek', model_api='openai-completions')
+    runtime = dict(runtime or {})
+    if runtime.keys()-{'max_turns','timeout'}:
+        raise ValueError('Target runtime accepts max_turns and timeout only')
+    if name=='codex' and 'max_turns' in runtime:
+        raise ValueError('Codex uses timeout and API budgets rather than max_turns')
+    for key,value in runtime.items():
+        if type(value) is not int or not 1<=value<=(128 if key=='max_turns' else 3600):
+            raise ValueError('Invalid target runtime limit')
+    config.update(runtime)
+    return config

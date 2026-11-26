@@ -139,9 +139,12 @@ class DeepSeekProvider:
                 raise ValueError("Development transport accepts text and function tool messages only")
         return self._invoke_body(body, request_id)
 
+    def _request_payload(self, body):
+        return {"stream": False, "thinking": {"type": "disabled"}, **body}, body['max_tokens']
+
     def _invoke_body(self, body, request_id):
-        cap = body['max_tokens']
-        payload = _json({"stream": False, "thinking": {"type": "disabled"}, **body})
+        content, cap = self._request_payload(body)
+        payload = _json(content)
         data = payload.encode()
         if len(data) > MAX_REQUEST_BYTES:
             raise ValueError("Request exceeds the payload size limit")

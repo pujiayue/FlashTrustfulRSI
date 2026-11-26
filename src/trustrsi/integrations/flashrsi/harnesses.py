@@ -37,6 +37,19 @@ class HarnessAdapter:
 
     @staticmethod
     def create_seed(name, path):
-        # Preserve the existing developer seed recipe during migration.
+        if name not in ('miniagent', 'claude_code'):
+            import inspect
+            import shutil
+            from pathlib import Path
+            registry = native_registry('_AGENTS')
+            if name not in registry:
+                raise IncompatibleConfiguration(name, ['Unknown native harness seed'])
+            source = Path(inspect.getfile(registry[name])).parent
+            shutil.copytree(source, path, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+            if name == 'codex':
+                config = Path(path)/'config.toml'
+                config.write_text('web_search = "disabled"\n'+config.read_text()+'\nmulti_agent = false\n')
+            return Path(path)
+        # Preserve the existing two-harness development seed recipe.
         create_seed = native_symbol('scripts._searchqa_experiment_support', 'create_seed')
         return create_seed(name, path)

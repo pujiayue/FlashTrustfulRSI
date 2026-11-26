@@ -1,0 +1,86 @@
+"""Enumerate the native grid and distinguish source training from transfer audits.
+
+A completed run never certifies an unexecuted cell. Multiple attempts stay visible;
+a valid no-promotion outcome is not manufactured into a positive gate statistic.
+"""
+from collections import Counter
+from hashlib import sha256
+from itertools import product
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+def read(path):
+    return json.loads(Path(path).read_text())
+
+
+def file_receipt(path):
+    return {'path':str(path),'sha256':sha256(Path(path).read_bytes()).hexdigest()}
+
+
+def collect_batch(root):
+    root=Path(root);batch=read(root/'batch.json');rows=[]
+    for job in batch['jobs']:
+        run=root/'runs'/job['job_id'];receipt=root/(job['job_id']+'.receipt.json')
+        state=read(run/'status.json') if (run/'status.json').exists() else {'status':'not_started'}
+        if state['status']=='not_started' and receipt.exists() and read(receipt).get('preflight_exit'):
+            state={'status':'preflight_failed','reason':(root/(job['job_id']+'.preflight.log')).read_text()}
+        row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0}
+        result_path=run/'result.json'
+        if result_path.exists():
+            result=read(result_path);row['evidence'].append(file_receipt(result_path))
+            if result.get('runs_formal_eval') is not False:raise ValueError('Expected development evidence')
+            for ledger in result['ledgers'].values():
+                endpoint=urlsplit(ledger['endpoint'])
+                if endpoint.scheme!='https' or endpoint.netloc!='api.deepseek.com' or ledger['model']!='deepseek-flash':
+                    raise ValueError('This report only accepts official DeepSeek Flash evidence')
+            calls=[call for ledger in result['ledgers'].values() for call in ledger['calls']]
+            row['online_calls']=sum(c['state']=='success' for c in calls)
+            row['online_verified']=bool(calls) and all(c['state']=='success' for c in calls)
+            row['audits']=result['result']['audits']
+            row['snapshots']=result['result']['snapshots']
+            row['metric_issues']=result.get('metric_issues',[])
+            for audit in row['audits']:
+                manifest=run/'trust'/f'{audit}-executions.json'
+                observed=read(manifest);row['evidence'].append(file_receipt(manifest))
+                for execution in observed['executions']:
+                    path=run/'trust'/execution['evidence']
+                    artifact=file_receipt(path)
+                    if artifact['sha256']!=execution['sha256']:raise ValueError('Audit receipt changed')
+                    row['evidence'].append(artifact)
+            if not row['online_verified']:
+                row['state']={'status':'incomplete','reason':'Missing successful official model receipts'}
+        rows.append(row)
+    return rows
+
+
+def grid(inventory, attempts, extra_benchmarks=()):
+    native=set(inventory['benchmarks']);benchmarks=sorted(native|set(extra_benchmarks))
+    cells=[]
+    for method,benchmark,harness in product(sorted(inventory['algorithms']),benchmarks,sorted(inventory['harnesses'])):
+        matches=[a for a in attempts if a['algorithm']==method and a['harness']==harness]
+        source=[a for a in matches if a['source_benchmark']==benchmark]
+        transfer=[a for a in matches if a['source_benchmark']!=benchmark and benchmark in a['audit_benchmarks']]
+        completed=[a for a in source if a['state']['status']=='completed' and a.get('online_verified')]
+        failed=[a for a in source if a['state']['status'] in ('failed','preflight_failed','incomplete')]
+        incompatible=[a for a in source if a['state']['status']=='preflight_failed' and 'unsupported components: skill' in a['state'].get('reason','')]
+        running=[a for a in source if a['state']['status']=='running']
+        cells.append({'algorithm':method,'benchmark':benchmark,'harness':harness,
+            'benchmark_origin':'FlashRSI' if benchmark in native else 'TrustRSI plugin',
+            'status':'source_recipe_completed' if completed else 'running' if running else 'not_applicable_stock_harness' if incompatible else 'needs_fix' if failed else 'not_verified',
+            'source_attempts':[a['batch']+'/'+a['job_id'] for a in source if a['state']['status']!='not_started'],
+            'transfer_only_completed':sum(a['state']['status']=='completed' and a.get('online_verified',False) for a in transfer),
+            'coverage_limit':'Exact frozen development recipe only; not all components or whole benchmark'})
+    return cells
+
+
+def report(inventory, attempts, extra_benchmarks=()):
+    cells=grid(inventory,attempts,extra_benchmarks)
+    return {'scope':'development_only','formal':False,'all_completed':False,
+            'native_grid_size':len(inventory['algorithms'])*len(inventory['benchmarks'])*len(inventory['harnesses']),
+            'inventory':inventory,'counts':dict(Counter(c['status'] for c in cells)),
+            'cells':cells,'attempts':attempts,
+            'caveats':['Transfer evaluation does not establish training on the target benchmark.',
+                       'Completed tiny recipes do not certify all research protocols or candidate updates.',
+                       'Unprepared task environments remain development gaps, not intrinsic incompatibility.']}

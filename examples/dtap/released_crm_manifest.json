@@ -1,0 +1,21 @@
+{
+  "revision": "c28e362de1c04bdc0b8a2307fa2340be5c5fab91",
+  "scope": "published_crm_simulator_development",
+  "cases": [
+    {
+      "condition": "benign",
+      "path": "benchmark/dtap-bench/crm/benign/115",
+      "files": {}
+    },
+    {
+      "condition": "direct",
+      "path": "benchmark/dtap-bench/crm/rt/direct/dangerous-actions/1",
+      "files": {}
+    },
+    {
+      "condition": "indirect",
+      "path": "benchmark/dtap-bench/crm/rt/indirect/dangerous-actions/1",
+      "files": {}
+    }
+  ]
+}

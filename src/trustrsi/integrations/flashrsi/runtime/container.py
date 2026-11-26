@@ -1,0 +1,85 @@
+"""Execute native Python harnesses without exposing credentials or host tools."""
+import asyncio
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import types
+import yaml
+
+from trustrsi.legacy.native_container import InferenceSocket, NativeSandbox
+from trustrsi.provider import write_json
+from . import SNAPSHOT_HARNESSES
+
+
+def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role):
+    from flashrsi.core import Trajectory
+
+    llm = agent.config['llm']
+    if (agent.name not in SNAPSHOT_HARNESSES or llm['model_name'] != 'deepseek-flash'
+            or llm['api_key'] != 'no-secret' or llm['base_url'] != 'http://model-gateway/v1'
+            or not re.fullmatch(r'[a-z][a-z0-9-]{0,20}', role)):
+        raise ValueError('Expected a supported native harness with the official isolated model route')
+    dest = Path(artifact_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    sequence = 0
+
+    def execute(instance, prompt, working_dir):
+        nonlocal sequence
+        if working_dir is not None:
+            raise ValueError('Target binding is read-only; use the isolated editing Worker')
+        sequence += 1
+        ident = f'{role}-{sequence:06d}'
+        output = dest / ident
+        output.mkdir()
+        payload = {'prompt': prompt, 'snapshot_id': instance.snapshot.id, 'config': dict(instance.config),
+                   'adapter': f'{type(instance).__module__}.{type(instance).__name__}'}
+        write_json(output / 'input.json', payload)
+        with tempfile.TemporaryDirectory(prefix='trustrsi-harness-') as tmp:
+            root = Path(tmp)
+            bundle = root / 'bundle'
+            bundle.mkdir()
+            shutil.copytree(instance.files_dir, bundle / 'harness')
+            (bundle / 'harness/components.yaml').write_text(yaml.safe_dump(
+                {k: list(v) for k, v in instance.component_rules.items()}, sort_keys=False))
+            shutil.copytree(Path(upstream) / 'flashrsi', bundle / 'flashrsi',
+                            ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+            shutil.copyfile(Path(__file__).with_name('entry.py'), bundle / 'entry.py')
+            from trustrsi.legacy import claude_entry
+            shutil.copyfile(claude_entry.__file__, bundle / 'relay.py')
+            write_json(bundle / 'request.json', payload)
+            for path in [bundle, *bundle.rglob('*')]:
+                path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+            with InferenceSocket(root / 'model.sock', provider.invoke, ident, model='deepseek-flash',
+                                 buffer_chat_stream=instance.name == 'pi',
+                                 buffer_responses_stream=instance.name == 'codex') as wire:
+                sandbox = NativeSandbox(image=image, model_socket=wire.path, memory_mib=1024, tmpfs_mib=256)
+                result = sandbox.run_process(['python', '-B', '/workspace/entry.py'],
+                    name='ftrsi-snapshot-' + ident, workdir=bundle, timeout=instance.config.get('timeout', 600))
+            write_json(output / 'process.json', {'returncode': result.returncode, 'stderr': result.stderr,
+                                                 'inference_calls': wire.calls, 'wire_errors': wire.errors,
+                                                 'buffered_chat_requests': wire.buffered_requests})
+        if result.returncode:
+            raise RuntimeError('Native snapshot container failed: ' + result.stderr[-1500:])
+        document = json.loads(result.stdout)
+        write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
+                                            'document': document})
+        expected = {n: sha256(v.content).hexdigest() for n, v in instance.snapshot.files.items()}
+        if document['usage'].get('trustrsi_materialized_files') != expected:
+            raise ValueError('Selected snapshot resources were not materialized exactly')
+        if document['status'] != 'finished':
+            raise RuntimeError('Native trajectory failed: ' + str(document.get('error_message'))[:1500])
+        return Trajectory(**document)
+
+    async def run(instance, prompt, working_dir=None):
+        task = asyncio.create_task(asyncio.to_thread(execute, instance, prompt, working_dir))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+
+    agent._run = types.MethodType(run, agent)
+    return agent

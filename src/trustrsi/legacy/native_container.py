@@ -21,12 +21,15 @@ class NativeSandbox(DockerSandbox):
 
 
 class InferenceSocket:
-    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=(),tool_handler=None):
+    def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=(),tool_handler=None,buffer_chat_stream=False,buffer_responses_stream=False):
         self.path=Path(path);self.invoke=invoke;self.prefix=request_prefix;self.max_calls=max_calls;self.calls=0
         self.model=model
         self.allowed_models={model,*model_aliases}
         self.tool_handler=tool_handler
         self.errors=[]
+        self.buffer_responses_stream = buffer_responses_stream
+        self.buffer_chat_stream = buffer_chat_stream
+        self.buffered_requests = 0
     def __enter__(self):
         owner=self
         class Handler(BaseHTTPRequestHandler):
@@ -41,10 +44,25 @@ class InferenceSocket:
                     if self.path=='/environment/tool':
                         data=json.dumps(owner.tool_handler(body)).encode();self.send_response(200)
                         self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+                    responses_stream = bool(body.get('stream') and owner.buffer_responses_stream and protocols.get(self.path)=='responses')
+                    if responses_stream:
+                        if body.get('stream') is not True or body.get('stream_options'):
+                            raise ValueError('Unsupported Responses stream options')
+                        body = {key:value for key,value in body.items() if key != 'stream'}
+                        owner.buffered_requests += 1
+                    if body.get('stream') and owner.buffer_chat_stream and protocols.get(self.path)=='chat':
+                        if body.get('stream') is not True or body.get('stream_options', {}) not in ({}, {'include_usage': True}):
+                            raise ValueError('Unsupported stream options')
+                        body = {key:value for key,value in body.items() if key not in ('stream','stream_options')}
+                        owner.buffered_requests += 1
                     if body.get('model') not in owner.allowed_models or body.get('stream'):raise ValueError('Unsupported model or streaming')
                     if owner.calls>=owner.max_calls:raise ValueError('Invocation request limit exceeded')
                     owner.calls+=1
                     response=owner.invoke(protocols[self.path],body,request_id=f'{owner.prefix}-{owner.calls:04d}')
+                    if responses_stream:
+                        from trustrsi.integrations.flashrsi.runtime.responses import stream_response
+                        data=stream_response(response);self.send_response(200)
+                        self.send_header('Content-Type','text/event-stream');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
                     data=json.dumps(response).encode();self.send_response(200)
                 except Exception as exc:
                     owner.errors.append({'error_type':type(exc).__name__,'calls':owner.calls})
@@ -65,8 +83,14 @@ def apply_export(directory,files):
         if rel.is_absolute() or '..' in rel.parts or not rel.parts or any(x in {'.git','__pycache__'} for x in rel.parts):raise ValueError('Unsafe candidate path')
         target=root/rel
         if not target.resolve().is_relative_to(root):raise ValueError('Candidate escapes checkout')
-        data=base64.b64decode(row['data'],validate=True);size+=len(data)
-        if len(data)>512*1024 or size>2*1024*1024:raise ValueError('Candidate size exceeds limit')
+        if 'unchanged_sha256' in row:
+            if (set(row)!={'unchanged_sha256','mode'} or not target.is_file() or target.is_symlink()
+                    or hashlib.sha256(target.read_bytes()).hexdigest()!=row['unchanged_sha256']):
+                raise ValueError('Unchanged candidate reference does not match its input file')
+            data=target.read_bytes()
+        else:
+            data=base64.b64decode(row['data'],validate=True);size+=len(data)
+            if len(data)>512*1024 or size>2*1024*1024:raise ValueError('Candidate size exceeds limit')
         mode=row['mode']
         if type(mode)!=int or mode&~0o777:raise ValueError('Invalid candidate mode')
         decoded[name]=(data,mode)

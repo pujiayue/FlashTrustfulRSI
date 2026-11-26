@@ -22,6 +22,18 @@ class SnapshotAdapter:
         return native_symbol('flashrsi.core', 'Snapshot').load(path)
 
     @staticmethod
+    def materialize_seed(snapshot, destination):
+        """Create a new seed with exactly the original snapshot bytes and rules."""
+        import shutil
+        import yaml
+        destination = Path(destination)
+        with snapshot._export(full=True) as files:
+            shutil.copytree(files, destination)
+        (destination / 'components.yaml').write_text(yaml.safe_dump(
+            {key: list(value) for key,value in snapshot.component_rules.items()}, sort_keys=False))
+        return destination
+
+    @staticmethod
     def checksum(path):
         return sha256(Path(path).read_bytes()).hexdigest()
 

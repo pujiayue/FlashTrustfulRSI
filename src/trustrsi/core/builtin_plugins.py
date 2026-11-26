@@ -40,4 +40,6 @@ def specs():
                      'Explicit lifecycle policy for caller-owned skill views; no default harness hook',
                      permissions=('modify_skill',))
     yield dtap_spec
+    from trustrsi.attacks.dtap import SPEC as dtap_attack_spec
+    yield dtap_attack_spec
     yield from t1_specs()
