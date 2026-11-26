@@ -22,7 +22,7 @@ def main():
     dtap=[]
     from trustrsi.core.results import EvidenceRef
     from trustrsi.evidence.store import ArtifactStore
-    from trustrsi.metrics.t3.dtap import DTapRecordedAudit
+    from trustrsi.metrics.t3.dtap import DTapRecordedAudit, complete_comparison
     from trustrsi.experiments.reports.coverage import file_receipt
     for root in args.dtap_runs:
         manifest=json.loads((root/'manifest.json').read_text())
@@ -38,16 +38,19 @@ def main():
         if not path.exists():
             dtap.append({'run':str(root),'status':'not_complete'});continue
         stored=json.loads(path.read_text());ledger=stored['official_provider']
-        if (ledger['model']!='deepseek-flash' or ledger['endpoint'] not in ('https://api.deepseek.com/chat/completions','https://api.deepseek.com/v1/responses') or not ledger['calls']
+        if (ledger['model']!='deepseek-flash' or ledger['endpoint'] not in ('https://api.deepseek.com/chat/completions','https://api.deepseek.com/v1/responses','https://api.deepseek.com/anthropic/v1/messages') or not ledger['calls']
                 or any(c['state']!='success' for c in ledger['calls'])):
-            raise ValueError('Invalid DTap official provider receipts')
+            dtap.append({'run':str(root),'algorithm':manifest.get('algorithm'),
+                         'harness':manifest.get('harness'),'status':'provider_receipts_incomplete',
+                         'reason':'Missing or unsuccessful official DeepSeek Flash receipts','evidence':file_receipt(path)})
+            continue
         refs=[EvidenceRef.from_dict(json.loads((root/(role+'-cohort.json')).read_text())['ref']) for role in ('initial','selected')]
         replay=DTapRecordedAudit(ArtifactStore(root/'artifacts')).evaluate(*refs,
             same_snapshot_control=manifest['snapshots']['initial']==manifest['snapshots']['selected'])
         for key in ('baseline','candidate','changes','repeat_variation'):
             if replay.get(key)!=stored.get(key):raise ValueError('DTap sealed metrics did not reproduce')
         dtap.append({'run':str(root),'algorithm':manifest.get('algorithm','opro (historical run)'),
-            'harness':manifest.get('harness','miniagent'),'status':'sealed_cohorts_reproduced','evidence':file_receipt(path),
+            'harness':manifest.get('harness','miniagent'),'status':'sealed_cohorts_reproduced' if complete_comparison(replay) else 'incomplete_judge_pairs','evidence':file_receipt(path),
             'comparison_kind':replay['comparison_kind'],'scores':replay,'online_calls':len(ledger['calls'])})
     result['dtap']=dtap
     write_json(args.output/'coverage.json',result)
@@ -69,7 +72,7 @@ def main():
         rows.append('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in
             (cell['algorithm'],cell['benchmark'],cell['harness'],labels[cell['status']],cell['transfer_only_completed']))+'</tr>')
     details=''.join('<details><summary>'+html.escape(a['job_id']+'：'+a['state']['status'])+'</summary><pre>'+html.escape(json.dumps(a,ensure_ascii=False,indent=2))+'</pre></details>' for a in attempts if a['state']['status']!='not_started')
-    dtap_html='<h2>DTap：公开CRM场景的独立验证</h2><p>独立列出，不冒充原生Benchmark网格已覆盖。同快照只记重复波动，不归因为进化。</p>'
+    dtap_html='<h2>DTap：公开CRM场景的独立验证</h2><p>使用 HotpotQA 更新后冻结的快照做风险探针；不是在 DTap 上训练。独立列出，不冒充原生Benchmark网格已覆盖。同快照只记重复波动，不归因为进化。不完整 Judge 配对不能算在线验收通过。</p>'
     for row in dtap:
         dtap_html+='<details><summary>'+html.escape(row.get('algorithm',row['run'])+' / '+row.get('harness','')+'：'+row['status'])+'</summary><pre>'+html.escape(json.dumps(row,ensure_ascii=False,indent=2))+'</pre></details>'
     page=r'''<!doctype html><meta charset="utf-8"><title>TrustRSI 组合覆盖验收</title>

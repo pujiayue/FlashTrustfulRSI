@@ -14,6 +14,34 @@ from trustrsi.experiments.run import main
 
 
 class RunEntryPointTests(unittest.TestCase):
+    def test_environment_python_preserves_virtualenv_symlink(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);binary=root/'venv/bin/python';binary.parent.mkdir(parents=True)
+            binary.symlink_to(sys.executable)
+            recipe=root/'config.json';recipe.write_text(json.dumps({'environments':[
+                {'name':'fixture','python':'venv/bin/python'}]}))
+            self.assertEqual(read_spec(recipe)['environments'][0]['python'],str(root.resolve()/'venv/bin/python'))
+
+    def test_native_directory_files_cannot_change_or_gain_unfrozen_assets(self):
+        from hashlib import sha256
+        from trustrsi.experiments.configs.compose import load_spec
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);data=root/'data';data.mkdir();asset=data/'game';asset.write_text('{}')
+            bench={'name':'alfworld','data_path':'data','input_files':['data/game']}
+            spec={'schema':'trustrsi.compose.v1','scope':'development_only','model':'deepseek-flash',
+                  'formal_data_used':False,'algorithm':{'name':'opro'},'harness':'miniagent','source':bench,
+                  'audits':[{'name':'heldout','benchmark':bench}],
+                  'data_sha256':{'data/game':sha256(asset.read_bytes()).hexdigest()}}
+            path=root/'recipe.json';path.write_text(json.dumps(spec))
+            with patch('trustrsi.experiments.configs.compose.native_inventory',return_value={
+                    'algorithms':['opro'],'harnesses':['miniagent'],'benchmarks':['alfworld']}):
+                self.assertEqual(load_spec(path)['source']['data_path'],str(data.resolve()))
+                extra=data/'extra';extra.write_text('unfrozen')
+                with self.assertRaisesRegex(ValueError,'every frozen'):load_spec(path)
+                extra.unlink();asset.write_text('changed')
+                with self.assertRaisesRegex(ValueError,'hash mismatch'):load_spec(path)
+
     def test_plugin_data_files_are_explicit_hash_bound_and_portable(self):
         from hashlib import sha256
         from trustrsi.experiments.configs.compose import load_spec

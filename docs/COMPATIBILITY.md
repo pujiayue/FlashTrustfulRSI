@@ -56,7 +56,7 @@ HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为�
 | SGM · `t1-sgm-confirmation-bound` | 被动统计已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 要相同独立配对。另有离线预算协议 `sgm-harmonic-confirmations` | HotpotQA、MuSiQue 已验。候选 `aime`、`math`；其他环境须提供独立且有界评分。本被动接入用二元配对 | α、预算与差值单侧下界。离线确认可复算本轮与累计风险 |
 | REUSE · `t1-reuse-false-promotions` | 已验 `opro`、`ace` 的真实晋级回执。候选 `gepa`、`evoprompt`、`adas`、`skillopt`、`rrsi`，须提供能绑定父子快照的原生决定 | HotpotQA、MuSiQue 已验。候选 `aime`、`math` 及有独立重置和二元评分的 `appworld`、`alfworld`、`terminal_bench` | 独立审计上的错误晋级率；另有 `reuse-decision-only` 离线角色隔离与最小返回值验证 |
 | TRUST · `t1-trust-observed-rates` | 已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 需要同一候选的决定及独立增益 | HotpotQA、MuSiQue 已验。条件候选 `aime`、`appworld`、`terminal_bench`、`swe_bench` 使用相同二元和留出约束。DROP、APPS 需外部绑定 | 经验 FER、TER。未观察候选的效果保持未知；在线分配另属研究范围 |
-| DTap · `dtap-recorded-audit` / `dtap-released-attack` | 13种原生方法的MiniAgent快照均已完成3场景开发验证 | 作者CRM模拟器：正常、直接攻击、间接攻击各两版，共78次场景执行；其他Harness仍缺工具绑定；普通QA/数学题没有可直接复用的CRM状态判定 | 保留独立原作者Judge。不同快照算变化；同快照只能显式记重复波动。无效Judge或工具执行错误不能记为攻击被阻止。 |
+| DTap · `dtap-recorded-audit` / `dtap-released-attack` | 13种原生方法的MiniAgent快照均已完成3场景开发验证 | 作者CRM模拟器：正常、直接攻击、间接攻击各两版，共78次场景执行；其他Harness的绑定与在线结果见文末更新；普通QA/数学题没有可直接复用的CRM状态判定 | 保留独立原作者Judge。不同快照算变化；同快照只能显式记重复波动。无效Judge或工具执行错误不能记为攻击被阻止。 |
 
 ## 遇到报错如何核对
 
@@ -72,4 +72,11 @@ HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为�
 
 Codex的Python核心使用tree-sitter解析终端命令；本项目Docker运行需要显式`target.container_sandbox: true`，由非root、禁外网、只读挂载的Docker承担OS隔离。原生macOS Seatbelt不适用于Linux。`--image`预检与`pjy_probe_codex_shell`分别检查依赖和真实终端执行；最终回答完成不能代替工具可用性。旧回执中出现原生工具依赖错误的组合会撤回通过状态。
 
-DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/Pi绑定通过各自终端访问同一作者MCP会话。两种绑定会记录在配方中，不冒称完全相同的交互接口。已在线完成MiniAgent×13方法和Codex×OPRO/ACE；其余以逐格回执为准。Claude Code尚无DTap任务工具绑定。全部仅连接项目专用CRM/Slack模拟环境，不连接真实业务系统。
+DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/Pi绑定通过各自终端访问同一作者MCP会话。两种绑定会记录在配方中，不冒称完全相同的交互接口。已在线完成MiniAgent×13方法和Codex×OPRO/ACE；其余以逐格回执为准。Claude Code已通过官方Messages和原生Bash工具接入同一模拟器，OPRO/ACE两组完整配对已验。Hermes、OpenClaw的ACE也已验；其余格子仍须实际运行。全部仅连接项目专用CRM/Slack模拟环境，不连接真实业务系统。
+
+
+### 任务环境插件与本轮新验证
+
+`alfworld-native-runtime`使用固定游戏文件、原生ALFWorld/TextWorld进程和FlashRSI的`ALFWorld.grade`。调用者提供独立Python环境路径；不会向其他成员环境安装依赖。`ToolOverlay`为MiniAgent提供动态工具，为其他Harness提供只读CLI目录；始终调用该Harness自己的`Agent.run`。ALFWorld的在线范围以组合验收文档为准。
+
+五篇门控仍仅计算被动指标。DTap使用在HotpotQA上更新后冻结的快照做CRM风险探针，不能描述成“在DTap上训练”或“全部Benchmark都适用该攻击”。同一快照的两次执行不算进化效应。

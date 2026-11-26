@@ -116,11 +116,12 @@ def normalize_native_messages(body):
 class AnthropicSocket:
     """Private inference-only socket. Authentication stays in the host process."""
 
-    def __init__(self,path,provider,prefix):
+    def __init__(self,path,provider,prefix,*,tool_handler=None):
         self.path = Path(path)
         self.provider = provider
         self.prefix = prefix
         self.calls = 0
+        self.tool_handler = tool_handler
 
     def __enter__(self):
         owner = self
@@ -130,6 +131,20 @@ class AnthropicSocket:
                 pass
 
             def do_POST(self):
+                if self.path == '/environment/tool' and owner.tool_handler is not None:
+                    try:
+                        size = int(self.headers.get('Content-Length','0'))
+                        if not 0 < size <= 2*1024*1024:
+                            raise ValueError('Invalid environment payload size')
+                        data = json.dumps(owner.tool_handler(json.loads(self.rfile.read(size)))).encode()
+                        self.send_response(200)
+                    except Exception as exc:
+                        data = json.dumps({'error':type(exc).__name__}).encode()
+                        self.send_response(400)
+                    self.send_header('Content-Type','application/json')
+                    self.send_header('Content-Length',str(len(data)))
+                    self.end_headers();self.wfile.write(data)
+                    return
                 owner.calls += 1
                 trace = owner.provider.db.parent/f'{owner.prefix}-native-{owner.calls:04d}.json'
                 received = {'path': self.path}

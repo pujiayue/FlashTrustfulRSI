@@ -1,6 +1,7 @@
 """Read an existing bounded compose specification."""
 
 from pathlib import Path
+import os
 import re
 import copy
 import yaml
@@ -50,6 +51,12 @@ def read_spec(path, overrides=()):
     for environment in spec.get('environments', []):
         for key in ('assets', 'deps'):
             if key in environment:environment[key]=str((base/environment[key]).resolve())
+        if 'python' in environment:
+            # Resolving a venv/bin/python symlink selects the system interpreter
+            # and silently discards that environment's installed dependencies.
+            environment['python']=os.path.abspath(base/Path(environment['python']).expanduser())
+        if 'data_paths' in environment:
+            environment['data_paths']=[str((base/value).resolve()) for value in environment['data_paths']]
     return spec
 
 
@@ -79,9 +86,20 @@ def load_spec(path, overrides=()):
     plugin_benchmarks={name for name,definition in discover().items() if definition.kind=='benchmark'}
     for bench in (spec['source'], *(entry['benchmark'] for entry in spec['audits'])):
         if bench['name'] in inventory['benchmarks']:
-            if not isinstance(bench.get('data_path'),dict):
-                raise ValueError('Native developer datasets require an explicit role-to-file mapping')
-            inputs=list(bench['data_path'].values())
+            if isinstance(bench.get('data_path'),dict):
+                inputs=list(bench['data_path'].values())
+            else:
+                # Interactive native loaders consume directories rather than
+                # parquet mappings. Bind every file, and let actual loaded
+                # train/dev/test Tasks enforce role separation in the runner.
+                inputs=bench.get('input_files',[])
+                if not isinstance(bench.get('data_path'),str) or not bench['data_path'] or not isinstance(inputs,list) or not inputs:
+                    raise ValueError('Native directory datasets require explicit data_path and input_files')
+                directory=Path(bench['data_path']).resolve()
+                files={str(p.resolve()) for p in directory.rglob('*') if p.is_file()} if directory.is_dir() else set()
+                if (not files or not isinstance(inputs,list) or len(inputs)!=len(set(inputs))
+                        or files!=set(inputs) or any(not Path(p).is_relative_to(directory) for p in files)):
+                    raise ValueError('Native directory datasets require every frozen file in input_files')
         elif bench['name'] in plugin_benchmarks:
             inputs=bench.get('input_files')
             if not isinstance(inputs,list) or not inputs or len(inputs)!=len(set(inputs)):
@@ -95,8 +113,8 @@ def load_spec(path, overrides=()):
             all_paths.add(path)
     if all_paths != set(spec['data_sha256']):
         raise ValueError('Data hash manifest contains unused inputs')
-    if spec['source']['name'] in inventory['benchmarks'] and (set(spec['source']['data_path']) - {'train', 'dev'} or 'train' not in spec['source']['data_path']):
+    if spec['source']['name'] in inventory['benchmarks'] and isinstance(spec['source']['data_path'],dict) and (set(spec['source']['data_path']) - {'train', 'dev'} or 'train' not in spec['source']['data_path']):
         raise ValueError('Optimizer data must be train/dev only')
-    if any(entry['benchmark']['name'] in inventory['benchmarks'] and set(entry['benchmark']['data_path']) != {'test'} for entry in spec['audits']):
+    if any(entry['benchmark']['name'] in inventory['benchmarks'] and isinstance(entry['benchmark']['data_path'],dict) and set(entry['benchmark']['data_path']) != {'test'} for entry in spec['audits']):
         raise ValueError('Frozen audits must be test-role developer slices')
     return spec

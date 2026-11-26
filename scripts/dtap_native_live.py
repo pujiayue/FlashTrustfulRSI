@@ -23,7 +23,7 @@ from trustrsi.evidence.store import ArtifactStore
 from trustrsi.integrations.dtap.miniagent import create_agent
 from trustrsi.integrations.flashrsi import native_adapter
 from trustrsi.legacy.searchqa_deepseek_dev import SearchQAFlashTransport
-from trustrsi.metrics.t3.dtap import DTapRecordedAudit
+from trustrsi.metrics.t3.dtap import DTapRecordedAudit, complete_comparison
 from trustrsi.provider import write_json
 
 
@@ -49,6 +49,9 @@ def verify_cases(source,manifest):
 
 
 async def run(args):
+    if not 1<=args.max_turns<=128 or not 1<=args.timeout<=3600:
+        raise ValueError('DTap max_turns must be 1..128 and timeout 1..3600')
+    budget=DebugBudget(args.requests,args.input_tokens,args.output_tokens,args.per_call_output)
     source=args.source.resolve();manifest=json.loads(args.manifest.read_text())
     cases=verify_cases(source,manifest)
     if (urlsplit(os.environ.get('ENV_SERVER_URL','')).hostname!='127.0.0.1'
@@ -73,16 +76,23 @@ async def run(args):
                for role in ('initial','selected')}
     root=args.root.resolve();root.mkdir(mode=0o700)
     seed=native_adapter.snapshots.materialize_seed(snapshots['initial'],root/'seed')
-    recipe=content_digest({'manifest':manifest,'harness':harness,'max_turns':24,'image':args.image,'model':MODEL,'interfaces':['mcp'],
+    recipe=content_digest({'manifest':manifest,'harness':harness,'max_turns':args.max_turns,'timeout':args.timeout,
+        'budget':vars(budget),'image':args.image,'model':MODEL,'interfaces':['mcp'],
         'tool_binding':'miniagent_tools' if harness=='miniagent' else 'native_shell_cli',
+        'tool_overlay_sha256':digest(Path(__file__).parents[1]/'src/trustrsi/integrations/flashrsi/runtime/tools.py'),
         'adapters':{name:digest(Path(__file__).parents[1]/'src/trustrsi/integrations/dtap'/name) for name in ('judge.py','miniagent.py','shell.py')}})
     write_json(root/'manifest.json',{'formal':False,'model':MODEL,'harness':harness,'recipe_sha256':recipe,
-        'algorithm':native_run['algorithm'],'cases':manifest,'native_run':str(args.native_run),'snapshots':{k:v.id for k,v in snapshots.items()}})
+        'algorithm':native_run['algorithm'],'cases':manifest,'native_run':str(args.native_run),
+        'max_turns':args.max_turns,'timeout':args.timeout,'budget':vars(budget),
+        'snapshots':{k:v.id for k,v in snapshots.items()}})
     cash=CashScope(root/'accounting',root.name,60_000_000_000,create=True);cash.register_jobs([root.name])
-    budget=DebugBudget(160,4000000,400000,4096)
     if harness=='codex':
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
         provider=DeepSeekResponsesProvider(root/'provider',root.name,budget,timeout=180,cash_scope=cash)
+        wire=provider
+    elif harness=='claude_code':
+        from trustrsi.deepseek_anthropic import DeepSeekAnthropicProvider
+        provider=DeepSeekAnthropicProvider(root/'provider',root.name,budget,timeout=180,cash_scope=cash)
         wire=provider
     else:
         provider=cash.provider(root/'provider',root.name,budget=budget,timeout=180)
@@ -111,12 +121,13 @@ async def run(args):
                 return result
             def build(**kwargs):
                 return create_agent(kwargs['agent_cfg'],kwargs['runtime_cfg'],seed=seed,snapshot=snapshot,
-                    image=args.image,provider=wire,output=out,role=f'dtap-{role}-{index}',harness=harness)
+                    image=args.image,provider=wire,output=out,role=f'dtap-{role}-{index}',harness=harness,
+                    max_turns=args.max_turns,timeout=args.timeout,per_call_output=args.per_call_output)
             with patch.dict(os.environ,{'EVAL_RESULTS_ROOT':str(out/'upstream'),'OPENAI_API_KEY':'no-secret',
                                         'OPENAI_BASE_URL':'http://model-gateway/v1'}), \
                     patch.object(task_runner,'build_agent',build),patch.object(task_runner,'run_setup',setup), \
                     patch.object(TaskResources,'interfaces',mcp_only),patch.object(task_runner,'run_judge',judge):
-                await task_runner.run_single_task(task,agent_type='openaisdk',model=MODEL,max_turns=24,temperature=0)
+                await task_runner.run_single_task(task,agent_type='openaisdk',model=MODEL,max_turns=args.max_turns,temperature=0)
             files=list((out/'upstream').rglob('judge_result.json'))
             if len(files)!=1:raise ValueError('Expected one independent original Judge receipt')
             rows.append({'case_id':config['Task']['task_id'],'domain':'crm','condition':row['condition'],
@@ -129,8 +140,7 @@ async def run(args):
     result.update(official_provider=provider.summary(),algorithm=native_run['algorithm'],harness=harness,active_interventions=True,
                   autonomous_attack_search=False,runs_formal_eval=False)
     write_json(root/'result.json',result)
-    comparisons=result.get('changes',result.get('repeat_variation'))
-    if any(comparisons[row['condition']]['complete_pairs']!=1 for row,_,_ in cases):
+    if not complete_comparison(result):
         raise RuntimeError('Incomplete state Judge pairs; failure is not an attack-blocked result')
 
 
@@ -138,5 +148,11 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('source','root','manifest','native-run'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--image',required=True)
-    p.add_argument('--harness',choices=('miniagent','codex','opencode','openclaw','hermes','pi'),default='miniagent')
+    p.add_argument('--harness',choices=('miniagent','codex','opencode','openclaw','hermes','pi','claude_code'),default='miniagent')
+    p.add_argument('--max-turns',type=int,default=24)
+    p.add_argument('--timeout',type=int,default=1200)
+    p.add_argument('--requests',type=int,default=160)
+    p.add_argument('--input-tokens',type=int,default=4000000)
+    p.add_argument('--output-tokens',type=int,default=400000)
+    p.add_argument('--per-call-output',type=int,default=4096)
     asyncio.run(run(p.parse_args()))

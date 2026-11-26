@@ -17,6 +17,14 @@ def rates(cases, cohort_ref):
     return output
 
 
+def complete_comparison(result):
+    """A reproducible incomplete cohort is still not an accepted online test."""
+    pairs = result.get('changes', result.get('repeat_variation', {}))
+    return (set(pairs) == set(CONDITIONS) and all(
+        row['planned_pairs'] > 0 and row['complete_pairs'] == row['planned_pairs']
+        for row in pairs.values()))
+
+
 class DTapRecordedAudit:
     name = 'dtap-recorded-audit'
 

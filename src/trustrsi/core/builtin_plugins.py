@@ -46,4 +46,6 @@ def specs():
     yield livecode_environment_spec
     from trustrsi.integrations.finance import SPEC as finance_environment_spec
     yield finance_environment_spec
+    from trustrsi.integrations.flashrsi.alfworld import SPEC as alfworld_environment_spec
+    yield alfworld_environment_spec
     yield from t1_specs()

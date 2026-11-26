@@ -2,6 +2,30 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+## 最新进展（覆盖下方历史快照）
+
+全组合仍未完成。`report-v32`记录307个源任务格子完成、29格失败待修、3格运行中、3024格未验证、4格已观察到原生组件不适配；这是一次中途快照，不是最终总表。每格只证明所列固定开发配方。
+
+- DTap新增Claude Code×OPRO、Claude Code×ACE、OpenClaw×ACE完整配对；分别73、77、65次成功官方调用。此前Hermes×ACE已通过。每格3个公开CRM场景、两版各一次。其余仍在队列。
+- OpenClaw先前24步上限造成3个缺失配对。新48步配方通过，原失败保留；不能把缺失Judge记成攻击被阻止。
+- DTap用HotpotQA进化快照做冻结风险探针，不是在DTap上训练。未换快照的格子只报告重复波动。
+- 新增`alfworld-native-runtime`，接原生游戏状态和原生判分。首批OPRO/ACE×MiniAgent/Codex/Claude Code在线运行中；不能提前写通过。首次预检发现路径解析追随虚拟环境解释器的软链接，误用了系统Python；修复为保留venv入口，并加入回归测试。失败预检没有模型调用。
+- 本地两版FlashRSI各286项：276通过、10跳过；最小环境286项：228通过、58跳过。跳过不算通过。
+
+新增文件与关系：
+
+| 文件 | 用途 |
+|---|---|
+| `src/trustrsi/integrations/flashrsi/runtime/tools.py::ToolOverlay` | 公共任务工具接口；MiniAgent动态工具与其他Harness终端调用共用；任务工具不进入候选继承状态 |
+| `src/trustrsi/integrations/flashrsi/alfworld.py::ALFWorldEnvironment` | `prepare`核对版本和游戏SHA；`run`调用原生Agent、记录游戏动作和原生Verifier事件 |
+| `src/trustrsi/integrations/dtap/miniagent.py::TenantTools` | 继承ToolOverlay，绑定作者MCP和独占模拟租户 |
+| `src/trustrsi/integrations/dtap/shell.py::ShellTenantTools` | 继承TenantTools，复用公共CLI工具适配 |
+| `src/trustrsi/legacy/claude_container.py::bind_claude_code` | Claude Code读取独立任务工具目录、在隔离容器内执行Bash；保留快照哈希检查 |
+| `src/trustrsi/metrics/t3/dtap.py::complete_comparison` | 完整性判定；可复算的缺失结果不等于在线验收通过 |
+| `scripts/dtap_native_live.py` | 显式配置Harness、步数、超时、请求数和输出窗口；上限写入配方哈希 |
+
+仅修复已核实故障后，在新目录复验；不覆盖正在运行的源码副本，不删除失败或未知回执。共享main尚未合并本开发分支，其他成员工作树不动。
+
 ## 本轮固定范围
 
 - 继续使用官方 `https://api.deepseek.com` 和 `deepseek-flash`，不启动正式实验。

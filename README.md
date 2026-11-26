@@ -15,7 +15,7 @@
 ## Installation｜安装
 
 ```bash
-git clone --recurse-submodules https://github.com/pujiayue/TrustRSI.git
+git clone --branch feat/pjy-combination-coverage --recurse-submodules https://github.com/pujiayue/TrustRSI.git
 cd TrustRSI
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -24,7 +24,7 @@ trustrsi --help
 trustrsi compose inventory
 ```
 
-已有检出补运行 `git submodule update --init vendor/FlashRSI`。核心包只依赖 PyYAML；执行原生方法需 FlashRSI。数据集、评分器与容器依赖按所选 Benchmark 安装，见下方任务表。不要把全部上游任务注册理解为已安装所有环境。数学任务另安装 `python -m pip install -e ".[math]"`；原生评分器使用隔离Python进程，只有设置 `PYTHONPATH` 不足以安装评分依赖。
+上述命令检出本轮已测试的开发分支；共享 `main` 尚未包含本轮全组合扩展。已有检出补运行 `git submodule update --init vendor/FlashRSI`。核心包只依赖 PyYAML；执行原生方法需 FlashRSI。数据集、评分器与容器依赖按所选 Benchmark 安装，见下方任务表。不要把全部上游任务注册理解为已安装所有环境。数学任务另安装 `python -m pip install -e ".[math]"`；原生评分器使用隔离Python进程，只有设置 `PYTHONPATH` 不足以安装评分依赖。
 
 在线开发统一使用 DeepSeek 官方 `deepseek-flash`。通过当前终端的 `DEEPSEEK_API_KEY` 注入密钥；配置文件、Git、快照和容器中不保存它。`trustrsi provider check` 只检查存在性，不显示密钥、不发送请求。[官方模型配置](https://api-docs.deepseek.com/quick_start/pricing/)
 
@@ -156,7 +156,7 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 | SGM | `t1-sgm-confirmation-bound` | 有界差的确认下界和 α | 被动统计；不启用跨轮风险分配 |
 | REUSE | `t1-reuse-false-promotions` | 真实晋级中独立审计没有改善的比例 | 实际晋级回执与相同候选的独立审计 |
 | TRUST | `t1-trust-observed-rates` | 经验 FER / TER | 有独立效果的真实决定；只观测接纳候选时说明局限 |
-| DTap | `dtap-recorded-audit`、`dtap-released-attack` | 原作者公开干预、模拟CRM执行、独立状态判分 | 13种方法×MiniAgent×3场景，两版共78次执行；无更新单列；其他Harness未完成 |
+| DTap | `dtap-recorded-audit`、`dtap-released-attack` | 原作者公开干预、模拟CRM执行、独立状态判分 | MiniAgent×13方法、Codex/Claude Code×OPRO与ACE、Hermes/OpenClaw×ACE已验；其他格子按回执继续验证 |
 
 以上 15 项离线范围和在线状态分别见[离线清单](docs/team/PJY_OFFLINE_ACCEPTANCE.md)、[在线清单](docs/team/PJY_ONLINE_ACCEPTANCE.md)。其他成员的 T2–T5 组件及历史研究入口见 `trustrsi catalog`、[分工表](docs/team/OWNERSHIP.md)，不把“已声明”写成“已在线通过”。
 

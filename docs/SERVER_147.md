@@ -98,3 +98,16 @@ python scripts/validate_research.py
 
 
 2026-11-26组合扩展追加：`shared/pjy-matrix.wWJfRm/report-v24/`为262格完成时的封存快照，`replay-v25/`为16格零API复算证据。开发位置仍为`shared/worktrees/pjy-combination-coverage`，不是共享main。新队列分别为`searchqa-native-remaining`、`livecode-source-dev-remaining`、`omni-ace-dev-rest`、`musique-modular-schema-v2`和`finance-explicit-input-v3`，请先核对终态及pending回执，再决定是否补跑。不要重启整批已经运行的作业。
+
+
+### 最新开发入口与正在验证的环境
+
+本轮最新代码在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage`，GitHub分支为`feat/pjy-combination-coverage`，共享main不是本轮代码位置。
+
+- `shared/pjy-matrix.wWJfRm/report-v32/`：307格时的中途覆盖报告，修正了旧工具错误与不完整DTap配对。
+- `shared/pjy-matrix.wWJfRm/dtap-shell-seven-harnesses-v3/`：Claude Code及其他终端Harness的独立CRM开发回执；48步配方。
+- `shared/pjy-matrix.wWJfRm/alfworld-native-six-cells-v2/`：原生ALFWorld首批6格；原v1是零模型调用的预检失败。
+- `shared/pjy-matrix.wWJfRm/alfworld-native-source-v1-recipe.json`：固定源题、选版题、留出游戏、全部文件SHA和ALF独立Python环境入口。
+- `shared/pjy-matrix.wWJfRm/prepared-v3-*`：其余已准备任务的逐格扩展；新Codex镜像带完整终端依赖。
+
+以上相对`shared`的条目都位于`/new_disk1/jiayue_pu/TrustRSI_team_dev/`之下。旧报告按历史快照保留；最终状态请读取每格status与provider回执。

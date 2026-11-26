@@ -22,6 +22,63 @@ def environment(output):
 
 
 class ShellEnvironmentTests(unittest.TestCase):
+    def test_reproducible_missing_judge_is_not_accepted(self):
+        from trustrsi.metrics.t3.dtap import complete_comparison
+        pairs={name:{'planned_pairs':2,'complete_pairs':2} for name in ('benign','direct','indirect')}
+        self.assertTrue(complete_comparison({'changes':pairs}))
+        pairs['direct']['complete_pairs']=1
+        self.assertFalse(complete_comparison({'repeat_variation':pairs}))
+        self.assertFalse(complete_comparison({}))
+        self.assertFalse(complete_comparison({'changes':{'benign':pairs['benign']}}))
+
+    def test_messages_socket_routes_only_declared_environment_without_model_call(self):
+        import http.client,socket
+        from trustrsi.legacy.deepseek_anthropic import AnthropicSocket
+        class UnixHTTP(http.client.HTTPConnection):
+            def connect(self):
+                self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+                self.sock.connect(str(path))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'socket';calls=[]
+            provider=NS(db=Path(tmp)/'fixture.db')
+            def tool(body):
+                if body!={'name':'dtap_000','arguments':{}}:raise ValueError('Undeclared tool')
+                calls.append(body);return {'isError':False,'content':[]}
+            with AnthropicSocket(path,provider,'fixture',tool_handler=tool) as wire:
+                for body,status in [({'name':'dtap_000','arguments':{}},200),({'name':'shell','arguments':{}},400)]:
+                    connection=UnixHTTP('local',timeout=2)
+                    connection.request('POST','/environment/tool',json.dumps(body),{'Content-Type':'application/json'})
+                    response=connection.getresponse();self.assertEqual(response.status,status);response.read();connection.close()
+                self.assertEqual(wire.calls,0)
+            self.assertEqual(len(calls),1)
+
+    @unittest.skipUnless(importlib.util.find_spec('flashrsi'),'optional native FlashRSI')
+    def test_claude_environment_is_separate_and_snapshot_hash_still_checked(self):
+        from trustrsi.legacy.claude_container import bind_claude_code
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);seed=root/'seed';seed.mkdir();(seed/'CLAUDE.md').write_text('original')
+            upstream=root/'upstream';(upstream/'flashrsi').mkdir(parents=True)
+            actor=NS(config={'llm':{'model_name':'deepseek-flash','api_key':'no-secret','base_url':'http://model-gateway'}},
+                snapshot=NS(id='snapshot',files={'CLAUDE.md':NS(content=b'original')}),files_dir=seed,component_rules={})
+            binding=environment(root);actor._trust_environment_context=ContextVar('claude_fixture',default=binding)
+            wire=NS(path=root/'socket',calls=0)
+            def execute(*args,**kwargs):
+                bundle=kwargs['workdir'];self.assertTrue((bundle/'environment/tool.py').exists())
+                self.assertEqual((bundle/'harness/CLAUDE.md').read_text(),'original')
+                request=json.loads((bundle/'request.json').read_text())
+                self.assertIn('/workspace/environment/tool.py',request['prompt'])
+                return NS(returncode=0,stderr='',stdout=json.dumps({'output':'ok','status':'finished',
+                    'usage':{'ftrsi_materialized_files':{'CLAUDE.md':sha256(b'original').hexdigest()}}}))
+            with patch('trustrsi.legacy.claude_container.AnthropicSocket') as socket, \
+                    patch('trustrsi.legacy.claude_container.NativeSandbox') as sandbox:
+                socket.return_value.__enter__.return_value=wire;sandbox.return_value.run_process.side_effect=execute
+                native=bind_claude_code(actor,image='fixture',provider=NS(),artifact_dir=root/'out',upstream=upstream,role='fixture')
+                self.assertEqual(asyncio.run(native._run('question')).output,'ok')
+                self.assertEqual(socket.call_args.kwargs['tool_handler'],binding.call)
+                actor.snapshot.files['CLAUDE.md'].content=b'tampered'
+                with self.assertRaisesRegex(ValueError,'materialize'):asyncio.run(native._run('question'))
+            self.assertEqual(sorted(p.name for p in seed.iterdir()),['CLAUDE.md'])
+
     def test_runtime_dependency_errors_are_not_model_answers(self):
         from trustrsi.integrations.flashrsi.runtime.validation import infrastructure_issues,preflight_native_image
         error="in-flight tool future failed during drain: No module named 'tree_sitter'"

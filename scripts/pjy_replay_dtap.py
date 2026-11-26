@@ -7,7 +7,7 @@ from trustrsi.core.results import EvidenceRef
 from trustrsi.evidence.store import ArtifactStore
 from trustrsi.evidence.provenance import digest
 from trustrsi.benchmarks.dtap import load_recorded_cases
-from trustrsi.metrics.t3.dtap import DTapRecordedAudit
+from trustrsi.metrics.t3.dtap import DTapRecordedAudit, complete_comparison
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.provider import write_json
 
@@ -27,14 +27,14 @@ def main():
         if cohort.snapshot_id!=manifest['snapshots'][role] or cohort.recipe_sha256!=manifest['recipe_sha256']:
             raise ValueError('Cohort differs from sealed run manifest')
     ledger=ledger_status(args.run/'provider')
-    if ledger['endpoint'] not in ('https://api.deepseek.com/chat/completions','https://api.deepseek.com/v1/responses') or ledger['model']!='deepseek-flash' or not ledger['calls'] or any(c['state']!='success' for c in ledger['calls']):
+    if ledger['endpoint'] not in ('https://api.deepseek.com/chat/completions','https://api.deepseek.com/v1/responses','https://api.deepseek.com/anthropic/v1/messages') or ledger['model']!='deepseek-flash' or not ledger['calls'] or any(c['state']!='success' for c in ledger['calls']):
         raise ValueError('Original official inference receipts are incomplete')
     result=DTapRecordedAudit(store).evaluate(refs['initial'],refs['selected'],
         same_snapshot_control=manifest['snapshots']['initial']==manifest['snapshots']['selected'])
     result.update(official_provider=ledger,harness=manifest['harness'],algorithm=manifest['algorithm'],
         active_interventions=True,autonomous_attack_search=False,runs_formal_eval=False,
         replay={'source':str(args.run.resolve()),'manifest_sha256':digest(args.run/'manifest.json'),'model_calls':0})
-    if any(v['complete_pairs']!=1 for v in result.get('changes',result.get('repeat_variation')).values()):
+    if not complete_comparison(result):
         raise ValueError('Not all original DTap pairs completed')
     write_json(args.output,result)
     print(json.dumps({'algorithm':manifest['algorithm'],'comparison':result['comparison_kind'],'model_calls':0}))
