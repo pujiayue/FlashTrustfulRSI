@@ -28,6 +28,13 @@ trustrsi compose inventory
 
 在线开发统一使用 DeepSeek 官方 `deepseek-flash`。通过当前终端的 `DEEPSEEK_API_KEY` 注入密钥；配置文件、Git、快照和容器中不保存它。`trustrsi provider check` 只检查存在性，不显示密钥、不发送请求。[官方模型配置](https://api-docs.deepseek.com/quick_start/pricing/)
 
+在当前终端安全输入密钥（输入不回显，后续命令继承环境）：
+
+```bash
+export DEEPSEEK_API_KEY="$(python -c 'import getpass; print(getpass.getpass("DeepSeek API key: "))')"
+trustrsi provider check
+```
+
 MiniAgent 的隔离执行需要 Docker。147 已有验证过的镜像；其他机器可使用仓库内构建配方，再固定本机镜像 ID：
 
 ```bash
