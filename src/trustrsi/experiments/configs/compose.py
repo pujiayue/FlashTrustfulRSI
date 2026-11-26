@@ -1,8 +1,9 @@
 """Read an existing bounded compose specification."""
 
-import json
 from pathlib import Path
 import re
+import copy
+import yaml
 
 from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.types import AuditSchedule
@@ -13,9 +14,40 @@ from trustrsi.integrations.flashrsi import native_inventory
 SCHEMA = 'trustrsi.compose.v1'
 
 
-def load_spec(path):
+def read_spec(path, overrides=()):
+    """Read YAML/JSON and apply explicit dotted overrides before validation."""
+    spec = yaml.safe_load(Path(path).read_text())
+    if not isinstance(spec, dict):
+        raise ValueError('Experiment configuration must be a mapping')
+    spec = copy.deepcopy(spec)
+    for assignment in overrides:
+        key, separator, raw = assignment.partition('=')
+        if not separator or not re.fullmatch(r'[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*', key):
+            raise ValueError('Overrides require dotted.key=YAML_VALUE')
+        cursor = spec
+        parts = key.split('.')
+        for part in parts[:-1]:
+            if not isinstance(cursor.get(part), dict):
+                raise ValueError(f'Override parent is not a configuration mapping: {key}')
+            cursor = cursor[part]
+        if parts[-1] not in cursor:
+            raise ValueError(f'Unknown configuration option: {key}')
+        cursor[parts[-1]] = yaml.safe_load(raw)
+    # Data paths are relative to the configuration, not the caller's CWD.
+    base = Path(path).resolve().parent
+    for bench in (spec.get('source', {}), *(x['benchmark'] for x in spec.get('audits', []))):
+        if 'data_path' in bench:
+            bench['data_path'] = {key: str((base / value).resolve())
+                                  for key, value in bench['data_path'].items()}
+    if 'data_sha256' in spec:
+        spec['data_sha256'] = {str((base / key).resolve()): value
+                               for key, value in spec['data_sha256'].items()}
+    return spec
+
+
+def load_spec(path, overrides=()):
     """Validate an explicit developer data manifest; no data downloader or API."""
-    spec = json.loads(Path(path).read_text())
+    spec = read_spec(path, overrides)
     if (spec.get('schema') not in (SCHEMA, 'flashtrustfulrsi.compose.v1') or spec.get('scope') != 'development_only'
             or spec.get('model') != 'deepseek-flash' or spec.get('formal_data_used') is not False):
         raise ValueError('Expected an official deepseek-flash developer-only composition')

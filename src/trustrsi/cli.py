@@ -2,6 +2,23 @@
 import argparse,json,sys
 
 def main():
+    if sys.argv[1:] in ([], ['--help'], ['-h']):
+        print('TrustRSI — native FlashRSI evolution with independent trust audits\n\n'
+              'Commands:\n  run           Run or --check-only a YAML/JSON experiment\n'
+              '  provider      Official DeepSeek check / preflight / status\n'
+              '  catalog       Discover trust component plugins\n'
+              '  compatibility Check a component against methods, tasks and capabilities\n'
+              '  compose       Native inventory and advanced run / evaluate / recovery\n'
+              '  plugin        Scaffold and validate an extension\n'
+              '  check         Check declared plugin capabilities\n\n'
+              'Use trustrsi COMMAND --help for options. Historical commands remain available.')
+        return
+    if sys.argv[1:2] == ['run']:
+        from .experiments.run import main as run_main
+        return run_main(sys.argv[2:])
+    if sys.argv[1:2] == ['provider']:
+        from .deepseek_debug import main as provider_main
+        return provider_main(sys.argv[2:])
     if sys.argv[1:2] == ['plugin']:
         from .developer.scaffold import main as plugin_main
         raise SystemExit(plugin_main(sys.argv[2:]))

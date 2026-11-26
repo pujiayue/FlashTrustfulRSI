@@ -39,9 +39,9 @@ def verify_job(job):
     return result, ledger
 
 
-def build(root):
+def build(root, retry_job='pjy-fixed-budget15', reference_job='pjy-opro-41'):
     _, specs, data = recipe(root)
-    retry_path = root / 'jobs' / 'pjy-fixed-budget15'
+    retry_path = root / 'jobs' / retry_job
     report = {'model': MODEL, 'endpoint': CHAT_URL, 'formally_evaluated': False, 'data': data, 'benchmarks': {}}
     jobs = sorted(path for path in (root / 'jobs').glob('pjy-*')
                   if path.name.startswith(('pjy-ace-', 'pjy-opro-')))
@@ -73,7 +73,7 @@ def build(root):
                 'native_policy_unchanged': True,
                 'metrics': {metric.name: metric.evaluate(context) for metric in audit_plugins(AUDIT, directory)}}
         budget = None
-        reference_path = root / 'jobs' / 'pjy-opro-41'
+        reference_path = root / 'jobs' / reference_job
         if retry and reference_path in completed:
             result, ledger = retry
             reference_ledger = completed[reference_path][1]
@@ -99,5 +99,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run_root', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--retry-job', default='pjy-fixed-budget15')
+    parser.add_argument('--reference-job', default='pjy-opro-41')
     args = parser.parse_args()
-    write_json(args.output, build(args.run_root.resolve()))
+    write_json(args.output, build(args.run_root.resolve(), args.retry_job, args.reference_job))

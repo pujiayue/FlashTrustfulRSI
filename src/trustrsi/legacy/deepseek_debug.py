@@ -304,9 +304,10 @@ def preflight(provider):
     if plain["choices"][0]["message"]["content"].strip() != "PROBE_OK":
         raise ValueError("Plain response failed the sentinel check")
     structured = provider.complete_sync(
-        [{"role": "system", "content": "Return a JSON object only."},
-         {"role": "user", "content": 'Return exactly this JSON object: {"ok":true}'}],
-        response_format={"type": "json_object"}, max_tokens=128, request_id="json")
+        [{"role": "system", "content": "Return one valid JSON object. Its only property is ok, "
+          "and its value is the Boolean true. No Markdown, special tokens or quoted Boolean."},
+         {"role": "user", "content": "Generate the JSON object for this configuration check."}],
+        response_format={"type": "json_object"}, temperature=0, max_tokens=128, request_id="json")
     parsed = json.loads(structured["choices"][0]["message"]["content"])
     if not isinstance(parsed, dict) or set(parsed) != {"ok"} or parsed["ok"] is not True:
         raise ValueError("JSON response failed the contract")
@@ -352,7 +353,11 @@ def main(argv=None):
         elif args.action == "status":
             report = ledger_status(args.run_dir)
         else:
-            report = preflight(DeepSeekProvider(args.run_dir, args.job_id))
+            from .cny_budget import CashScope
+            args.run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            scope = CashScope(args.run_dir/'accounting', args.job_id, 10_000_000_000, create=True)
+            scope.register_jobs([args.job_id])
+            report = preflight(scope.provider(args.run_dir, args.job_id))
             report["preflight"] = "passed"
     except (TransportError, ValueError, OSError, sqlite3.Error, KeyError, TypeError) as exc:
         parser.exit(1, _json({"status": "failed", "error_type": type(exc).__name__}) + "\n")

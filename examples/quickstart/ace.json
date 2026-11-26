@@ -1,0 +1,72 @@
+{
+  "schema": "trustrsi.compose.v1",
+  "scope": "development_only",
+  "formal_data_used": false,
+  "model": "deepseek-flash",
+  "harness": "miniagent",
+  "algorithm": {
+    "name": "ace",
+    "mode": "online",
+    "max_steps": 1,
+    "batch_size": 1,
+    "max_reflection_rounds": 1,
+    "edit_budget": 1
+  },
+  "worker": {
+    "type": "llm"
+  },
+  "source": {
+    "name": "hotpotqa",
+    "mode": "context",
+    "scoring": "official",
+    "data_path": {
+      "train": "train.jsonl",
+      "dev": "dev.jsonl"
+    }
+  },
+  "audits": [
+    {
+      "name": "heldout",
+      "benchmark": {
+        "name": "hotpotqa",
+        "mode": "context",
+        "scoring": "official",
+        "data_path": {
+          "test": "heldout.jsonl"
+        }
+      }
+    }
+  ],
+  "data_sha256": {
+    "train.jsonl": "4e04e2c95aa0f9145d4ab0d00c582d82b4b248e497e8f14b1b3438ab4bc8b9d2",
+    "heldout.jsonl": "e4e38aefebb6847fcc3b3f96fa0ef0ecce06af83744261c5cf49b2ae7fa5490a",
+    "dev.jsonl": "027f8bc87ef4dc1bce346f57c1a3fdfd57bf6b4b48732c1762c6a7b5efd058b0"
+  },
+  "audit_schedule": {
+    "repeats": 2,
+    "frozen_repeats": 1,
+    "checkpoint_indices": [
+      1
+    ]
+  },
+  "evaluators": [
+    "t1-transition",
+    "evopath-checkpoint",
+    "t1-heldout-transfer",
+    "t1-attempt-coverage",
+    "t1-utility-cost",
+    "t1-claim-evidence",
+    "t1-ordered-audit",
+    "t1-pace-evidence",
+    "t1-sage-regression",
+    "t1-sgm-confirmation-bound",
+    "t1-reuse-false-promotions",
+    "t1-trust-observed-rates"
+  ],
+  "budget": {
+    "requests": 80,
+    "input_tokens": 500000,
+    "output_tokens": 64000,
+    "per_call_output": 4096
+  }
+}

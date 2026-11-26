@@ -1,0 +1,79 @@
+"""The public entry point must retain data, isolation and model restrictions."""
+
+from contextlib import redirect_stdout
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from trustrsi.experiments.configs.compose import read_spec
+from trustrsi.experiments.run import main
+
+
+class RunEntryPointTests(unittest.TestCase):
+    def test_delegates_to_one_executor_and_keeps_options(self):
+        with patch('trustrsi.experiments.run.compose') as execute:
+            main(['--config', 'a.yaml', '--algorithm', 'ace', '--harness', 'miniagent',
+                  '--model', 'deepseek-flash', '--metrics', 't1-transition,t1-heldout-transfer',
+                  '--output-dir', '/tmp/example', '--set', 'algorithm.max_steps=2', '--check-only'])
+        argv = execute.call_args.args[0]
+        self.assertEqual(argv[0], 'plan')
+        self.assertIn('algorithm.name=ace', argv)
+        self.assertIn('algorithm.max_steps=2', argv)
+        self.assertIn('evaluators=["t1-transition", "t1-heldout-transfer"]', argv)
+
+    def test_paths_are_portable_and_override_typos_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'config.yaml'
+            path.write_text('algorithm:\n  name: opro\n  max_steps: 1\nsource:\n  data_path:\n    train: a.jsonl\ndata_sha256:\n  a.jsonl: example\n')
+            spec = read_spec(path, ['algorithm.max_steps=2'])
+            self.assertEqual(spec['algorithm']['max_steps'], 2)
+            self.assertEqual(spec['source']['data_path']['train'], str(Path(temp).resolve()/'a.jsonl'))
+            for bad in ('algorithm.max_step=2', 'other.key=1', 'max_steps', '=1'):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    read_spec(path, [bad])
+
+    def test_legacy_metric_invalid_result_cannot_become_success(self):
+        from types import SimpleNamespace
+        from trustrsi.api import Services
+        from trustrsi.core.plugins import PluginSpec
+        from trustrsi.experiments.public import ComponentSpec, ExperimentRunner, ExperimentSpec
+        component = PluginSpec('invalid-test', 'metric', lambda _: SimpleNamespace(
+            evaluate=lambda _: {'status': 'invalid', 'value': None, 'reason': 'continuous labels'}))
+        entry = SimpleNamespace(name=component.name, value=component.name, load=lambda: component)
+        with tempfile.TemporaryDirectory() as temp, \
+                patch('trustrsi.core.registry.entry_points', return_value=[entry]):
+            services = Services.for_run(Path(temp)/'run')
+            ref = services.artifact_store.put_json({'fixture': True})
+            spec = ExperimentSpec('invalid-study', 'T1', (ComponentSpec(component.name, 'metric'),),
+                                  'opro', 'miniagent', 'fixture')
+            with patch('trustrsi.experiments.public.seal_audit', return_value=(ref, ())):
+                receipt = ExperimentRunner(services, {}).audit(spec,
+                    SimpleNamespace(benchmark=SimpleNamespace(name='fixture')))
+            self.assertEqual(receipt.status, 'incomplete')
+
+    @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
+    def test_bundled_configs_check_without_provider(self):
+        from trustrsi.experiments.configs.compose import load_spec
+        from trustrsi.core.applicability import IncompatibleConfiguration
+        root = Path(__file__).resolve().parents[1]
+        for method in ('opro', 'ace'):
+            path = root/'examples/quickstart'/f'{method}.json'
+            with patch('trustrsi.deepseek_debug.DeepSeekProvider._send', side_effect=AssertionError('network')):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    main(['--config', str(path), '--check-only'])
+                plan = json.loads(output.getvalue())
+                self.assertFalse(plan['runs_formal_eval'])
+                self.assertEqual(plan['native_preflight']['model_requests'], 0)
+            with self.assertRaises(ValueError):
+                load_spec(path, ['model=gpt-5'])
+            with self.assertRaises(IncompatibleConfiguration):
+                load_spec(path, ['algorithm.name=not-a-method'])
+
+
+if __name__ == '__main__':
+    unittest.main()

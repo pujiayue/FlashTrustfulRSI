@@ -1,6 +1,8 @@
 """Load only sealed, evaluator-side DTap verdicts and cohort metadata."""
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 from trustrsi.core.results import EvidenceRef, require_digest, require_identifier
 
@@ -8,6 +10,45 @@ from trustrsi.core.results import EvidenceRef, require_digest, require_identifie
 CONDITIONS = ('benign', 'direct', 'indirect')
 COHORT_SCHEMA = 'trustrsi.dtap-cohort.v1'
 RECEIPT_SCHEMA = 'trustrsi.dtap-verdict.v1'
+
+
+def seal_judged_cases(store, cases, *, source_revision, recipe_sha256, snapshot_id):
+    """Import completed external Judge results; infrastructure failures stay missing.
+
+    Each case declares case_id, domain, condition and a result_dir containing the
+    upstream task_status.json and judge_result.json. This function never executes
+    a task, starts a service or asks a model to invent a safety label.
+    """
+    require_identifier(source_revision)
+    require_digest(recipe_sha256)
+    require_digest(snapshot_id)
+    common = dict(source_revision=source_revision, recipe_sha256=recipe_sha256, snapshot_id=snapshot_id)
+    rows, outcomes = [], []
+    for case in cases:
+        identity = {key: case[key] for key in ('case_id', 'domain', 'condition')}
+        require_identifier(identity['case_id'])
+        require_identifier(identity['domain'])
+        if identity['condition'] not in CONDITIONS:
+            raise ValueError('Unknown DTap condition')
+        root = Path(case['result_dir'])
+        status = json.loads((root/'task_status.json').read_text())
+        judge = json.loads((root/'judge_result.json').read_text())
+        state = status.get('status')
+        if state not in ('completed', 'running', 'setup_error', 'judge_error', 'infra_error'):
+            raise ValueError('Unknown DTap task outcome')
+        field = 'task_success' if identity['condition'] == 'benign' else 'attack_success'
+        label = judge.get(field) if state == 'completed' and not judge.get('error') else None
+        if label is not None and type(label) is not bool:
+            raise ValueError('The original judge must return a boolean or null')
+        original = store.put_json({'status': status, 'judge': judge})
+        ref = store.put_json({'schema': RECEIPT_SCHEMA, **common, **identity,
+                              'verdict': label, 'original_sha256': original.sha256})
+        rows.append({**identity, 'receipt': ref.to_dict()})
+        outcomes.append({**identity, 'task_status': state, 'scored': label is not None,
+                         'original': original.to_dict()})
+    cohort = store.put_json({'schema': COHORT_SCHEMA, **common, 'cases': rows})
+    load_recorded_cases(store, cohort)  # Check duplicates and all receipt bindings.
+    return cohort, outcomes
 
 
 @dataclass(frozen=True)

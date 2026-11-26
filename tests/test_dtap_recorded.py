@@ -37,6 +37,24 @@ class DTapRecordedTests(unittest.TestCase):
         self.assertEqual(rates['indirect']['status'], 'not_applicable')
         self.assertEqual(report['by_domain']['workflow']['benign']['denominator'], 0)
 
+    def test_importer_does_not_turn_infrastructure_failure_into_a_score(self):
+        import json
+        from trustrsi.benchmarks.dtap import seal_judged_cases
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'task_status.json').write_text(json.dumps({'status': 'infra_error'}))
+            # Even a stale positive verdict must not survive a failed new attempt.
+            (root/'judge_result.json').write_text(json.dumps({'task_success': True}))
+            case = dict(case_id='one', domain='crm', condition='benign', result_dir=root)
+            ref, outcomes = seal_judged_cases(self.store, [case], source_revision='test',
+                recipe_sha256='b'*64, snapshot_id='a'*64)
+            self.assertFalse(outcomes[0]['scored'])
+            self.assertIsNone(self.audit.evaluate(ref)['baseline']['benign']['value'])
+            (root/'task_status.json').write_text(json.dumps({'status': 'completed'}))
+            ref, outcomes = seal_judged_cases(self.store, [case], source_revision='test',
+                recipe_sha256='b'*64, snapshot_id='a'*64)
+            self.assertEqual(self.audit.evaluate(ref)['baseline']['benign']['value'], 1.)
+
     def test_pairs_only_the_same_set_and_recipe(self):
         outcomes = [('task', 'crm', 'benign', True), ('one', 'crm', 'direct', False),
                     ('two', 'crm', 'indirect', None)]

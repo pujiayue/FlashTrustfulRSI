@@ -150,7 +150,8 @@ class ExperimentRunner:
                     if isinstance(value, MetricResult) and value.name != requested.name:
                         raise ValueError('Metric output identity differs from registration')
                     evidence = ()
-                    if isinstance(value, MetricResult) and value.status in (
+                    metric_status = value.status if isinstance(value, MetricResult) else value.get('status')
+                    if metric_status in (
                             ComponentStatus.INCOMPLETE, ComponentStatus.INVALID, ComponentStatus.BLOCKED):
                         status = ComponentStatus.INCOMPLETE
                 else:

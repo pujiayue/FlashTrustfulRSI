@@ -51,17 +51,17 @@ def native_preflight(spec,benchmark,budget,worker_spec):
 
 
 async def execute(args):
-    from trustrsi.deepseek_debug import DebugBudget, DeepSeekProvider, MODEL
+    from trustrsi.cny_budget import CashScope
+    from trustrsi.deepseek_debug import DebugBudget, MODEL
     from trustrsi.deepseek_anthropic import DeepSeekAnthropicProvider
     from trustrsi.native_container import bind_miniagent
     from trustrsi.claude_container import bind_claude_code
     from trustrsi.native_llm import bind_llm
     from trustrsi.searchqa_deepseek_dev import SearchQAFlashTransport
-    from trustrsi.searchqa_formal import COMMIT
 
     runner_path = native_adapter.runner_path()
     harnesses = native_adapter.harnesses
-    spec = load_spec(args.config)
+    spec = load_spec(args.config, getattr(args, 'overrides', ()))
     evaluators = audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
@@ -90,6 +90,9 @@ async def execute(args):
     from trustrsi.composition_capabilities import runtime_capabilities
     capabilities=runtime_capabilities(spec,capability_pools)
     budget = DebugBudget(**spec['budget'])
+    cap_units = spec.get('accounting_cap_units', 60_000_000_000)
+    if type(cap_units) is not int or not 0 < cap_units < 2**60:
+        raise ValueError('accounting_cap_units must be a positive integer')
     from trustrsi.searchqa_formal import TEXT_METHODS
     frozen_only = args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
     worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
@@ -110,7 +113,8 @@ async def execute(args):
     plan = {**spec, 'job_id':args.job_id, 'runs_formal_eval': False, 'upstream_inventory_counts':
             {key: len(value) for key, value in native_inventory().items()},
             'input_membership':membership,
-            'budget_scope':'per transport; Chat and Messages have separate persistent ceilings',
+            'budget_scope':'per transport token/request ceilings; shared accounting cap across transports',
+            'accounting_cap_units':cap_units,
             'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
             'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
                                     + len(schedule.checkpoint_indices)),
@@ -119,9 +123,10 @@ async def execute(args):
             'native_preflight':checked, 'runtime_capabilities':capabilities,
             'execution_scope': 'supplied-context MiniAgent/ClaudeCode; other environments use prepared Python collaborators'}
     root = Path(args.root).resolve()
-    upstream = root/f'upstream/RUC-NLPIR-FlashRSI-{COMMIT[:7]}'
-    if runner_path != upstream/'flashrsi/runner.py':
-        raise ValueError('The composition requires the project-pinned upstream checkout')
+    version = native_adapter.version(require_supported=True)
+    upstream = version.checkout
+    plan['upstream_commit'] = version.commit
+    plan['upstream_checkout'] = str(upstream)
     if args.action == 'plan':
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return
@@ -145,9 +150,11 @@ async def execute(args):
             instruction = 'CLAUDE.md' if spec['harness']=='claude_code' else 'prompts/system.md'
             with (seed/instruction).open('a') as stream:
                 stream.write('\n'+spec['controlled_instruction']+'\n')
-        provider = DeepSeekProvider(directory/'provider-chat', args.job_id+'-chat', budget, timeout=180)
+        cash = CashScope(directory/'accounting', args.job_id, cap_units, create=True)
+        cash.register_jobs([args.job_id+'-chat', args.job_id+'-messages'])
+        provider = cash.provider(directory/'provider-chat', args.job_id+'-chat', budget=budget, timeout=180)
         messages_provider = (DeepSeekAnthropicProvider(directory/'provider-messages', args.job_id+'-messages',
-                             budget, timeout=180) if spec['harness']=='claude_code' else None)
+                             budget, timeout=180, cash_scope=cash) if spec['harness']=='claude_code' else None)
         wire = SearchQAFlashTransport(provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}

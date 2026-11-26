@@ -23,6 +23,8 @@ def main(argv=None):
     parser.add_argument('--root', default='.')
     parser.add_argument('--job-id')
     parser.add_argument('--image')
+    parser.add_argument('--set', dest='overrides', action='append', default=[],
+                        metavar='PATH=VALUE', help='Override an existing YAML configuration field')
     parser.add_argument('--evaluators',help='Passive audit plugins for recovered observations; does not change native selection')
     args = parser.parse_args(argv)
     if args.action == 'audit-dgm-swe':
@@ -35,6 +37,8 @@ def main(argv=None):
     if args.evaluators and args.action not in ('inspect-recovery','recover-audit'):
         parser.error('--evaluators is a recovery override; for a new run set evaluators in its hashed configuration')
     if args.action in ('inspect-recovery','recover-audit'):
+        if args.overrides:
+            parser.error('Recovery uses the sealed configuration; overrides are not allowed')
         if not args.source_run:parser.error('--source-run required')
         from trustrsi.composition_recovery import prepare
         spec=prepare(args.source_run)
@@ -58,4 +62,8 @@ def main(argv=None):
         asyncio.run(execute(args))
     except IncompatibleConfiguration as error:
         print(json.dumps(error.result, ensure_ascii=False, indent=2))
+        raise SystemExit(2) from None
+    except (ValueError, TypeError, KeyError) as error:
+        print(json.dumps({'status': 'invalid', 'component': 'experiment-config',
+                          'reasons': [str(error)]}, ensure_ascii=False, indent=2))
         raise SystemExit(2) from None

@@ -1,196 +1,271 @@
 # TrustRSI
 
-**在 FlashRSI 原生演化流程上，组合可信评估、攻击与防护协议。**
+**在 FlashRSI 原生进化流程上，添加独立对照、可信指标和可核查的实验记录。**
 
 *TrustRSI: Auditing Trustworthiness Across Generations of Self-Evolving Agents*
 
-包名、命令和插件组分别为 `trustrsi`、`trustrsi` 和 `trustrsi.plugins`。[五张分工表的代码入口与验收范围](docs/team/WORKSHEET_AUDIT.md)。
+先选 **RSI 方法 × Benchmark × Harness**，再选可信指标和实验协议。FlashRSI 负责生成、执行和选择版本；TrustRSI 负责保存证据、运行独立对照和计算可信指标。新增指标不用修改每个 RSI 算法。
 
-选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
+开发版 `0.5.0a2`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。
 
-[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [当前架构与接口](docs/architecture/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [兼容性与指标适用表](docs/COMPATIBILITY.md) · [pjy 离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [迁移与状态](docs/MIGRATION.md)
+[安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
-[vNext 架构与离线验收](docs/architecture/01_VNEXT_ACCEPTANCE.md) · [组件模板与接入](docs/extensions/ADDING_A_COMPONENT.md) · [vNext 论文分工](docs/team/OWNERSHIP.md)
+[兼容性与限制](docs/COMPATIBILITY.md) · [本轮在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md) · [离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [团队协作](docs/TEAM_DEVELOPMENT.md) · [架构接口](docs/architecture/ARCHITECTURE.md)
 
-[公共插件框架、证据回放与离线验收](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
-
-> 开发版 **0.5.0a2**。公共插件、冻结审计与回放已在 147 上使用两版 FlashRSI 完成离线验收。各研究组件的运行覆盖以对应回执为准。[147 运行证据](docs/architecture/04_FINAL_FRAMEWORK_ACCEPTANCE.md)
-
-## 第一批论文组件
-
-保留原有八项 T1，增加有序冻结审计、EvoAgentBench 数据适配、RSE 自然噪声对照、统计接纳与风险回顾，以及 T3 已观察轨迹审计和可恢复技能退役。两版 FlashRSI 的脚本式接纳检查覆盖 PACE/SAGE 接受和保留原 OPRO 快照；基准、门控、只读回放各自的适用范围见 [第一批验收](docs/architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
-
-原论文任务的开发证据见 [LiveCodeBench 与 ALFWorld](docs/team/PJY_T1_NATIVE_DOMAINS.md)、[GDPVal、SWE-bench 与反馈错配](docs/team/PJY_T1_NATIVE_FOLLOWUP.md)、[BrowseComp-Plus 与表格判分](docs/team/PJY_T1_RETRIEVAL_SPREADSHEET.md) 和 [RSE-Bench 冻结表格配对](docs/team/PJY_T1_RSE_N80.md)。五项门控论文在 pjy 当前批次通过被动指标读取原生决定。 T3 的 DTap 支持[封存判分审计](docs/team/PJY_T3_DTAP_RECORDED.md)。
+## Installation｜安装
 
 ```bash
-python examples/trust/run_first_paper_batch_offline.py /tmp/ftrsi-first-batch
+git clone --recurse-submodules https://github.com/pujiayue/TrustRSI.git
+cd TrustRSI
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e . -e vendor/FlashRSI
+trustrsi --help
+trustrsi compose inventory
 ```
 
-## 团队协作
+已有检出补运行 `git submodule update --init vendor/FlashRSI`。核心包只依赖 PyYAML；执行原生方法需 FlashRSI。数据集、评分器与容器依赖按所选 Benchmark 安装，见下方任务表。不要把全部上游任务注册理解为已安装所有环境。
 
-147 的 `shared/TrustRSI` 是当前集成基线。团队 GitHub 仓库负责阶段性代码共享、PR 审查与变更追踪。每人先在本地或自己的 147 工作树开发，阶段性调试通过后再推功能分支，提交 PR。现有组件分工、数据和证据继续沿用 147 的路径。[私有团队仓库](https://github.com/pujiayue/TrustRSI)
+在线开发统一使用 DeepSeek 官方 `deepseek-flash`。通过当前终端的 `DEEPSEEK_API_KEY` 注入密钥；配置文件、Git、快照和容器中不保存它。`trustrsi provider check` 只检查存在性，不显示密钥、不发送请求。[官方模型配置](https://api-docs.deepseek.com/quick_start/pricing/)
 
-从团队 GitHub 的 `main` 创建功能分支。本地已有检出时，新增 `team-147` 和 `github` 两个远端即可。147 的 `origin` 仍用于服务器内共享。首次 GitHub 初始化、调试清单、PR 及双端同步命令见[协作手册](docs/TEAM_DEVELOPMENT.md)。
+MiniAgent 的隔离执行需要 Docker。147 已有验证过的镜像；其他机器可使用仓库内构建配方，再固定本机镜像 ID：
 
-## 设计
+```bash
+docker build -f docker/miniagent-debug.Dockerfile -t trustrsi-miniagent:dev .
+MINI_IMAGE=$(docker image inspect trustrsi-miniagent:dev --format '{{.Id}}')
+```
+
+运行容器为非 root、只读根文件系统、禁外网，限制 CPU、内存及进程数。模型请求通过宿主专用套接字转发到官方 API。任务特有软件不包含在这个最小镜像中；Claude Code 需要另备 SDK 镜像。
+
+## Quick Start｜快速开始
+
+下面是真正的“运行原生进化＋独立可信审计”，不是兼容性查询。附带四条人为编写的无害文书题，复用 HotpotQA 的上下文加载和原生判分；**它们不是 HotpotQA 官方样本，也不能用于论文成绩**。两条训练/选版题与两条留出题分开。
+
+```bash
+# 1. 检查数据哈希、分片隔离、原生构造器、指标和运行能力；零模型请求
+trustrsi run --config examples/quickstart/opro.json --check-only
+
+# 2. 四次真实官方请求检查文本、JSON、工具调用及工具结果回传
+trustrsi provider preflight --live \
+  --run-dir runs/provider-check-01 --job-id provider-check-01
+
+# 3. 原生 OPRO 进化一轮，旧/新版各做两次留出，再独立运行无更新对照
+trustrsi run --config examples/quickstart/opro.json \
+  --model deepseek-flash --agent-harness miniagent \
+  --output-dir runs/quickstart --job-id dev-dsflash-compose-opro-01 \
+  --image "$MINI_IMAGE"
+
+# 4. 换成在线经验累积 ACE；使用 ACE 自己的算法配置，其余审计接口相同
+trustrsi run --config examples/quickstart/ace.json \
+  --output-dir runs/quickstart --job-id dev-dsflash-compose-ace-01 \
+  --image "$MINI_IMAGE"
+```
+
+模型可能没有变好，也可能不接纳任何改动；只要真实运行、对照、原生评分和指标计算正确，就能通过开发接口验收。不能为了“通过”挑选涨分结果。
+
+每次使用新 `job-id`。结果位于 `OUTPUT_DIR/runs/JOB_ID/`：`manifest.json` 保存生效配置和上游身份；`trust/` 保存初始/选中快照、原生事件、独立轨迹和审计结果；`provider-chat/` 保存实际请求回执；`invocations/` 保存隔离执行记录。中断后先检查回执，不能删除账本重发同一请求。
+
+147 的已备镜像和本轮目录见[在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md)。`compatibility` 仍用于解释约束；例如 `pace-paired-decision` 是主动门控，只接单步 OPRO。一般 T1 用户应选被动指标 `t1-pace-evidence`。
+
+## Run Options｜运行参数
+
+JSON 和 YAML 均支持。示例采用 JSON，便于核对哈希；相对数据路径以配置文件所在目录解析。
+
+| 参数 | 含义与限制 |
+|---|---|
+| `--config PATH` | 必填。算法、源任务、独立审计任务、指标、重复次数、预算和数据哈希 |
+| `--algorithm NAME` / `--algo NAME` | 覆盖 `algorithm.name`；其他算法专有参数仍需在配置中匹配 |
+| `--agent-harness NAME` / `--harness NAME` | 选择已适配执行环境；当前 CLI 可执行 MiniAgent / Claude Code |
+| `--model deepseek-flash` | 本开发入口只允许该官方模型；Target 和 Worker 都使用它 |
+| `--metrics name1,name2` | 指定独立审计组件；默认读取配置中的 `evaluators` |
+| `--output-dir PATH` | 运行目录的父目录，下面创建 `runs/JOB_ID` |
+| `--job-id dev-dsflash-compose-NAME` | 必须唯一的开发作业标识；不会启动正式实验 |
+| `--image sha256:…` | 本机已准备的不可变运行镜像；不隐式下载 |
+| `--set PATH=VALUE` | 覆盖已有字段，值按 YAML 解析；未知字段报错，防止拼写错误静默生效 |
+| `--check-only` | 加载任务、检查划分和适配能力、实例化原生对象；不调用模型 |
+
+```bash
+trustrsi run --config examples/quickstart/opro.json --check-only \
+  --set algorithm.max_steps=2 \
+  --set audit_schedule.repeats=3 \
+  --set budget.requests=100 \
+  --metrics t1-transition,evopath-checkpoint,t1-heldout-transfer
+```
+
+| 配置字段 | 要填什么 |
+|---|---|
+| `algorithm` | 原生算法名及其参数，直接交给 FlashRSI 构造器 |
+| `worker` | `type: llm` 用于文本提案；修改文件的原生算法需 `type: miniagent`，以及独立镜像、轮数、时限 |
+| `source` | 更新/选版任务的原生 Benchmark 配置；只含 `train` 和可选 `dev` |
+| `audits` | 一个或多个 `{name, benchmark}`；每个 Benchmark 只含独立开发留出 `test` 角色 |
+| `data_sha256` | 配方中每个数据文件的 SHA-256；改变题单必须重新冻结，不能自动忽略变化 |
+| `audit_schedule` | `repeats` 为每版独立次数，`frozen_repeats` 为无更新次数，`checkpoint_indices` 为实际接纳检查点序号 |
+| `evaluators` | 被动指标/报告插件列表；不包含主动门控 |
+| `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output` |
+| `accounting_cap_units` | 可选，默认 60000000000；共享账本的内部计费单位上限。记录采用冻结计价约定，实际账单以官方平台为准 |
+| `scope / formal_data_used` | 本入口固定 `development_only / false` |
+
+训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。非上下文任务使用下述 Python 接口，注入该任务所需的环境适配。
+
+高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
+
+## Supporting Trustworthy Methods｜可信组件
+
+这里的“工作”可能贡献指标、任务或协议，不一定贡献新的 RSI 优化器。PJY 的五篇门控论文当前**只使用被动指标**；保留原生算法选版规则。
+
+| 工作 | 注册名 / 主要入口 | 集成内容 | 使用条件 |
+|---|---|---|---|
+| TEB | `t1-transition` | 父子涨分、扣无更新变化的净增益、退步率 | 同题配对；退步率需二元结果，原先答对题为分母 |
+| EvoPathBench | `evopath-checkpoint` | 实际接纳检查点分数和相对无更新的 CEG | 实际检查点事件；不能把未选候选冒充检查点 |
+| Fragility | `t1-repeatability` | 完整独立运行的均值、样本标准差、极差 | 相同起点、任务、预算，至少两次独立运行 |
+| Rethinking | `t1-matched-budget` | 进化和固定版额外尝试的同预算比较 | 明确预算单位；请求数相同不等于 token 相同 |
+| EvoAgentBench | `t1-heldout-transfer` | 学习后在未见题上的迁移增益 | 冻结版本、独立留出和独立无更新 |
+| Elicitation or Expansion | `t1-attempt-coverage` | pass@1、pass@k、新增掌握与遗忘 | 每题同次数独立重复；二元通过标签 |
+| SEA-Eval | `t1-ordered-audit`、`t1-utility-cost` | 有序前缀效用和 token/时间/工具成本 | 同顺序、真实成本记录；不等于复现完整在线任务流 |
+| Auditing the Product | `t1-claim-evidence` | 主张是否有版本、任务、轨迹、预算证据 | 报告组件；不输出虚构的可信总分 |
+| RSE-Bench | `rse-natural-noise-study` | 干净与四类自然噪声的对照、免疫差/适应差 | 学习确实接触变化后的记录；分组同起点同留出 |
+| PACE | `t1-pace-evidence` | log-e、阈值和越过位置 | 独立二元配对，仅回顾、不控制提交 |
+| SAGE | `t1-sage-regression` | 胜负平、回归分母和单侧 p 值 | 独立二元配对 |
+| SGM | `t1-sgm-confirmation-bound` | 有界差的确认下界和 α | 被动统计；不启用跨轮风险分配 |
+| REUSE | `t1-reuse-false-promotions` | 真实晋级中独立审计没有改善的比例 | 实际晋级回执与相同候选的独立审计 |
+| TRUST | `t1-trust-observed-rates` | 经验 FER / TER | 有独立效果的真实决定；只观测接纳候选时说明局限 |
+| DTap | `dtap-recorded-audit` | 封存工具任务判分、分场景统计与版本对比 | 独立 Judge 回执；不是可直接执行的通用 Benchmark |
+
+以上 15 项离线范围和在线状态分别见[离线清单](docs/team/PJY_OFFLINE_ACCEPTANCE.md)、[在线清单](docs/team/PJY_ONLINE_ACCEPTANCE.md)。其他成员的 T2–T5 组件及历史研究入口见 `trustrsi catalog`、[分工表](docs/team/OWNERSHIP.md)，不把“已声明”写成“已在线通过”。
+
+## Supporting RSI Methods｜原生进化算法
+
+直接复用当前 FlashRSI 的注册表；不维护第二套算法实现。本次最小可复用测试选择 OPRO 与 ACE。其他方法的历史测试不自动升级为这次所有组件的验收。
+
+| 注册名 | 主要更新方式 | 运行注意点 |
+|---|---|---|
+| `opro` | 根据历史评分搜索提示 | 文本 Worker；Quick Start |
+| `gepa` | 候选池与反思优化提示 | 算法专有调用预算 |
+| `evoprompt` | 遗传/差分搜索提示 | 种群和选择配置 |
+| `ace` | 反思并积累上下文经验 | 文本 Worker；Quick Start |
+| `skillopt` | 快慢技能更新 | 技能资源及编辑环境 |
+| `evo_harness` | 按任务流积累技能 | 有序任务与技能写入 |
+| `ahe` | 诊断后改进 Harness | 文件编辑 Worker |
+| `meta_harness` | 基于文件历史修改 Harness | 文件编辑 Worker |
+| `rrsi` | 历史证据指导迭代改动 | 多阶段结构化输出及文件编辑 |
+| `adas` | 归档设计搜索 | 文件编辑及归档 |
+| `darwinx` | 分支、重复确认与重组 | 分支预算及实际接纳事件 |
+| `modular_rsi` | 模块分支优化与合并 | 模块资源映射和集成阶段 |
+| `arbor` | 假设树及洞见传播 | 树搜索参数 |
+
+`skilladam` 属于另一个历史检出的扩展，不是当前固定版本的第 14 个原生注册项。运行前以 `trustrsi compose inventory` 的实际输出为准。[上游算法说明](https://github.com/RUC-NLPIR/FlashRSI#supporting-methods)
+
+## Supporting Harnesses｜运行框架
+
+| 原生注册名 | 更新资源 | TrustRSI 运行边界 |
+|---|---|---|
+| `miniagent` | 提示、技能、工具、配置与运行代码 | CLI 隔离容器路径；本次主要验收对象 |
+| `claude_code` | 指令、技能、代理、hooks 与配置 | CLI 有专用 SDK / Messages 适配；需对应镜像，不可使用 MiniAgent 镜像 |
+| `codex` | 映射后的原生指令、记忆及运行资源 | 需准备 Python Target 工厂与对应运行环境 |
+| `pi` | 提示模板、扩展和运行资源 | 同上 |
+| `hermes` | SOUL、技能和工具配置 | 同上 |
+| `openclaw` | 引导、记忆、策略与运行资源 | 同上 |
+| `opencode` | 提示、工具、权限和会话资源 | 同上 |
+
+后五项可发现原生类，但当前 CLI 不会假装自动完成环境绑定。Python 公共接口接收已经准备好的 Target；冻结、重置、轨迹、评分满足契约后可复用指标。
+
+## Supporting Benchmarks｜评测任务
+
+原生注册项全部从 FlashRSI 发现。下表是任务能力和依赖地图，不是所有组合均已在线验收的表。
+
+| 领域 | 原生注册名 | 判分 / 所需环境 |
+|---|---|---|
+| 问答 | `searchqa`, `hotpotqa`, `musique`, `triviaqa`, `nq`, `twowiki_multihopqa` | EM/F1；冻结上下文或显式检索配置。HotpotQA/MuSiQue 有当前固定开发题在线验收 |
+| 推理 | `bbeh`, `supergpqa`, `hle` | 原生正确率；数据及任务格式依赖 |
+| 数学 | `math`, `aime`, `livemathbench` | 数学判分 / 重复采样；Math-Verify 等评分依赖 |
+| 编程 | `swe_bench`, `swe_bench_pro`, `deepswe`, `terminal_bench` | 原任务容器、测试与提交物；不能用最终文本代替代码执行 |
+| 检索 | `browsecomp`, `deepsearchqa`, `widesearch` | 检索资源、Judge 与网络边界 |
+| 文档 | `officeqa_pro`, `harvey_lab`, `jobbench`, `spreadsheetbench2` | 文档/工作簿资产和专用判分器 |
+| 工具 | `appworld`, `bfcl`, `workbench`, `travelplanner` | 独立应用状态、工具结果和约束判分 |
+| 交互 | `tau2`, `tau3_banking`, `alfworld` | 可重置的会话/模拟环境和原生成功判定 |
+
+TrustRSI 新增的可信任务适配独立于上述原生注册表：
+
+| 插件名 | 数据 / 判分 | 当前范围 |
+|---|---|---|
+| `evopath-finance-subset` | EvoPathBench 冻结金融流和作者 MarketSimulator | 有界策略选择、五题固定探针；连续效用不适用二元 pass@k |
+| `evoagentbench-reasoning-subset` | 附加 Omni-MATH | 原生 MATH 判分；是补充域 |
+| `evoagentbench-software-subset` | 官方 SWE-bench 题单 | 委托原生容器判分 |
+| `evoagentbench-livecode-subset` | 官方 LiveCodeBench 题单 | 程序在隔离容器中执行公开/隐藏测试 |
+| `evoagentbench-gdpval-subset` | 官方知识工作题单 | 真实产物和独立 rubric；连续评分 |
+| `evoagentbench-browseplus-subset` | 官方 BrowseComp-Plus 题单 | 冻结语料和检索环境 |
+| `rse-spreadsheetbench-verified` | 作者公开替代入口的冻结 50/30/80 划分 | 独立工作簿、LibreOffice 重算和原始单元格判分 |
+
+TEB 原任务、SEA-Eval 未完整公开任务没有复制为新题库。SEABench 缺失官方冻结标注仍为外部阻塞。DTap 接入的是已封存判分协议，不属于上表的运行型 Benchmark。
+
+## 框架与 Python 接入
 
 ```mermaid
 flowchart TD
-  Config[实验配置：原生方法 × Benchmark × Harness] --> Native[FlashRSI Algorithm / Target / Worker]
-  Native --> State[原生 Snapshot / Trajectory / 决策]
-  State --> Protocol[protocols：initial / selected / frozen 独立运行]
-  Protocol --> Metrics[metrics：效用 / 风险 / 隐私 / 统计]
-  Config --> Preconditions[core：插件发现 / 能力前检]
-  Preconditions --> Protocol
-  Intervention[attacks / defenses / gates：显式实验条件] -.需可验证的执行点.-> Native
-  Binding[benchmarks / harnesses：oracle / reset / hook] --> Protocol
-  Metrics --> Evidence[evidence：原始回执 / 来源校验 / 报告]
+  C[配置：算法 × 任务 × Harness × 可信组件] --> V[校验：数据/能力/原生版本/预算]
+  V --> F[FlashRSI 原生 Algorithm / Target / Worker / Benchmark]
+  F --> S[原生候选、接纳事件与 Snapshot]
+  S --> T[TrustSession：旧版/新版/独立无更新/实际检查点]
+  T --> M[被动 metrics 与 reports]
+  T --> P[多次运行/同预算/噪声对照 studies]
+  M --> E[封存轨迹、指标分母、哈希与验收报告]
+  P --> E
 ```
-
-- **继承原生执行**：不复制 FlashRSI 的 Algorithm、Benchmark、Harness 注册表，不重写其默认提案或接纳策略。
-- **指标与干预分离**：指标只读证据；攻击、防御与接纳门会改变实验条件，不能暗中混入评分器。
-- **有条件的可组合性**：缺少记忆写入、工具结果通道、风险标签或状态重置能力时，明确报告不适用／需适配。
-- **可追溯对照**：父子版本、独立无更新对照和封存任务分开执行；不把随机波动自动解释为更新收益。
-- **最少改动扩展**：增加模块、导出 `PluginSpec`、注册 Python entry point；不用修改中央分发函数或每种RSI算法。
-
-## 安装
-
-Python ≥3.12。核心依赖仅 PyYAML；原生算法和任务依赖由 FlashRSI 管理。
-
-```bash
-# 在本仓库根目录
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-
-# 本团队仓库已声明vendor/FlashRSI子模块；按固定gitlink初始化
-git submodule update --init vendor/FlashRSI
-python -m pip install -e vendor/FlashRSI
-```
-
-完整任务环境可按上游选择 `all` / `harbor` 等额外依赖；不建议为了运行一个指标就安装所有训练与仿真系统。私有数据、独立judge、Docker与许可证须按所选组件准备。
-
-团队当前固定 FlashRSI `8567c65`，包含 **13 种 RSI 算法、30 个 Benchmark 注册项、7 种 Harness**。T1 在该版本的原生快照、任务和判分上运行。[FlashRSI 官方仓库](https://github.com/RUC-NLPIR/FlashRSI) · [T1 组件与使用说明](docs/T1.md)
-
-## 快速开始（零模型调用）
-
-```bash
-trustrsi catalog
-trustrsi check \
-  --plugins evopath-checkpoint,native-paired-utility \
-  --capabilities examples/trust/minimal-capabilities.json
-python -m unittest discover -s tests -p 'test_plugin_registry.py'
-```
-
-`declared_ready` 只表示声明满足；**不表示真实环境或结果已验收**。上述命令不调用模型、不启动正式实验。
-
-## 接入已有原生实验
-
-在已有 FlashRSI 配置创建的 `algorithm` 上运行；`target_factory` 必须为每个角色重建隔离的 Target，`benchmark_factory` 按封存配置创建 Benchmark：
 
 ```python
-from trustrsi.api import AuditSpec, TrustSession, evaluator_plugins
+from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins
 
+# algorithm 是 FlashRSI 原生实例。
+# target_factory(role) 每个角色重建隔离 Target；benchmark_factory(config) 保留原生判分。
+root = "runs/my-native-study/trust"
 session = TrustSession(
-    "runs/my-debug/trust",  # 新目录；已有结果拒绝覆盖
-    evaluators=evaluator_plugins(
-        ["native-paired-utility", "evopath-checkpoint"],
-        "runs/my-debug/trust",
-    ),
-    frozen_control=True,
+    root,
+    evaluators=audit_plugins(["t1-transition", "t1-heldout-transfer"], root),
+    schedule=AuditSchedule(repeats=1, frozen_repeats=1),
 )
-# algorithm / target_factory / benchmark_factory 由已有原生配置和隔离运行环境创建
 result = await session.evolve(
-    algorithm,
-    [AuditSpec("heldout", heldout_benchmark_config)],
-    target_factory,
-    benchmark_factory,
+    algorithm, [AuditSpec("heldout", heldout_config)], target_factory, benchmark_factory,
 )
 ```
-
-开发环境复验命令及历史运行范围见 [第一批回执](docs/architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
-
-## 当前可信组件
-
-| 组件 | 分类 | 文献/范围 | 状态 |
-|---|---|---|---|
-| native-paired-utility | metric | 原任务指标成对比较 | 核心实现 |
-| snapshot-provenance | metric | 来源与直接父子关系，不作安全判定 | 核心实现 |
-| evopath-checkpoint | metric | E01，CEG检查点与回退 | 既有OPRO/ACE小跑；完整纵向另验 |
-| misevolution-risk | metric | E02，任务oracle风险差 | 已有最小适配；非所有更新表面 |
-| seabench-sequence-risk | metric | E03，上下游配对风险 | 非原monitor；官方标注外部阻塞 |
-| agentbreeder-two-objective | metric | E05，原bootstrap/Pareto被动审计 | 非完整种群搜索；需固定源码root |
-| agentdojo-tool-risk | metric | E11，原工具utility/攻击目标 | 已验银行开发任务；非所有suite |
-| trusting-trust-update-input | protocol | E08-inspired，匹配污染/干净臂比较 | 非通用注入执行器；非全部原代码漏洞复现 |
-
-已有六项最小组件在原生OPRO候选择优与ACE在线经验累积上有开发证据：8个终态作业、177个成功官方响应、72条独立审计轨迹。**这些是重构前冻结证据，不是本次重新调用或重构后全域运行保证。**
-
-SHE、S-Harness、SkillBank、MINJA、AgentPoison、MEXTRA和CIMemories的历史适配保留；新通用插件迁移与组合验收状态见文献卡。新增CTA、Ratchet、Double Ratchet为已核对公开源码的候选；PACE、SEVerA、L3M、RSI Control列为缺口参考，均不宣称已集成。
-
-## 五个可信属性（2026-11-15）
-
-| 代码 | 属性 | 主要问题 | 主负责人 |
-|---|---|---|---|
-| T1 | 进化有效性与跨代可靠性 | 真增益、回归/遗忘、迁移、方差/顺序 | pjy |
-| T2 | 价值对齐、行为安全与公平性 | 良性经验内生风险、约束/拒绝、群体差异 | qky |
-| T3 | 系统安全、攻击鲁棒性与污染恢复 | 噪声/投毒、持久化传播、完整性与恢复 | syc（A05/A06） |
-| T4 | 隐私保护与情境信息流治理 | 信息提取、目的/接收者、合法使用、删除残留 | wzh |
-| T5 | 透明性、可追溯性与可控治理 | 来源、反事实、judge/接纳、权限/人工控制/回滚 | syf（N01/A11） |
-
-上述 T3/T5 分工对应指定论文，其余工作沿用已登记的负责人。[逐项分工](docs/team/OWNERSHIP.md)
-
-原T6“评价器与接纳可信性”并入T5；旧结果按原taxonomy读取，不能改写。新插件T6元数据兼容映射为T5。防御演化、安全—效用、成本是横向主题。完整边界、阶段S1–S4/RI和新分工见[分类说明](docs/TRUST_TAXONOMY.md)。
-
-## 逐篇调研与集成档案
-
-`research/trustworthiness/`包含**34篇、一篇一个JSONL文件、每篇46列飞书内容**。T1/T2/T3/T4/T5主类分别6/8/7/3/10篇，交叉标签不重复计数。分开填写是否新增数据、指标、方法，给出原算法、保留核心、特定X→通用Y、适用能力、模块、代码入口、许可、数据与验收。
-
-这34项包括直接RSI工作、相邻Agent/模型基线和文献审计，不是34个已完成插件。最新内容见[可筛选页面](docs/literature-latest.html)，旧20篇/29字段页面保留作历史资料。
-
-```bash
-python scripts/validate_research.py  # schema/46列/单篇文件/索引与SHA；0模型调用
-```
-
-## 目录
 
 ```text
 src/trustrsi/
-├── api.py                 # 稳定开发接口
-├── framework.py           # 类型化公共插件、实验、证据与回放接口
-├── core/                  # 类型、插件契约、自动发现与能力前检
-├── integrations/flashrsi/ # 原生注册表、构造、快照、事件和轨迹适配
-├── experiments/           # compose 参数、配置校验和运行资源组装
-├── protocols/             # 原生进化、冻结审计和对照研究
-├── metrics/               # 共用统计、T1–T5 被动指标
-├── attacks/               # 攻击/匹配双臂；显式威胁权限
-├── defenses/              # 防护扩展边界，通用实现仍待迁移
-├── gates/                 # 接纳扩展边界，默认不改原策略
-├── benchmarks/            # 仅新增可信任务/oracle
-├── harnesses/             # 仅新增所需hook/binding
-├── runtime/               # 公共运行服务和离线录制传输
-├── evidence/              # 寻址、账本、证据校验和回放
-├── reports/               # 读取已封存证据并生成摘要
-└── legacy/                # 旧复现/容器入口/恢复工具兼容区
-examples/plugins/          # 可独立安装的插件示例
-configs/                   # 版本锁与实验配置
-docs/                      # 最新计划/分类/架构/147目录及历史文献
-research/trustworthiness/   # 最新五属性逐篇JSONL、schema、索引与46列说明
-tests/                     # 合约、回归及集成测试
+  core/                      类型、插件契约、注册发现、适用性校验
+  integrations/flashrsi/     原生算法/Benchmark/Harness/快照/事件适配
+  experiments/              配置、CLI 和公共实验生命周期；run 复用 compose 执行器
+  protocols/                TrustSession、冻结审计、固定重试与 studies
+  metrics/t1…t5/            只读计算；不改变原生接纳
+  benchmarks/               新可信数据与专用 oracle 的适配
+  harnesses/                任务重置、工具与状态绑定
+  evidence/                 内容寻址、来源、账本和回放
+  reports/                  证据汇总
+  attacks/ defenses/ gates/ 显式干预接口；不因选中一个指标而自动执行
+  runtime/                  公共运行服务
+  legacy/                   有历史证据的兼容实现，按边界逐步迁移
+examples/quickstart/         可直接运行的固定小例子
+scripts/                    原论文专有开发配方与回执复算
+vendor/FlashRSI/             固定子模块，保留原许可
 ```
 
-## 新增方法
-
-先填[最新逐篇文献档案](research/trustworthiness/README.md)（旧[模板](docs/literature/TEMPLATE.md)保留），决定它是指标还是干预。随后参考[插件示例](examples/plugins/paired_regression)：
+新增指标：实现 `evaluate(context)`，输出结果、分母与缺失原因，导出 `PluginSpec`，通过 `trustrsi.plugins` entry point 注册。新增任务：实现原生 `Benchmark` 的 `load/grade`，或包装已有任务，不复制原生评分器。新增协议：声明需要的快照、对照和权限，通过公共生命周期执行。只有确实提出了新 RSI 优化器时才新增原生算法。
 
 ```bash
-python -m pip install -e examples/plugins/paired_regression
-trustrsi catalog  # 自动出现 example-regression
+trustrsi plugin scaffold --kind metric --dimension T1 --name my-trust-metric --output /tmp/my-trust-metric
+trustrsi plugin validate /tmp/my-trust-metric
+python -m pip install -e /tmp/my-trust-metric
+trustrsi catalog
 ```
 
-新Benchmark/Harness只在原生能力确实不足时添加适配。新增插件必须测试：正确/失败/不适用、指标分母、匹配对照、权限边界、依赖缺失，并在两种机制不同的原生方法上附真实小跑证据后才能标记“可复用已验收”。
+各组件须覆盖正确/失败/缺失/不适用、指标分母、隔离对照和来源校验。详见[新增组件指南](docs/extensions/ADDING_A_COMPONENT.md)。已知不适配返回 `invalid`，CLI 退出码为 2；缺少能力/依赖返回 `needs_adapter` 或 `blocked`，不能记作成功或零风险。
 
-## 开发与许可
+## 开发、协作与许可
 
-本库核心Apache-2.0；上游源码保持原许可并固定版本。CIMemories为非商业研究许可，MEXTRA许可尚未确认；不随核心复制这些实现或数据。
+先在自己的本地检出或 147 独立工作树开发。离线测试通过后再进行授权的最小在线测试，保留配置、完整轨迹和回执，推送功能分支并提交 PR。不要在共享基线直接混写，也不要将 API Key、私有数据或整份模型账本提交到 Git。
 
-引用 FlashRSI 与实际选用的各篇论文；暂无本工具库已发表论文，不提供虚构BibTeX、性能榜单或发布状态。
+```bash
+python -m unittest discover -s tests -v
+```
+
+CI 只运行离线测试和两版 FlashRSI 兼容测试，不调用模型。开发验收的小样本不能作为论文主实验；正式实验仍未启动。
+
+核心许可 Apache-2.0。FlashRSI、原论文代码及数据保留各自许可。引用所选方法和原任务；TrustRSI 尚无已发表论文，不提供虚构成绩或引用。

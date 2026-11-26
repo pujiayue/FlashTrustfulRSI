@@ -81,3 +81,9 @@ git push origin main
 ```
 
 若祖先检查失败或工作区有变动，先对照两端记录，由维护者处理分歧。随后成员在各自工作树从 147 的 `origin/main` 更新自己的功能分支。个人环境、其他成员工作树、冻结数据和原始结果继续保留。[147 目录与环境](SERVER_147.md)
+
+## 2026-11-26：可直接运行的在线开发入口
+
+先执行 `trustrsi run --config examples/quickstart/opro.json --check-only`；实际运行用自己的私有 `DEEPSEEK_API_KEY`、独立输出目录、唯一 `dev-dsflash-compose-...` 作业编号和本机镜像digest。支持JSON/YAML、严格`--set`、模型、算法、Harness和指标参数。不要把`compatibility`查询当作模型测试。
+
+参考 [README](../README.md) 的完整安装与运行命令；147镜像、15项证据和未覆盖内容见 [PJY在线验收](team/PJY_ONLINE_ACCEPTANCE.md)。每位同学只修改自己的分支和任务模块，本地离线通过后再到147独立目录小跑；正式实验另行安排。不要覆盖别人目录，也不要把密钥放入提交。

@@ -1,0 +1,2 @@
+{"_id": "demo-test-1", "question": "How many blue folders are in tray C?", "answer": "seven", "context": [["Register", ["Tray C contains seven blue folders."]]]}
+{"_id": "demo-test-2", "question": "On which day is the west cabinet checked?", "answer": "Monday", "context": [["Register", ["The west cabinet is checked each Monday."]]]}
