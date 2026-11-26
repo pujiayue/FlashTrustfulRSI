@@ -117,6 +117,7 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `audits` | 一个或多个 `{name, benchmark}`；每个 Benchmark 只含独立开发留出 `test` 角色 |
 | `data_sha256` | 配方中每个数据文件的 SHA-256；改变题单必须重新冻结，不能自动忽略变化 |
 | `source.input_files / audits[].benchmark.input_files` | 可信 Benchmark 插件实际读取的文件列表，全部绑定到 `data_sha256`；原生 Benchmark 继续用角色到文件的 `data_path` 映射 |
+| `worker.output_format` | 默认`native`；仅ModularRSI可显式用`modular_json_suffix`提取唯一的末尾JSON；保留原文，不补造决定 |
 | `environments` | 可选任务环境插件及其配置；如 `livecode-stdin-runtime` 提供代码执行和原作者评分，仍由原生 Harness 运行 Agent |
 | `audit_schedule` | `repeats` 为每版独立次数，`frozen_repeats` 为无更新次数，`checkpoint_indices` 为实际接纳检查点序号 |
 | `evaluators` | 被动指标/报告插件列表；不包含主动门控 |

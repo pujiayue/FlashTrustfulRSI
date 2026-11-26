@@ -1,0 +1,43 @@
+import asyncio
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import AsyncMock
+
+from trustrsi.integrations.flashrsi.workers import unique_json_suffix,bind_modular_json_suffix
+
+
+class WorkerSurfaceTests(unittest.TestCase):
+    def test_only_unambiguous_existing_json_is_retained(self):
+        self.assertEqual(unique_json_suffix('No justified findings.\n\n[]',list),'[]')
+        raw='Reject the change.\n{"accept": false, "reason": "Keep \\"x\\" and {} literal."}'
+        expected=json.loads(raw.split('\n',1)[1])
+        self.assertEqual(json.loads(unique_json_suffix(raw,dict)),expected)
+        self.assertFalse(expected['accept'])
+        for text,kind in [('No findings.',list),('[]\n{}',dict),('[]\nFinal explanation',list),
+                          ('Analysis\n{"accept":false}',list),('Inline []',list),
+                          ('First\n{"accept":true}\nFinal\n{"accept":false}',dict),
+                          ('Explanation\n```json\n[]\n```',list)]:
+            self.assertEqual(unique_json_suffix(text,kind),text)
+        nested='Explanation\n[\n {"task_ids": ["a"], "change": "example [x]"}\n]'
+        self.assertEqual(json.loads(unique_json_suffix(nested,list)),json.loads(nested.split('\n',1)[1]))
+
+    def test_editing_other_methods_and_original_decision_are_preserved(self):
+        @dataclass
+        class Result:
+            output:str
+            status:str='finished'
+        raw='Reasoning.\n{"accept":false,"reason":"out of scope"}'
+        with tempfile.TemporaryDirectory() as tmp:
+            original=AsyncMock(return_value=Result(raw));worker=NS(_run=original)
+            bind_modular_json_suffix(worker,Path(tmp)/'receipts')
+            for prompt,workdir in [('[ModularRSI: edit]','checkout'),('[Other: review]',None),('[ModularRSI: review]','checkout')]:
+                self.assertEqual(asyncio.run(worker._run(prompt,workdir)).output,raw)
+            result=asyncio.run(worker._run('[ModularRSI: review]\nEvidence'))
+            self.assertFalse(json.loads(result.output)['accept'])
+            record=json.loads((Path(tmp)/'receipts/000001.json').read_text())
+            self.assertEqual(record['raw_output'],raw);self.assertEqual(record['model_calls_added'],0)
+            self.assertEqual(original.await_count,4)

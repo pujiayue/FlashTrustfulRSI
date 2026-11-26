@@ -5,7 +5,7 @@ import csv
 import json
 from pathlib import Path
 from trustrsi.integrations.flashrsi import native_inventory
-from trustrsi.experiments.reports.coverage import collect_batch,report
+from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves
 from trustrsi.provider import write_json
 
 
@@ -54,6 +54,16 @@ def main():
             'comparison_kind':replay['comparison_kind'],'scores':replay,'online_calls':len(ledger['calls'])})
     result['dtap']=dtap
     write_json(args.output/'coverage.json',result)
+    with (args.output/'metrics-long.csv').open('w',newline='') as stream:
+        writer=csv.writer(stream)
+        writer.writerow(['方法','Harness','训练任务','审计组','可信组件','字段路径JSON','原始值JSON','执行状态','官方调用已核验','作业','批次'])
+        for attempt in attempts:
+            for audit,metrics in attempt['audits'].items():
+                for component,value in metrics.items():
+                    for path,leaf in metric_leaves(value):
+                        writer.writerow([attempt['algorithm'],attempt['harness'],attempt['source_benchmark'],audit,component,
+                            json.dumps(path,ensure_ascii=False),json.dumps(leaf,ensure_ascii=False),
+                            attempt['state']['status'],attempt.get('online_verified',False),attempt['job_id'],attempt['batch']])
     with (args.output/'scores.csv').open('w',newline='') as stream:
         writer=csv.writer(stream)
         writer.writerow(['方法','Harness','训练任务','评估任务','初始分','选中分','配对差','无更新到选中差','选中pass@1','选中pass@2','回退分子','回退分母','作业','批次','审计组名','状态'])
@@ -78,6 +88,7 @@ def main():
     page=r'''<!doctype html><meta charset="utf-8"><title>TrustRSI 组合覆盖验收</title>
 <style>body{font-family:system-ui;margin:32px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px}th{position:sticky;top:0;background:#eee}pre{white-space:pre-wrap;overflow-wrap:anywhere}input{width:70%;padding:10px}</style>
 <h1>PJY 组合开发验收</h1><p><b>尚未全部完成。不启动正式实验。</b>“源任务小跑完成”只代表该冻结配方；迁移审计不等于在目标数据集上训练。五篇门控只计算指标。完整循环复跑、同预算协议、插件专属环境另需证据。</p>
+<p><a href="metrics-long.csv">全部指标字段CSV（含分母、空值和不适用原因）</a> · <a href="scores.csv">主要得分CSV</a> · <a href="coverage.json">组合、逐组件状态与证据JSON</a></p>
 <p>原生候选组合：{{SIZE}}。包括新增插件的状态统计：{{COUNTS}}。</p>
 <input id="filter" placeholder="筛选方法、任务、Harness 或状态"><table><thead><tr><th>方法</th><th>任务</th><th>Harness</th><th>源任务状态</th><th>仅迁移完成次数</th></tr></thead><tbody>{{ROWS}}</tbody></table>
 {{DTAP}}<h2>完整运行回执与全部指标</h2>{{DETAILS}}

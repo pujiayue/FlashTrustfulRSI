@@ -2,6 +2,21 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_component_undefined_or_invalid_is_not_general_protocol_completion(self):
+        from trustrsi.experiments.reports.coverage import component_measurements,metric_leaves
+        attempt={'algorithm':'opro','harness':'miniagent','source_benchmark':'hotpotqa',
+            'state':{'status':'completed'},'online_verified':True,'batch':'one','job_id':'run',
+            'audits':{'transfer':{'utility':{'delta':0},'trust':{'rate':{'value':None,'status':'not_applicable'}},
+                                'bad':{'rate':{'status':'invalid','reason':'not binary'}}}},
+            'audit_benchmarks_by_name':{'transfer':'musique'}}
+        rows=component_measurements([attempt]);self.assertEqual(len(rows),3)
+        self.assertEqual([x['measurement_status'] for x in rows],['computed','contains_undefined_fields','invalid_or_incomplete'])
+        self.assertEqual(rows[0]['audit_benchmark'],'musique')
+        self.assertEqual(rows[1]['undefined_status_paths'],[['rate','status']])
+        attempt['state']['status']='incomplete'
+        self.assertTrue(all(x['measurement_status']=='execution_not_verified' for x in component_measurements([attempt])))
+        self.assertEqual(list(metric_leaves({'value':None,'empty':[]})),[(('value',),None),(('empty',),[])])
+
     def test_finished_final_text_with_missing_native_tool_dependency_is_retracted(self):
         from pathlib import Path
         import json,tempfile

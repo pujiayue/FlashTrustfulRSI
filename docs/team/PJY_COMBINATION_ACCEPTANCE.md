@@ -2,6 +2,14 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+## 当前运行补充
+
+`report-v33`冻结时已完成308个源任务格子、20个DTap配对组合。ALFWorld的ACE×Claude Code已经完整通过；后续OPRO/ACE其他Harness仍按实际回执更新。`metrics-long.csv`新增全部指标字段、分母、空值和原因；JSON新增`component_measurements`，区分已计算、含未定义字段、执行未验收，不能把源任务完成扩大为每篇完整协议完成。
+
+模型回复格式错误现在报告`experiment-execution / failed`（退出1），不再误报配置无效。新增显式`worker.output_format: modular_json_suffix`仅提取唯一的末尾JSON；不补造空数组、不改变true/false、不处理编辑请求。`modular-json-suffix-dev-v1`只重验已终态、无pending的MuSiQue×ModularRSI×Claude Code/Hermes两格，旧失败保留。
+
+最新代码离线回归：两版各290项，280通过、10跳过；最小依赖290项，232通过、58跳过。本段测试版本是报告和Worker格式补充版本，早期在线回执仍绑定各自不可变源码副本。
+
 ## 最新进展（覆盖下方历史快照）
 
 全组合仍未完成。`report-v32`记录307个源任务格子完成、29格失败待修、3格运行中、3024格未验证、4格已观察到原生组件不适配；这是一次中途快照，不是最终总表。每格只证明所列固定开发配方。

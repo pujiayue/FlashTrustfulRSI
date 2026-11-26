@@ -94,7 +94,38 @@ def report(inventory, attempts, extra_benchmarks=()):
     return {'scope':'development_only','formal':False,'all_completed':False,
             'native_grid_size':len(inventory['algorithms'])*len(inventory['benchmarks'])*len(inventory['harnesses']),
             'inventory':inventory,'counts':dict(Counter(c['status'] for c in cells)),
-            'cells':cells,'attempts':attempts,
+            'cells':cells,'attempts':attempts,'component_measurements':component_measurements(attempts),
             'caveats':['Transfer evaluation does not establish training on the target benchmark.',
                        'Completed tiny recipes do not certify all research protocols or candidate updates.',
                        'Unprepared task environments remain development gaps, not intrinsic incompatibility.']}
+
+
+def metric_leaves(value, path=()):
+    """Keep every denominator, status and missing value alongside numeric scores."""
+    if isinstance(value,dict) and value:
+        for key,child in value.items():yield from metric_leaves(child,(*path,key))
+    elif isinstance(value,list) and value:
+        for index,child in enumerate(value):yield from metric_leaves(child,(*path,index))
+    else:yield path,value
+
+
+def component_measurements(attempts):
+    """Protocol coverage cannot be inferred from a generic endpoint audit."""
+    from trustrsi.experiments.outcomes import result_issues
+    rows=[]
+    for attempt in attempts:
+        execution=attempt['state']['status']=='completed' and attempt.get('online_verified',False)
+        for audit,metrics in attempt.get('audits',{}).items():
+            for component,value in metrics.items():
+                leaves=list(metric_leaves(value))
+                missing=[list(path) for path,status in leaves if path and path[-1]=='status' and status=='not_applicable']
+                issues=result_issues(value)
+                rows.append({'algorithm':attempt['algorithm'],'harness':attempt['harness'],
+                    'source_benchmark':attempt['source_benchmark'],
+                    'audit_benchmark':attempt.get('audit_benchmarks_by_name',{}).get(audit,audit),
+                    'audit':audit,'component':component,'job_id':attempt['job_id'],'batch':attempt['batch'],
+                    'execution_verified':execution,'measurement_status':('execution_not_verified' if not execution else
+                        'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
+                    'undefined_status_paths':missing,'issues':issues,
+                    'scope':'Only the named metric/report on this frozen recipe; not the whole paper protocol'})
+    return rows

@@ -13,6 +13,7 @@ from trustrsi.integrations.flashrsi import native_inventory
 from trustrsi.provider import write_json
 
 from .runners.compose import execute
+from .outcomes import ExecutionFailure
 
 
 def main(argv=None):
@@ -60,6 +61,11 @@ def main(argv=None):
         parser.error('A development-only job ID is required')
     try:
         return asyncio.run(execute(args))
+    except ExecutionFailure as error:
+        print(json.dumps({'status':'failed','component':'experiment-execution',
+            'error_type':error.error_type,'reasons':[str(error)],'run_directory':error.directory},
+            ensure_ascii=False,indent=2))
+        raise SystemExit(1) from None
     except IncompatibleConfiguration as error:
         print(json.dumps(error.result, ensure_ascii=False, indent=2))
         raise SystemExit(2) from None

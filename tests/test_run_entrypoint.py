@@ -14,6 +14,21 @@ from trustrsi.experiments.run import main
 
 
 class RunEntryPointTests(unittest.TestCase):
+    def test_model_runtime_json_error_is_not_misreported_as_invalid_configuration(self):
+        from trustrsi.experiments.commands import main as command
+        from trustrsi.experiments.outcomes import ExecutionFailure
+        from unittest.mock import AsyncMock
+        runtime=ExecutionFailure(json.JSONDecodeError('bad worker output','prose',0),'/sealed/run')
+        for failure,expected,status in [(runtime,1,'failed'),(ValueError('bad config'),2,'invalid')]:
+            output=io.StringIO()
+            with patch('trustrsi.experiments.commands.execute',new=AsyncMock(side_effect=failure)),redirect_stdout(output):
+                with self.assertRaises(SystemExit) as caught:
+                    command(['run','--config','fixture','--job-id','dev-dsflash-compose-fixture'])
+            self.assertEqual(caught.exception.code,expected)
+            row=json.loads(output.getvalue());self.assertEqual(row['status'],status)
+            if expected==1:
+                self.assertEqual(row['error_type'],'JSONDecodeError');self.assertEqual(row['run_directory'],'/sealed/run')
+
     def test_environment_python_preserves_virtualenv_symlink(self):
         import sys
         with tempfile.TemporaryDirectory() as tmp:

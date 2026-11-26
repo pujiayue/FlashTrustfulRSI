@@ -7,6 +7,7 @@
 | 状态 | 用户看到什么 | 如何判断 |
 | --- | --- | --- |
 | `invalid` | CLI 打印 JSON 和原因，退出码 2；`run --check-only` 遇到未绑定的运行环境也退出2。Python 的组合入口抛出 `IncompatibleConfiguration`（属于 `ValueError`） | 确认条件冲突。例如将只读 DTap 协议当作 live Benchmark、用 ACE 配单步 OPRO 门控、对连续分使用二元成功率、要求 pass@k 却只安排一次独立执行 |
+| `failed` | CLI退出1、保留运行目录和原始错误类型 | 已进入真实运行后出现模型格式错误、候选执行错误或传输故障；不能据此把组合宣布为不兼容 |
 | `needs_adapter` | 预检列出还需声明或安装的条件 | 缺少可用的运行入口、依赖，或尚无足够信息证明有目标能力 |
 | `eligible` | 预检中已声明条件匹配 | 运行验收仍要有任务、轨迹和评分证据 |
 | `incomplete` / `not_applicable` | 已运行结果中有缺项，或某个指标没有定义。所选指标出现嵌套invalid/blocked/incomplete或原生执行失败时，运行状态为incomplete、退出3；合法的not_applicable不导致失败 | 例如零分母、无新版本可观察、环境没有产出有效标签。按原结果保留缺失 |
@@ -80,3 +81,6 @@ DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/
 `alfworld-native-runtime`使用固定游戏文件、原生ALFWorld/TextWorld进程和FlashRSI的`ALFWorld.grade`。调用者提供独立Python环境路径；不会向其他成员环境安装依赖。`ToolOverlay`为MiniAgent提供动态工具，为其他Harness提供只读CLI目录；始终调用该Harness自己的`Agent.run`。ALFWorld的在线范围以组合验收文档为准。
 
 五篇门控仍仅计算被动指标。DTap使用在HotpotQA上更新后冻结的快照做CRM风险探针，不能描述成“在DTap上训练”或“全部Benchmark都适用该攻击”。同一快照的两次执行不算进化效应。
+
+
+ModularRSI可显式设置`worker.output_format: modular_json_suffix`。只在原生`analyze/review`阶段提取一份完整、唯一、位于回复末尾的JSON，原始数组或接纳布尔值保持不变；有歧义、缺JSON、错误类型、编辑阶段均不修补。`worker-normalizations/*.json`保存原文和提取结果。此配方须独立在线验收；不能修改旧失败回执后称原运行成功。

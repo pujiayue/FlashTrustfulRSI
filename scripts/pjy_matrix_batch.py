@@ -35,6 +35,7 @@ def main():
     p.add_argument('--target-timeout',type=int,default=600)
     p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
     p.add_argument('--codex-container-sandbox',action='store_true',help='Use native Codex shell inside the existing isolated Docker boundary')
+    p.add_argument('--modular-json-suffix',action='store_true',help='Explicitly preserve a sole trailing ModularRSI JSON response, with raw output receipt')
     p.add_argument('--pairs',nargs='+',help='Explicit method:harness cells, for diagnosed retries')
     p.add_argument('--harnesses',nargs='+',default=sorted(CONTEXT_HARNESSES))
     p.add_argument('--execute',action='store_true')
@@ -93,6 +94,7 @@ def main():
                     'Use the actual node IDs and obey all original action constraints. Stop only for a stated valid reason. '
                     'Do not spend the 12 planning actions repeatedly expanding and pruning equivalent hypotheses.')
             if method=='modular_rsi':
+                if args.modular_json_suffix:spec['worker']['output_format']='modular_json_suffix'
                 spec['worker']['instruction']+=(' For analysis, cite task IDs only from the current supplied task cohort; '
                     'previous findings are context, not additional current tasks. Targets must occur in the current editable-file list. '
                     'For analysis/review JSON, start the final answer with [ or { and end with ] or }, respectively; '

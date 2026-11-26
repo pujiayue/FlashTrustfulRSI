@@ -5,6 +5,14 @@ from collections.abc import Mapping
 from trustrsi.core.results import json_value
 
 
+class ExecutionFailure(RuntimeError):
+    """An entered run failed; it is not a preflight configuration rejection."""
+    def __init__(self, error, directory):
+        self.error_type=type(error).__name__
+        self.directory=str(directory)
+        super().__init__(str(error))
+
+
 def result_issues(value, path=()):
     """Return failed leaf/parent statuses, including legacy nested metric mappings.
 

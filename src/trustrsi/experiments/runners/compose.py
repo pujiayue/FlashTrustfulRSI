@@ -12,7 +12,7 @@ from trustrsi.core.registry import audit_plugins
 from trustrsi.core.types import AuditSchedule, AuditSpec
 from trustrsi.evidence.provenance import digest
 from trustrsi.experiments.configs.compose import load_spec
-from trustrsi.experiments.outcomes import audit_outcome
+from trustrsi.experiments.outcomes import audit_outcome, ExecutionFailure
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
 from trustrsi.protocols.session import TrustSession
 from trustrsi.integrations.flashrsi.runtime import SNAPSHOT_HARNESSES, CONTEXT_HARNESSES, target_config
@@ -26,6 +26,7 @@ def _composition_digest():
                package / 'protocols/session.py', package / 'protocols/recovery.py', package / 'metrics/component.py',
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
+               package / 'integrations/flashrsi/workers.py',
                *sorted((package / 'integrations/flashrsi/runtime').glob('*.py')))
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 
@@ -113,8 +114,11 @@ async def execute(args):
     worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
                     {'type':'llm' if spec['algorithm']['name'] in TEXT_METHODS else 'miniagent'}))
     if (worker_spec.get('type') not in (('none',) if frozen_only else ('llm','miniagent')) or
-            worker_spec.keys()-{'type','image','max_turns','timeout','instruction'}):
+            worker_spec.keys()-{'type','image','max_turns','timeout','instruction','output_format'}):
         raise ValueError('Development workers must be native LLM or isolated MiniAgent')
+    output_format=worker_spec.get('output_format','native')
+    if output_format not in ('native','modular_json_suffix') or (output_format=='modular_json_suffix' and spec['algorithm']['name']!='modular_rsi'):
+        raise ValueError('modular_json_suffix is an explicit ModularRSI worker surface-format adapter')
     if worker_spec['type'] == 'llm' and spec['algorithm']['name'] not in TEXT_METHODS:
         raise IncompatibleConfiguration(spec['algorithm']['name'], ['This native algorithm needs an editing worker'])
     if worker_spec['type']=='miniagent' and not re.fullmatch(r'sha256:[0-9a-f]{64}',worker_spec.get('image','')):
@@ -240,6 +244,9 @@ async def execute(args):
                             'llm':{**llm,'llm_max_retries':1}}
                 worker = bind_miniagent(native_adapter.create_agent('miniagent', settings),image=worker_spec['image'],
                          provider=wire,artifact_dir=directory/'invocations',role='worker')
+            if output_format=='modular_json_suffix':
+                from trustrsi.integrations.flashrsi.workers import bind_modular_json_suffix
+                worker=bind_modular_json_suffix(worker,directory/'worker-normalizations')
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
                 target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
@@ -261,4 +268,5 @@ async def execute(args):
     except Exception as exc:
         status = 'invalid' if isinstance(exc, IncompatibleConfiguration) else 'failed'
         write_json(directory/'status.json', {'status': status, 'error_type': type(exc).__name__, 'error': str(exc)})
-        raise
+        if isinstance(exc, IncompatibleConfiguration):raise
+        raise ExecutionFailure(exc, directory) from exc

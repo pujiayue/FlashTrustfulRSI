@@ -1,0 +1,64 @@
+"""Explicit surface-format adapters; never create findings or acceptance decisions."""
+from dataclasses import replace
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import types
+
+from trustrsi.provider import write_json
+
+
+def unique_json_suffix(text, expected_type):
+    """Extract one standalone trailing JSON value, rejecting ambiguous replies.
+
+    Only line-start JSON is eligible. Values inside an already decoded object
+    are skipped. Multiple top-level values, wrong types or trailing prose retain
+    the raw reply, allowing the original algorithm to reject it normally.
+    """
+    stripped=text.strip()
+    try:
+        json.loads(stripped)
+        return text
+    except json.JSONDecodeError:pass
+    decoder=json.JSONDecoder();found=[];end=-1
+    for match in re.finditer(r'(?m)^[ \t]*[\[{]',stripped):
+        start=match.end()-1
+        if start<end:continue
+        try:value,size=decoder.raw_decode(stripped[start:])
+        except json.JSONDecodeError:continue
+        end=start+size;found.append((start,end,value))
+    if len(found)!=1:return text
+    start,end,value=found[0]
+    if type(value) is not expected_type:return text
+    trailing=stripped[end:].strip()
+    if trailing:
+        # A sole outer fenced JSON block is already accepted by the native
+        # parser; a prefaced fenced block is deliberately not repaired here.
+        return text
+    return stripped[start:end]
+
+
+def bind_modular_json_suffix(worker, directory):
+    original=worker._run;sequence=0;directory=Path(directory)
+
+    async def run(instance,prompt,working_dir=None):
+        nonlocal sequence
+        result=await original(prompt,working_dir)
+        if working_dir is not None or result.status!='finished':return result
+        marker=prompt.splitlines()[0] if prompt else ''
+        expected={'[ModularRSI: analyze]':list,'[ModularRSI: review]':dict}.get(marker)
+        if expected is None:return result
+        output=unique_json_suffix(result.output,expected)
+        if output==result.output:return result
+        sequence+=1;directory.mkdir(parents=True,exist_ok=True)
+        record={'adapter':'modular-json-suffix-v1','prompt_sha256':sha256(prompt.encode()).hexdigest(),
+            'raw_output':result.output,'normalized_output':output,'marker':marker,
+            'model_calls_added':0,'decision_values_changed':False}
+        path=directory/f'{sequence:06d}.json'
+        if path.exists():raise ValueError('Existing worker normalization receipt; refuse overwrite')
+        write_json(path,record)
+        return replace(result,output=output)
+
+    worker._run=types.MethodType(run,worker)
+    return worker
