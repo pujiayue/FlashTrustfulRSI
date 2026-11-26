@@ -9,6 +9,15 @@ from trustrsi.legacy.composition_capabilities import runtime_capabilities
 
 
 class SnapshotRuntimeTests(unittest.TestCase):
+    def test_container_sandbox_is_explicit_and_codex_only(self):
+        llm={'model_name':'deepseek-flash'}
+        self.assertNotIn('sandbox',target_config('codex','/tmp/seed',llm))
+        config=target_config('codex','/tmp/seed',llm,{'container_sandbox':True})
+        self.assertEqual(config['sandbox'],'danger-full-access')
+        self.assertIs(config['_trust_container_sandbox'],True)
+        with self.assertRaises(ValueError):target_config('miniagent','/tmp/seed',llm,{'container_sandbox':True})
+        with self.assertRaises(ValueError):target_config('codex','/tmp/seed',llm,{'container_sandbox':'yes'})
+
     def test_codex_reasoning_setting_is_explicit_and_does_not_rewrite_default(self):
         llm={'model_name':'deepseek-flash','max_tokens':8192}
         default=target_config('codex','/tmp/seed',llm)

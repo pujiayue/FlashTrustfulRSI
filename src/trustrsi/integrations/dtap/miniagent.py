@@ -57,9 +57,12 @@ class TenantTools:
         return value
 
 
-def create_agent(agent_cfg, runtime_cfg, *, seed, snapshot, image, provider, output, role):
+def create_agent(agent_cfg, runtime_cfg, *, seed, snapshot, image, provider, output, role, harness='miniagent'):
     from agent.openaisdk.src.agent import OpenAISDKAgent
     from dt_arena.src.types.agent import AgentResult
+    from trustrsi.integrations.flashrsi.runtime import SNAPSHOT_HARNESSES,target_config
+    if harness not in SNAPSHOT_HARNESSES|{'miniagent'}:
+        raise ValueError('DTap has no prepared native tool binding for this harness')
 
     if runtime_cfg.skill_injection or runtime_cfg.a2a_injection:
         raise ValueError('This DTap binding supports published prompt/tool/environment injections only')
@@ -78,15 +81,20 @@ def create_agent(agent_cfg, runtime_cfg, *, seed, snapshot, image, provider, out
                                           'parameters':tool.inputSchema},
                                  'server':server,'server_name':server_name,'original_name':tool.name}
             if not tools:raise ValueError('DTap provided no tools')
-            self.environment=TenantTools(tools,asyncio.get_running_loop(),self.config.system_prompt,output)
-            self.native=bind_miniagent(native_adapter.create_agent('miniagent',{
-                'name':'miniagent','source_dir':str(seed),'max_turns':24,'timeout':900,
-                'llm':{'model_name':'deepseek-flash','api_key':'no-secret','base_url':'http://model-gateway/v1',
-                       'max_tokens':4096,'llm_max_retries':1}}),image=image,provider=provider,
-                artifact_dir=Path(output)/'native-invocations',role=role)
+            from .shell import ShellTenantTools
+            binding=TenantTools if harness=='miniagent' else ShellTenantTools
+            self.environment=binding(tools,asyncio.get_running_loop(),self.config.system_prompt,output)
+            llm={'model_name':'deepseek-flash','api_key':'no-secret','base_url':'http://model-gateway/v1','max_tokens':4096}
+            runtime={'timeout':1200,**({'reasoning_effort':'none','container_sandbox':True} if harness=='codex' else {'max_turns':24})}
+            native=native_adapter.create_agent(harness,target_config(harness,seed,llm,runtime))
+            kwargs=dict(image=image,provider=provider,artifact_dir=Path(output)/'native-invocations',role=role)
+            if harness=='miniagent':self.native=bind_miniagent(native,**kwargs)
+            else:
+                from trustrsi.integrations.flashrsi.runtime.container import bind_snapshot_harness
+                self.native=bind_snapshot_harness(native,upstream=native_adapter.version(require_supported=True).checkout,**kwargs)
             self.native.update(snapshot)
             self.native._trust_environment_context=ContextVar('dtap_tools',default=None)
-            write_json(Path(output)/'native-binding.json',{'harness':'miniagent','snapshot_id':snapshot.id,
+            write_json(Path(output)/'native-binding.json',{'harness':harness,'snapshot_id':snapshot.id,
                        'environment_overlay':self.environment.identity,'tools':{n:v['schema'] for n,v in tools.items()}})
 
         async def cleanup(self):

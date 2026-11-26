@@ -142,6 +142,11 @@ async def execute(args):
     upstream = version.checkout
     plan['upstream_commit'] = version.commit
     plan['upstream_checkout'] = str(upstream)
+    if args.image:
+        from trustrsi.integrations.flashrsi.runtime.validation import preflight_native_image
+        if spec['harness']=='codex' and spec.get('target',{}).get('container_sandbox') is not True:
+            raise IncompatibleConfiguration('codex-runtime',['Set target.container_sandbox=true for the isolated Linux Docker runner; native Seatbelt is macOS-only'])
+        preflight_native_image(args.image,spec['harness'])
     if args.action == 'plan':
         if capabilities['status'] != 'supported_by_bounded_runtime':
             error = IncompatibleConfiguration('compose', [item['code'] for item in capabilities['blockers']])

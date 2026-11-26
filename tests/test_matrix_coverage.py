@@ -2,6 +2,26 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_finished_final_text_with_missing_native_tool_dependency_is_retracted(self):
+        from pathlib import Path
+        import json,tempfile
+        from trustrsi.experiments.reports.coverage import collect_batch
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);run=root/'runs/job';(run/'invocations/source-000001').mkdir(parents=True)
+            def write(path,value):path.write_text(json.dumps(value))
+            write(root/'batch.json',{'jobs':[{'job_id':'job','algorithm':'opro','harness':'codex','source_benchmark':'hotpotqa','audit_benchmarks':[]}]})
+            write(run/'status.json',{'status':'completed'})
+            write(run/'manifest.json',{'audits':[]})
+            write(run/'result.json',{'runs_formal_eval':False,'ledgers':{'responses':{
+                'endpoint':'https://api.deepseek.com/v1/responses','model':'deepseek-flash','calls':[{'state':'success'}]}},
+                'result':{'audits':{},'snapshots':{}}})
+            write(run/'invocations/source-000001/result.json',{'document':{'messages':[
+                {'type':'error','message':"in-flight tool future failed during drain: No module named 'tree_sitter'"}]}})
+            result=collect_batch(root)[0]
+            self.assertEqual(result['state']['status'],'incomplete')
+            self.assertTrue(result['online_verified'])
+            self.assertEqual(result['infrastructure_issues'][0]['issues'][0]['code'],'native_shell_dependency_missing')
+
     def test_transfer_is_not_source_or_all_component_coverage(self):
         inventory={'algorithms':{'opro':None},'benchmarks':{'hotpotqa':None,'musique':None},'harnesses':{'miniagent':None,'codex':None}}
         attempt={'algorithm':'opro','harness':'miniagent','source_benchmark':'hotpotqa','audit_benchmarks':['musique'],

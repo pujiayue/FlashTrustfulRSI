@@ -34,6 +34,7 @@ def main():
     p.add_argument('--target-turns',type=int,default=8)
     p.add_argument('--target-timeout',type=int,default=600)
     p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
+    p.add_argument('--codex-container-sandbox',action='store_true',help='Use native Codex shell inside the existing isolated Docker boundary')
     p.add_argument('--pairs',nargs='+',help='Explicit method:harness cells, for diagnosed retries')
     p.add_argument('--harnesses',nargs='+',default=sorted(CONTEXT_HARNESSES))
     p.add_argument('--execute',action='store_true')
@@ -71,6 +72,7 @@ def main():
             spec['target']={'timeout':args.target_timeout}
             if harness!='codex':spec['target']['max_turns']=args.target_turns
             elif args.codex_reasoning_effort is not None:spec['target']['reasoning_effort']=args.codex_reasoning_effort
+            if harness=='codex' and args.codex_container_sandbox:spec['target']['container_sandbox']=True
             spec['algorithm']={'name':method,'max_steps':1,**DEV_OVERRIDES.get(method,{})}
             if method in ('rrsi','modular_rsi'):spec['algorithm'].pop('max_steps',None)
             if method=='modular_rsi':

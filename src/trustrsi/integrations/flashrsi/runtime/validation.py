@@ -1,0 +1,28 @@
+"""Distinguish a native final answer from a usable native tool environment."""
+import subprocess
+import re
+
+
+def infrastructure_issues(document):
+    issues=[]
+    for event in document.get('messages',()):
+        if event.get('type')!='error':continue
+        message=event.get('message','')
+        if any("No module named '"+name+"'" in message for name in ('tree_sitter','tree_sitter_bash')):
+            issues.append({'code':'native_shell_dependency_missing','message':message})
+    return issues
+
+
+def preflight_native_image(image,harness):
+    """Only inspect an existing immutable image; no model calls or image pulls."""
+    if harness!='codex':return
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}',image):raise ValueError('Immutable runtime image required')
+    command=['docker','run','--rm','--pull=never','--network=none','--read-only',
+        '--cap-drop=ALL','--security-opt=no-new-privileges','--user','65534:65534',
+        '--cpus','1','--memory','256m','--pids-limit','64',image,'python','-B','-c',
+        'from tree_sitter import Language,Parser,Query,QueryCursor; import tree_sitter_bash; '
+        'parser=Parser(Language(tree_sitter_bash.language())); '
+        'assert not parser.parse(b"python --version").root_node.has_error']
+    try:subprocess.run(command,check=True,capture_output=True,text=True,timeout=30)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError('Codex runtime dependency preflight failed: '+(exc.stderr or '')[-1500:]) from None

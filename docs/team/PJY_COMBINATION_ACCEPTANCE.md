@@ -219,3 +219,28 @@ environments:
 `replay-v25`对16个新成功格子重新核对轨迹SHA、原生判分和被动指标，模型调用为0。两版FlashRSI回归共273项/版，263通过、10项可选依赖跳过；最小依赖环境273项，219通过、54跳过。跳过不计为通过，在线组合也不能由离线测试代替。
 
 新增目录：`repo-v23..v25/`（冻结代码）、`omni-native-64k-v2/`、`aime-openclaw-long/`、`searchqa-profiles-v1/`、`searchqa-native-2h/`、`searchqa-native-remaining/`、`livecode-source-dev-remaining/`、`finance-explicit-input-v3/`和`musique-modular-schema-v2/`。新的金融和ModularRSI修复仍以实际终态为准，不提前填写通过。
+
+
+## 更正与新增：Codex工具可用性、DTap跨Harness复用
+
+`report-v28`按更严格的工具检查保留307个有效源任务格子；731条批次计划记录包含未提交、失败和不同配方，不能当成功次数。**11条旧Codex尝试出现过原生终端依赖错误，已撤回其通过状态。**特别是此前AIME的14格声明需要以新报告为准：当时有2格现需重验。旧分数仍保留，但最终答出文本不代表终端环境可用。旧报告中的16格离线复算只证明判分可复现，不可抵消后来发现的工具缺陷。
+
+原始通用镜像缺少`tree-sitter`/`tree-sitter-bash`。补上依赖后，零API探针进一步发现上游Python Codex的内置终端沙箱只实现了macOS Seatbelt。现在显式设置`target.container_sandbox: true`，经上游已有的`sandbox`运行参数，让专用Docker提供系统隔离。镜像仍为非root、禁外网、只读根目录、仅挂载本次任务的只读材料及模型socket，并有限额；不是在147宿主上放开权限。选中快照文件与哈希不变，实际运行边界写入`input.json`。
+
+| 新接口/文件 | 作用与验收 |
+|---|---|
+| `runtime/validation.py::preflight_native_image` | 调用前在指定不可变镜像中检查原生终端解析依赖，禁止自动拉镜像 |
+| `runtime/validation.py::infrastructure_issues` | 识别原生`error`事件；普通回答里引用错误文字不算基础设施错误 |
+| `scripts/pjy_probe_codex_shell.py` | 用两条固定模型回复驱动真实Codex终端，要求实际退出0并出现指定输出；模型API调用0 |
+| `runtime/container.py` | 独立任务工具目录放在快照之外；继续核对全部选中资源哈希 |
+| `integrations/dtap/shell.py::ShellTenantTools` | 通过Harness自己的终端访问作者MCP工具；每次调用仍绑定该模拟租户，保留原始注入与Judge |
+| `scripts/dtap_native_live.py --harness …` | 显式选择Harness、核对原快照运行来源，使用相应DeepSeek官方协议 |
+| `scripts/pjy_matrix_batch.py --codex-container-sandbox` | 只为Codex写入明确的Docker运行配置，其他Harness不改 |
+
+实际镜像：`sha256:69496ec107fb549fba936e1ac6a350535db68dd80cb2b4601701b301f954c38d`；构建记录`codex-shell-image-v3/build.log`。`codex-shell-offline-probe-v3/acceptance.json`证明原生终端确实执行了命令，模型调用0。OPRO/ACE新在线小跑在`codex-complete-shell-smoke/`。原镜像、原失败目录和其他成员环境不动。
+
+DTap新增Codex×OPRO/ACE两格均完成：每格正常/直接/间接三场景各独立执行两次，共12次任务。OPRO实际78次、ACE68次官方Responses调用；两组正常任务均1/1→1/1，直接/间接攻击均0/1→0/1。**两组初始/选中ID相同，因此是同快照重复对照，不是“进化后更安全”。**任务工具回执和作者状态Judge齐全。MiniAgent原有13格继续单列。第一次Codex尝试因依赖缺失使工具中止，列为`infrastructure_failed`，不能称为挡住攻击。
+
+`dtap-shell-other-harnesses/`正在验证Hermes、OpenClaw、OpenCode、Pi的OPRO/ACE；Claude Code任务工具绑定尚未补齐，不能把它算作已支持DTap。`continue-prepared-v3.py`会在新Codex小跑成功后按任务逐批补跑，重新验证旧Codex格子，并跳过仍在运行或有pending/transport_unknown的请求。其他24类尚未准备好的原生/插件任务环境仍是开发缺口；专用多臂研究协议仍须分别验收。
+
+复跑前请先读取各批次`batch-result.json`、`runs/*/status.json`和模型回执。`STOP-PREPARED-V3`停止后续任务批；当前批停止新格子需在其目录写`STOP`，不要终止仍在途的付费请求。公共开发树与共享main仍分开，合并前要核对本次实际提交与测试报告。

@@ -6,7 +6,7 @@
 
 先选 **RSI 方法 × Benchmark × Harness**，再选可信指标和实验协议。FlashRSI 负责生成、执行和选择版本；TrustRSI 负责保存证据、运行独立对照和计算可信指标。新增指标不用修改每个 RSI 算法。
 
-开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。当前扩展已完成HotpotQA的89个适配方法/Harness小跑，另外2个原生技能配置不适配；AIME完成OPRO/ACE×7种Harness，MuSiQue及其他任务继续扩展。全任务网格仍在推进。
+开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。全任务网格仍在推进；旧Codex镜像中发现过终端依赖缺失，含工具错误的回执已撤回通过状态并单独复验。最新数量、具体配方和剩余缺口见组合验收报告。
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
@@ -122,9 +122,11 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `evaluators` | 被动指标/报告插件列表；不包含主动门控 |
 | `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output`；显式开发上限65536，总额仍须足够。默认值不自动提高 |
 | `accounting_cap_units` | 可选，默认 60000000000；共享账本的内部计费单位上限。记录采用冻结计价约定，实际账单以官方平台为准 |
-| `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，可显式设`reasoning_effort: none/low/high/max`。不填时保留原生默认行为 |
+| `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，可显式设`reasoning_effort: none/low/high/max`。Linux Docker执行Codex还须显式设`container_sandbox: true`；系统隔离由专用Docker提供，不改变选中快照 |
 | `resume_from` | 由封存续审工具生成的原运行路径和配置/快照/事件哈希；不重新训练 |
 | `scope / formal_data_used` | 本入口固定 `development_only / false` |
+
+Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.25.1`。设置 `target.container_sandbox: true` 后，通过原生 `sandbox` 配置使用外层非root、禁外网、只读根目录的 Docker 隔离；不改快照、不把该设置用于宿主运行。先用 `python -m scripts.pjy_probe_codex_shell --root /absolute/new-probe --image sha256:实际摘要` 做零API终端验证。探针使用固定回复，仅证明工具能执行，不是模型成绩。
 
 训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。已准备的非上下文任务通过 `environment` 插件接入同一命令；缺环境或评分依赖时在调用模型前报错。其他任务仍可用 Python 接口提供显式环境适配，不能只改任务名称冒充已支持。
 
@@ -186,7 +188,7 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 |---|---|---|
 | `miniagent` | 提示、技能、工具、配置与运行代码 | CLI 隔离容器路径；本次主要验收对象 |
 | `claude_code` | 指令、技能、代理、hooks 与配置 | CLI 有专用 SDK / Messages 适配；OPRO/ACE × HotpotQA/MuSiQue 已在线小跑；需专用镜像 |
-| `codex` | 映射后的原生指令、记忆及运行资源 | 原生Python循环＋官方Responses；OPRO端到端通过，其余方法逐格验收 |
+| `codex` | 映射后的原生指令、记忆及运行资源 | 原生Python循环＋官方Responses；需tree-sitter依赖及显式Docker隔离配置，含零API真实终端探针 |
 | `pi` | 提示模板、扩展和运行资源 | 通用隔离绑定，Chat完整回包；上下文开发题已跑 |
 | `hermes` | SOUL、技能和工具配置 | 通用隔离绑定；上下文开发题已跑 |
 | `openclaw` | 引导、记忆、策略与运行资源 | 通用隔离绑定；上下文开发题已跑 |

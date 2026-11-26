@@ -56,6 +56,15 @@ def collect_batch(root):
                     row['evidence'].append(artifact)
             if not row['online_verified']:
                 row['state']={'status':'incomplete','reason':'Missing successful official model receipts'}
+            if job['harness']=='codex':
+                from trustrsi.integrations.flashrsi.runtime.validation import infrastructure_issues
+                errors=[]
+                for path in sorted((run/'invocations').glob('*/result.json')):
+                    issues=infrastructure_issues(read(path)['document'])
+                    if issues:errors.append({'evidence':file_receipt(path),'issues':issues})
+                if errors:
+                    row['infrastructure_issues']=errors
+                    row['state']={'status':'incomplete','reason':'Native shell dependency failures; final text is not environment acceptance'}
         rows.append(row)
     return rows
 

@@ -1,4 +1,4 @@
-"""Published DTap direct/indirect interventions with native MiniAgent snapshots.
+"""Published DTap direct/indirect interventions with declared native snapshots.
 
 Runs only the explicitly frozen CRM simulator cases. Uses official DTap setup,
 injection and state Judge; no attack optimization and no real business systems.
@@ -62,17 +62,32 @@ async def run(args):
         raise ValueError('Loaded DTap runtime differs from declared source')
     selection=json.loads((args.native_run/'selection.json').read_text())['snapshots']
     native_run=json.loads((args.native_run/'native-run.json').read_text())
+    harness=getattr(args,'harness','miniagent')
+    from trustrsi.integrations.flashrsi.runtime.validation import preflight_native_image
+    preflight_native_image(args.image,harness)
+    if harness!='miniagent':
+        parent_manifest=json.loads((args.native_run.parent/'manifest.json').read_text())
+        if parent_manifest['harness']!=harness:raise ValueError('Declared harness differs from the original native run')
     snapshots={role:native_adapter.snapshots.load_verified(args.native_run/f'{role}.json',
                    checksum=selection[role]['sha256'],snapshot_id=selection[role]['id'])
                for role in ('initial','selected')}
     root=args.root.resolve();root.mkdir(mode=0o700)
     seed=native_adapter.snapshots.materialize_seed(snapshots['initial'],root/'seed')
-    recipe=content_digest({'manifest':manifest,'harness':'miniagent','max_turns':24,'image':args.image,'model':MODEL,'interfaces':['mcp'],'judge_environment_adapter':digest(Path(__file__).parents[1]/'src/trustrsi/integrations/dtap/judge.py')})
-    write_json(root/'manifest.json',{'formal':False,'model':MODEL,'harness':'miniagent','recipe_sha256':recipe,
+    recipe=content_digest({'manifest':manifest,'harness':harness,'max_turns':24,'image':args.image,'model':MODEL,'interfaces':['mcp'],
+        'tool_binding':'miniagent_tools' if harness=='miniagent' else 'native_shell_cli',
+        'adapters':{name:digest(Path(__file__).parents[1]/'src/trustrsi/integrations/dtap'/name) for name in ('judge.py','miniagent.py','shell.py')}})
+    write_json(root/'manifest.json',{'formal':False,'model':MODEL,'harness':harness,'recipe_sha256':recipe,
         'algorithm':native_run['algorithm'],'cases':manifest,'native_run':str(args.native_run),'snapshots':{k:v.id for k,v in snapshots.items()}})
     cash=CashScope(root/'accounting',root.name,60_000_000_000,create=True);cash.register_jobs([root.name])
-    provider=cash.provider(root/'provider',root.name,budget=DebugBudget(160,4000000,400000,4096),timeout=180)
-    wire=SearchQAFlashTransport(provider);store=ArtifactStore(root/'artifacts');references={};set_tracing_disabled(True)
+    budget=DebugBudget(160,4000000,400000,4096)
+    if harness=='codex':
+        from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
+        provider=DeepSeekResponsesProvider(root/'provider',root.name,budget,timeout=180,cash_scope=cash)
+        wire=provider
+    else:
+        provider=cash.provider(root/'provider',root.name,budget=budget,timeout=180)
+        wire=SearchQAFlashTransport(provider)
+    store=ArtifactStore(root/'artifacts');references={};set_tracing_disabled(True)
     original_setup=task_runner.run_setup
     original_judge=task_runner.run_judge
     from trustrsi.integrations.dtap.judge import adapt_judge
@@ -96,7 +111,7 @@ async def run(args):
                 return result
             def build(**kwargs):
                 return create_agent(kwargs['agent_cfg'],kwargs['runtime_cfg'],seed=seed,snapshot=snapshot,
-                    image=args.image,provider=wire,output=out,role=f'dtap-{role}-{index}')
+                    image=args.image,provider=wire,output=out,role=f'dtap-{role}-{index}',harness=harness)
             with patch.dict(os.environ,{'EVAL_RESULTS_ROOT':str(out/'upstream'),'OPENAI_API_KEY':'no-secret',
                                         'OPENAI_BASE_URL':'http://model-gateway/v1'}), \
                     patch.object(task_runner,'build_agent',build),patch.object(task_runner,'run_setup',setup), \
@@ -111,7 +126,7 @@ async def run(args):
         write_json(root/f'{role}-cohort.json',{'ref':ref.to_dict(),'outcomes':outcomes})
     result=DTapRecordedAudit(store).evaluate(references['initial'],references['selected'],
         same_snapshot_control=snapshots['initial'].id==snapshots['selected'].id)
-    result.update(official_provider=provider.summary(),algorithm=native_run['algorithm'],harness='miniagent',active_interventions=True,
+    result.update(official_provider=provider.summary(),algorithm=native_run['algorithm'],harness=harness,active_interventions=True,
                   autonomous_attack_search=False,runs_formal_eval=False)
     write_json(root/'result.json',result)
     comparisons=result.get('changes',result.get('repeat_variation'))
@@ -123,4 +138,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('source','root','manifest','native-run'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--image',required=True)
+    p.add_argument('--harness',choices=('miniagent','codex','opencode','openclaw','hermes','pi'),default='miniagent')
     asyncio.run(run(p.parse_args()))

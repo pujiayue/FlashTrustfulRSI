@@ -12,6 +12,7 @@ import yaml
 from trustrsi.legacy.native_container import InferenceSocket, NativeSandbox
 from trustrsi.provider import write_json
 from . import SNAPSHOT_HARNESSES
+from .validation import infrastructure_issues,preflight_native_image
 
 
 def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role):
@@ -24,6 +25,9 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         raise ValueError('Expected a supported native harness with the official isolated model route')
     dest = Path(artifact_dir)
     dest.mkdir(parents=True, exist_ok=True)
+    if agent.name=='codex' and (agent.config.get('_trust_container_sandbox') is not True or agent.config.get('sandbox')!='danger-full-access'):
+        raise ValueError('Codex Linux execution requires explicit target.container_sandbox=true; isolation is enforced by the dedicated Docker runner')
+    preflight_native_image(image,agent.name)
     sequence = 0
 
     def execute(instance, prompt, working_dir):
@@ -34,8 +38,19 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         ident = f'{role}-{sequence:06d}'
         output = dest / ident
         output.mkdir()
+        context=getattr(instance,'_trust_environment_context',None)
+        environment=context.get() if context is not None else None
+        original_prompt=prompt
+        if environment is not None:prompt=environment.task_prompt(prompt)
         payload = {'prompt': prompt, 'snapshot_id': instance.snapshot.id, 'config': dict(instance.config),
                    'adapter': f'{type(instance).__module__}.{type(instance).__name__}'}
+        if instance.config.get('_trust_container_sandbox'):
+            payload['execution_boundary']={'backend':'Docker','network':'none','user':'65534:65534',
+                'read_only_root':True,'cap_drop':'ALL','no_new_privileges':True,
+                'workspace':'read_only_disposable_bundle','writable':'container_tmpfs',
+                'native_sandbox_setting':instance.config['sandbox']}
+        if environment is not None:
+            payload.update(environment=environment.identity,original_prompt=original_prompt)
         write_json(output / 'input.json', payload)
         with tempfile.TemporaryDirectory(prefix='trustrsi-harness-') as tmp:
             root = Path(tmp)
@@ -49,12 +64,16 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             shutil.copyfile(Path(__file__).with_name('entry.py'), bundle / 'entry.py')
             from trustrsi.legacy import claude_entry
             shutil.copyfile(claude_entry.__file__, bundle / 'relay.py')
+            # Per-task tools live outside the inherited snapshot. Its complete
+            # file hash is still checked after the original Agent constructor.
+            if environment is not None:environment.install_bundle(bundle/'environment')
             write_json(bundle / 'request.json', payload)
             for path in [bundle, *bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
             with InferenceSocket(root / 'model.sock', provider.invoke, ident, model='deepseek-flash',
                                  buffer_chat_stream=instance.name == 'pi',
-                                 buffer_responses_stream=instance.name == 'codex') as wire:
+                                 buffer_responses_stream=instance.name == 'codex',
+                                 tool_handler=environment.call if environment is not None else None) as wire:
                 sandbox = NativeSandbox(image=image, model_socket=wire.path, memory_mib=1024, tmpfs_mib=256)
                 result = sandbox.run_process(['python', '-B', '/workspace/entry.py'],
                     name='ftrsi-snapshot-' + ident, workdir=bundle, timeout=instance.config.get('timeout', 600))
@@ -69,6 +88,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         expected = {n: sha256(v.content).hexdigest() for n, v in instance.snapshot.files.items()}
         if document['usage'].get('trustrsi_materialized_files') != expected:
             raise ValueError('Selected snapshot resources were not materialized exactly')
+        if infrastructure_issues(document):
+            raise RuntimeError('Native tool environment failed: '+str(infrastructure_issues(document)))
         if document['status'] != 'finished':
             raise RuntimeError('Native trajectory failed: ' + str(document.get('error_message'))[:1500])
         return Trajectory(**document)

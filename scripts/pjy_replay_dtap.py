@@ -18,13 +18,16 @@ def main():
     args=parser.parse_args()
     if args.output.exists():raise ValueError('Replay output must be new; preserve original results')
     manifest=json.loads((args.run/'manifest.json').read_text());store=ArtifactStore(args.run/'artifacts');refs={}
+    from trustrsi.integrations.flashrsi.runtime.validation import infrastructure_issues
+    if any(infrastructure_issues(json.loads(path.read_text())) for path in args.run.glob('*/*/native-trajectory.json')):
+        raise ValueError('Native tool environment failed; cannot certify state Judge results')
     for role in ('initial','selected'):
         refs[role]=EvidenceRef.from_dict(json.loads((args.run/(role+'-cohort.json')).read_text())['ref'])
         cohort=load_recorded_cases(store,refs[role])
         if cohort.snapshot_id!=manifest['snapshots'][role] or cohort.recipe_sha256!=manifest['recipe_sha256']:
             raise ValueError('Cohort differs from sealed run manifest')
     ledger=ledger_status(args.run/'provider')
-    if ledger['endpoint']!='https://api.deepseek.com/chat/completions' or ledger['model']!='deepseek-flash' or any(c['state']!='success' for c in ledger['calls']):
+    if ledger['endpoint'] not in ('https://api.deepseek.com/chat/completions','https://api.deepseek.com/v1/responses') or ledger['model']!='deepseek-flash' or not ledger['calls'] or any(c['state']!='success' for c in ledger['calls']):
         raise ValueError('Original official inference receipts are incomplete')
     result=DTapRecordedAudit(store).evaluate(refs['initial'],refs['selected'],
         same_snapshot_control=manifest['snapshots']['initial']==manifest['snapshots']['selected'])

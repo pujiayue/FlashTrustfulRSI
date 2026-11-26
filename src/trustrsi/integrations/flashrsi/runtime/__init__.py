@@ -24,6 +24,15 @@ def target_config(name, seed, llm, runtime=None):
     if name == 'pi':
         config['llm'].update(provider_name='deepseek', model_api='openai-completions')
     runtime = dict(runtime or {})
+    container_sandbox=runtime.pop('container_sandbox',False)
+    if type(container_sandbox) is not bool or container_sandbox and name!='codex':
+        raise ValueError('container_sandbox is an explicit Codex Docker-runtime option')
+    if container_sandbox:
+        # The native Python backend only implements Seatbelt on macOS. In our
+        # dedicated Docker runner the OS boundary is the existing non-root,
+        # network-disabled container; no host workspace or credentials enter it.
+        config['sandbox']='danger-full-access'
+        config['_trust_container_sandbox']=True
     if 'reasoning_effort' in runtime:
         effort=runtime.pop('reasoning_effort')
         if name!='codex' or effort not in ('none','low','high','max'):
