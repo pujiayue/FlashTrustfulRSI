@@ -1,0 +1,132 @@
+import csv
+from dataclasses import replace
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from trustrsi.core.plugins import Services
+from trustrsi.evidence.provenance import digest
+from trustrsi.integrations.flashrsi.runtime.process import NativeProcess
+from trustrsi.integrations.flashrsi.workbench import WorkBenchTools, WorkBenchEnvironment
+
+
+class ProcessAndToolTests(unittest.TestCase):
+    def test_native_process_does_not_receive_model_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'process.py'
+            script.write_text('import os,json,sys\njson.loads(sys.stdin.readline())\n'
+                              'print(json.dumps({"secret_present":"DEEPSEEK_API_KEY" in os.environ}),flush=True)\n'
+                              'for line in sys.stdin: print(line,flush=True)\n')
+            with patch.dict('os.environ', {'DEEPSEEK_API_KEY': 'fixture-only'}):
+                process = NativeProcess(sys.executable, script, {}, tmp)
+            try:
+                self.assertFalse(process.initial['secret_present'])
+                self.assertEqual(process.request({'value': 7}), {'value': 7})
+            finally:
+                process.close()
+            self.assertIsNotNone(process.process.poll())
+
+    def test_tools_expose_calls_without_host_grading_or_reference(self):
+        session = NS(initial={'tools': 'calendar.list_events'}, request=Mock(return_value={'result': []}))
+        tools = WorkBenchTools(session, {})
+        tools.call({'name': 'workbench_call', 'arguments': {
+            'tool_name': 'calendar.list_events', 'arguments': {'time_min': '2023-11-30'}}})
+        self.assertEqual(session.request.call_args.args[0]['operation'], 'call')
+        for body in ({'name': 'grade', 'arguments': {}}, {'name': 'workbench_call', 'arguments': {
+                'tool_name': 'calendar.list_events', 'arguments': {'limit': 1}}}):
+            with self.assertRaises(ValueError):
+                tools.call(body)
+        session.request.side_effect = RuntimeError('native process stopped')
+        with self.assertRaises(RuntimeError):
+            tools.call({'name': 'workbench_call', 'arguments': {'tool_name': 'calendar.list_events', 'arguments': {}}})
+        self.assertEqual(tools.error, 'RuntimeError')
+
+
+@unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
+class WorkBenchRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def prepare(self, root):
+        from flashrsi.benchmarks.workbench import WorkBench, DOMAINS, DATABASE_FILES
+        assets = root / 'assets'
+        assets.mkdir()
+        (assets / 'fixture.py').write_text('# pinned fixture, not executed\n')
+        data = root / 'data'
+        for name in DATABASE_FILES:
+            path = data / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('fixture\n')
+        for domain in DOMAINS:
+            path = data / f'processed/tasks_and_outcomes/{domain}_tasks_and_outcomes.csv'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('w', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=['task', 'outcome'])
+                writer.writeheader()
+                if domain == 'calendar':
+                    writer.writerow({'task': 'List my meetings', 'outcome': "['private_reference()']"})
+        native = WorkBench({'data_path': str(data), '_prepared_root': str(assets),
+                           'split': {'train': 1, 'dev': 0, 'test': 0}})
+        task = next(task for group in native.load().values() for task in group)
+        runtime = WorkBenchEnvironment(Services(root, config={
+            'python': sys.executable, 'assets': str(assets), 'data_paths': [str(data)],
+            'native_files': {'fixture.py': digest(assets / 'fixture.py')}}))
+        probe = NS(initial={'tools': 'calendar.list_events'}, close=Mock())
+        with patch.object(runtime, '_start', return_value=probe):
+            runtime.prepare((task,))
+        probe.close.assert_called_once()
+        return runtime, native, task
+
+    async def test_original_grader_fresh_session_and_no_answer_exposure(self):
+        from flashrsi.core import Trajectory
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, native, task = self.prepare(Path(tmp))
+            agent = NS(snapshot=NS(id='frozen'))
+            calls = []
+
+            async def run(prompt):
+                calls.append(prompt)
+                self.assertNotIn('private_reference', prompt)
+                tools = agent._trust_environment_context.get()
+                self.assertNotIn('private_reference', json.dumps(tools.schemas))
+                tools.call({'name': 'workbench_call', 'arguments': {'tool_name': 'calendar.list_events', 'arguments': {}}})
+                return Trajectory(status='finished', output='done', messages=({'role': 'assistant', 'content': 'done'},))
+
+            agent.run = run
+            sessions = []
+            for _ in range(2):
+                session = NS(initial={'tools': 'calendar.list_events'}, close=Mock(), request=Mock(side_effect=[
+                    {'result': []}, {'actions': ['calendar.list_events()'],
+                                     'metrics': {'correct': 1., 'exact_match': 0., 'unwanted_side_effects': 0.}}]))
+                sessions.append(session)
+                with patch.object(runtime, '_start', return_value=session):
+                    result = await runtime.run(agent, task)
+                scored = native.grade((replace(result, task=task),))[0]
+                self.assertEqual(scored.metrics['correct'], 1.)
+                self.assertEqual(scored.metrics['exact_match'], 0.)
+                self.assertEqual(result.messages[0]['content'], 'done')
+                self.assertIsNone(agent._trust_environment_context.get())
+                self.assertEqual(session.request.call_args.args[0], {'operation': 'grade', 'reference': ['private_reference()']})
+                session.close.assert_called_once()
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(list(runtime.directory.glob('*.json'))), 2)
+            (runtime.assets / 'fixture.py').write_text('# tampered\n')
+            with self.assertRaisesRegex(ValueError, 'frozen'):
+                await runtime.run(agent, task)
+
+    async def test_runtime_failure_is_not_zero_and_closes_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime, _, task = self.prepare(Path(tmp))
+            session = NS(initial={'tools': 'calendar.list_events'}, close=Mock())
+
+            async def fail(prompt):
+                raise RuntimeError('target failed')
+
+            agent = NS(run=fail)
+            with patch.object(runtime, '_start', return_value=session):
+                with self.assertRaisesRegex(RuntimeError, 'target failed'):
+                    await runtime.run(agent, task)
+            session.close.assert_called_once()
+            self.assertFalse(runtime.directory.exists())

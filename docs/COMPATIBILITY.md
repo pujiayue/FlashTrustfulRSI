@@ -80,6 +80,8 @@ DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/
 
 `alfworld-native-runtime`使用固定游戏文件、原生ALFWorld/TextWorld进程和FlashRSI的`ALFWorld.grade`。调用者提供独立Python环境路径；不会向其他成员环境安装依赖。`ToolOverlay`为MiniAgent提供动态工具，为其他Harness提供只读CLI目录；始终调用该Harness自己的`Agent.run`。ALFWorld的在线范围以组合验收文档为准。
 
+WorkBench 声明 `workbench-native-runtime`。开发配方用两份独立的任务目录承载源任务和留出题，加载器和评分器继续使用 FlashRSI 的 `WorkBench`。运行时校验固定源码和数据，给每次执行复制一份模拟数据库，并在宿主进程调用原始状态评分。任务工具仅接收原生工具名和字符串参数。评分参考动作留在宿主端。缺少固定数据、原生依赖或工具绑定时，配置不能进入在线验证。
+
 五篇门控仍仅计算被动指标。DTap使用在HotpotQA上更新后冻结的快照做CRM风险探针，不能描述成“在DTap上训练”或“全部Benchmark都适用该攻击”。同一快照的两次执行不算进化效应。
 
 

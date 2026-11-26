@@ -2,12 +2,9 @@
 import asyncio
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
-import queue
 import subprocess
 from tempfile import TemporaryDirectory
-import threading
 
 from trustrsi.core.plugins import PluginSpec
 from trustrsi.evidence.provenance import digest
@@ -15,32 +12,8 @@ from trustrsi.integrations.flashrsi.runtime.tools import ToolOverlay, run_with_t
 from trustrsi.provider import write_json
 
 
-class NativeSession:
-    """One credential-free author environment process; no model-generated code."""
-    def __init__(self, python, script, setup, directory):
-        self.process=subprocess.Popen([str(python),'-I','-B',str(script)],cwd=directory,
-            env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMP','TEMP','LANG')},
-            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
-        self.responses=queue.Queue()
-        def read():
-            for line in self.process.stdout:self.responses.put(line)
-            self.responses.put(None)
-        self.reader=threading.Thread(target=read,daemon=True);self.reader.start()
-        try:self.initial=self.request(setup)
-        except BaseException:self.close();raise
-
-    def request(self, value):
-        self.process.stdin.write(json.dumps(value)+'\n');self.process.stdin.flush()
-        line=self.responses.get(timeout=120)
-        if line is None:raise RuntimeError('Native ALFWorld process stopped')
-        return json.loads(line)
-
-    def close(self):
-        try:self.process.stdin.close()
-        except OSError:pass
-        try:self.process.wait(timeout=5)
-        except subprocess.TimeoutExpired:self.process.kill();self.process.wait(timeout=5)
-        self.reader.join(timeout=2);self.process.stdout.close()
+# Preserve the existing public name while sharing process ownership/cleanup.
+from trustrsi.integrations.flashrsi.runtime.process import NativeProcess as NativeSession
 
 
 class ALFWorldTools(ToolOverlay):

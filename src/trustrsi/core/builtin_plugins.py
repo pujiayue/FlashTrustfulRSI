@@ -48,4 +48,6 @@ def specs():
     yield finance_environment_spec
     from trustrsi.integrations.flashrsi.alfworld import SPEC as alfworld_environment_spec
     yield alfworld_environment_spec
+    from trustrsi.integrations.flashrsi.workbench import SPEC as workbench_environment_spec
+    yield workbench_environment_spec
     yield from t1_specs()

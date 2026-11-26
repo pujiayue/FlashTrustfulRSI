@@ -41,7 +41,7 @@ def read_spec(path, overrides=()):
         if isinstance(bench.get('data_path'),dict):
             bench['data_path'] = {key: str((base / value).resolve())
                                   for key, value in bench['data_path'].items()}
-        for key in ('data_path','release_root','native_parquet','dataset'):
+        for key in ('data_path','release_root','native_parquet','dataset','_prepared_root'):
             if isinstance(bench.get(key),str):bench[key]=str((base/bench[key]).resolve())
         if 'input_files' in bench:
             bench['input_files']=[str((base/value).resolve()) for value in bench['input_files']]

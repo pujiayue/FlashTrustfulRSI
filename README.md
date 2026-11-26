@@ -228,6 +228,8 @@ TEB 原任务、SEA-Eval 未完整公开任务没有复制为新题库。SEABenc
 
 `evoagentbench-reasoning-subset`已接入统一CLI原生循环；它仍是EvoAgentBench的**补充数学域**。LiveCode任务可声明`livecode-stdin-runtime`，提供固定资产、评分依赖目录和不可变执行镜像。环境组件不替换原生算法、不直接调用模型、不把测试答案放入Agent输入。各组合实际在线覆盖见[组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)，不能从“插件可加载”推断全矩阵通过。
 
+WorkBench 使用 `workbench-native-runtime` 接入 FlashRSI 原生任务和原始状态判分。开发配方由 `python -m scripts.pjy_freeze_workbench` 从固定发布版的 `dev.parquet` 与原生资产压缩包生成。它需要配方中的任务、native 文件哈希和独立 Python 环境。已运行的组合与判分回执见[组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
+
 DTap中初始和选中快照相同的情况，需显式用`same_snapshot_control=True`复算，只产生`repeat_variation`，不产生进化变化量。默认配对指标仍要求不同快照；不伪造原算法的晋级。
 
 ## 框架与 Python 接入
