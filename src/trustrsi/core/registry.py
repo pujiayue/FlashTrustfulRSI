@@ -3,6 +3,7 @@ from dataclasses import asdict
 from importlib.metadata import entry_points
 from importlib.util import find_spec
 from pathlib import Path
+from .applicability import IncompatibleConfiguration
 from .capabilities import check_declarations, unmet_requirements
 from .plugins import PluginSpec, Services
 
@@ -57,7 +58,7 @@ def instantiate(spec, services):
 def create_plugin(name, kind, services):
     spec = discover().get(name)
     if spec is None or spec.kind != kind:
-        raise ValueError(f'Unknown {kind} plugin: {name}')
+        raise IncompatibleConfiguration(name, [f'Unknown {kind} plugin'])
     return instantiate(spec, services)
 
 def preflight(names, capabilities):
@@ -90,7 +91,7 @@ def _passive_plugins(names, directory, component_root, kinds):
     registry=discover();out=[]
     for name in names:
         if name not in registry or registry[name].kind not in kinds:
-            raise ValueError('Plugin is not an admitted passive evaluator: '+name)
+            raise IncompatibleConfiguration(name, ['Plugin is not an admitted passive evaluator'])
         item=instantiate(registry[name], Services(Path(directory),component_root))
         if getattr(item,'name',None)!=name or not callable(getattr(item,'evaluate',None)):
             raise TypeError('Metric factory violated evaluator contract')

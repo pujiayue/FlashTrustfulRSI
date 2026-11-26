@@ -1,5 +1,7 @@
 """Resolve and instantiate native algorithms while leaving selection native."""
 
+from trustrsi.core.applicability import IncompatibleConfiguration
+
 from .compatibility import native_registry
 
 
@@ -11,7 +13,10 @@ class AlgorithmAdapter:
         return native_registry('_ALGORITHMS', self._runner)
 
     def create(self, name, config, *, target, worker, benchmark):
-        return self.registry()[name](config, target=target, worker=worker, benchmark=benchmark)
+        registry = self.registry()
+        if name not in registry:
+            raise IncompatibleConfiguration(name, ['Unknown native FlashRSI algorithm'])
+        return registry[name](config, target=target, worker=worker, benchmark=benchmark)
 
     @staticmethod
     def editable_scope(algorithm):

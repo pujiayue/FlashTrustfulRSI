@@ -42,6 +42,7 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
                 raise ValueError('Cached audit native metrics changed')
         else:
             target = target_factory(key)
+            native_adapter.harnesses.require_environment(target, tasks)
             if (any(target is other for other in targets) or
                     native_adapter.snapshots.identity(target.snapshot) != native_adapter.snapshots.identity(initial)):
                 raise ValueError('Every audit execution requires a fresh target from the native seed')

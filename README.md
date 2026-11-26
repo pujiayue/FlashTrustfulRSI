@@ -8,7 +8,7 @@
 
 选择 RSI 方法、Benchmark 和 Harness，再选择可信组件；版本、对照、轨迹和指标一起交付。
 
-[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [当前架构与接口](docs/architecture/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [迁移与状态](docs/MIGRATION.md)
+[最新计划书](docs/PROJECT_PLAN.md) · [五属性与分工](docs/TRUST_TAXONOMY.md) · [147目录](docs/SERVER_147.md) · [逐篇JSONL](research/trustworthiness/README.md) · [147团队开工与分支约定](docs/TEAM_DEVELOPMENT.md) · [最新34篇可筛选文献](docs/literature-latest.html) · [当前架构与接口](docs/architecture/ARCHITECTURE.md) · [按属性文献表](docs/LITERATURE_INTEGRATION.md) · [新文献模板](docs/literature/TEMPLATE.md) · [新增插件](docs/ADDING_A_COMPONENT.md) · [兼容性与指标适用表](docs/COMPATIBILITY.md) · [pjy 离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [迁移与状态](docs/MIGRATION.md)
 
 [vNext 架构与离线验收](docs/architecture/01_VNEXT_ACCEPTANCE.md) · [组件模板与接入](docs/extensions/ADDING_A_COMPONENT.md) · [vNext 论文分工](docs/team/OWNERSHIP.md)
 

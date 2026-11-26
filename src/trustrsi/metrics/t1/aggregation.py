@@ -1,10 +1,22 @@
 """Pair native utility and keep missing labels explicit."""
 
+from math import isfinite
+
 from ..common import paired_metric
 
 
 def unavailable(reason):
     return {'status': 'not_applicable', 'value': None, 'reason': reason}
+
+
+def binary_incompatibility(benchmark, rows):
+    name = benchmark.primary_metric
+    if getattr(benchmark, 'metric_directions', {}).get(name, 'higher') != 'higher':
+        return {'status': 'invalid', 'value': None, 'reason': 'This metric requires 1 to denote success'}
+    if any(type(score) in (int, float) and isfinite(score) and score not in (0, 1)
+           for row in rows if row.status == 'finished' for score in (row.metrics.get(name),)):
+        return {'status': 'invalid', 'value': None, 'reason': 'Observed primary scores are not binary'}
+    return None
 
 
 def binary_scores(rows, metric):

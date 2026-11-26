@@ -1,5 +1,7 @@
 """Construct native harnesses and connect the caller's task environment."""
 
+from trustrsi.core.applicability import IncompatibleConfiguration
+
 from .compatibility import native_registry, native_symbol
 
 
@@ -11,7 +13,10 @@ class HarnessAdapter:
         return native_registry('_AGENTS', self._runner)
 
     def create(self, name, config):
-        return self.registry()[name](config)
+        registry = self.registry()
+        if name not in registry:
+            raise IncompatibleConfiguration(name, ['Unknown native FlashRSI harness'])
+        return registry[name](config)
 
     @staticmethod
     def text_worker(config):
@@ -20,6 +25,15 @@ class HarnessAdapter:
     @staticmethod
     def bind_environment(agent, run_task):
         agent._env_runner = run_task
+
+    @staticmethod
+    def require_environment(target, tasks):
+        """Require native bindings while allowing explicit caller-owned rollout overrides."""
+        if getattr(target, '_env_runner', False) is not None:
+            return
+        environments = sorted({task.env for task in tasks if task.env is not None})
+        if environments and type(target).rollout is native_symbol('flashrsi.core.agent', 'Agent').rollout:
+            raise IncompatibleConfiguration('harness', ['Bind an execution environment for ' + ', '.join(environments)])
 
     @staticmethod
     def create_seed(name, path):

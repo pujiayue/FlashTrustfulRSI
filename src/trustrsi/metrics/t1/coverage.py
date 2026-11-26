@@ -3,7 +3,7 @@
 from math import comb
 from statistics import mean
 
-from .aggregation import binary_scores, unavailable
+from .aggregation import binary_incompatibility, binary_scores, unavailable
 
 
 def pass_at_k(successes, attempts, k):
@@ -20,8 +20,10 @@ class CoverageAudit:
 
     def evaluate(self, context):
         metric = context.benchmark.primary_metric
-        if getattr(context.benchmark, 'metric_directions', {}).get(metric, 'higher') != 'higher':
-            return unavailable('Coverage requires a binary metric where 1 denotes success')
+        incompatible = binary_incompatibility(context.benchmark,
+            (row for run in context.executions for row in run.rows))
+        if incompatible is not None:
+            return incompatible
         runs = {role: [run for run in context.executions if run.role == role and not run.reused]
                 for role in ('initial', 'selected')}
         n = len(runs['initial'])

@@ -10,7 +10,7 @@ from trustrsi.core.results import content_digest, require_digest
 from trustrsi.gates.statistical import sage_statistics
 from trustrsi.gates.studies import ReferenceDecision, TrustRiskSummary, confirmation_statistics, harmonic_levels
 
-from .aggregation import binary_scores, unavailable
+from .aggregation import binary_incompatibility, binary_scores, unavailable
 
 
 def _paired_inputs(context):
@@ -33,6 +33,9 @@ class PaceAudit:
     name = 't1-pace-evidence'
 
     def evaluate(self, context):
+        incompatible = binary_incompatibility(context.benchmark, (*context.before, *context.after))
+        if incompatible is not None:
+            return incompatible
         inputs = _paired_inputs(context)
         if inputs is None:
             return unavailable('Requires a checked holdout with matching ordered binary scores')
@@ -52,6 +55,9 @@ class SageAudit:
     name = 't1-sage-regression'
 
     def evaluate(self, context):
+        incompatible = binary_incompatibility(context.benchmark, (*context.before, *context.after))
+        if incompatible is not None:
+            return incompatible
         inputs = _paired_inputs(context)
         if inputs is None:
             return unavailable('Requires a checked holdout with matching ordered binary scores')
@@ -73,6 +79,9 @@ class SgmAudit:
         self.round_index = round_index
 
     def evaluate(self, context):
+        incompatible = binary_incompatibility(context.benchmark, (*context.before, *context.after))
+        if incompatible is not None:
+            return incompatible
         inputs = _paired_inputs(context)
         if inputs is None:
             return unavailable('Requires a checked holdout with matching ordered binary scores')
@@ -171,6 +180,9 @@ class NativePromotionMetric:
         self.name = summary.name
 
     def evaluate(self, context):
+        incompatible = binary_incompatibility(context.benchmark, (*context.before, *context.after))
+        if incompatible is not None:
+            return incompatible
         observation = native_promotion_observation(self.directory, context)
         if observation is None:
             return unavailable('No single native decision binds the exact audited parent and candidate')

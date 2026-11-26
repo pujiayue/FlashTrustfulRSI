@@ -5,6 +5,27 @@ def main():
     if sys.argv[1:2] == ['plugin']:
         from .developer.scaffold import main as plugin_main
         raise SystemExit(plugin_main(sys.argv[2:]))
+    if sys.argv[1:2] == ['compatibility']:
+        from pathlib import Path
+        from .core.applicability import MODES, check_compatibility
+        parser = argparse.ArgumentParser(prog='trustrsi compatibility')
+        parser.add_argument('component')
+        parser.add_argument('--algorithm')
+        parser.add_argument('--benchmark')
+        parser.add_argument('--harness')
+        parser.add_argument('--primary-metric')
+        parser.add_argument('--mode', choices=sorted(set(MODES.values())))
+        parser.add_argument('--max-steps', type=int)
+        parser.add_argument('--capabilities', type=Path)
+        args = parser.parse_args(sys.argv[2:])
+        result = check_compatibility(args.component, mode=args.mode, algorithm=args.algorithm,
+                                     benchmark=args.benchmark, harness=args.harness,
+                                     primary_metric=args.primary_metric, max_steps=args.max_steps,
+                                     capabilities=json.loads(args.capabilities.read_text()) if args.capabilities else None)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if result['status'] == 'invalid':
+            raise SystemExit(2)
+        return
     if sys.argv[1:2] == ['compose']:
         from .experiments.commands import main as compose_main
         return compose_main(sys.argv[2:])

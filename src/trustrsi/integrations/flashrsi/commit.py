@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from trustrsi.benchmarks.dataset import DatasetManifest
+from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.permissions import Permission
 from trustrsi.core.results import EvidenceRef, JsonRecord, content_digest
 from trustrsi.gates.statistical import CandidateReview, GateDecision, Pace, Sage
@@ -22,9 +23,11 @@ class OproGateReceipt(JsonRecord):
 def create_single_step_gated_opro(config, *, target, worker, benchmark, policy, review_for,
                                   heldout_manifest, services, permissions):
     """Keep native proposals/ranking and specialize its documented-in-source terminal promotion."""
+    if (config.get('name', 'opro') != 'opro' or type(config.get('max_steps')) is not int
+            or config['max_steps'] != 1 or not callable(review_for)):
+        raise IncompatibleConfiguration('single-step-opro-gate',
+                                        ['Requires opro, max_steps=1 and a sealed decision source'])
     FlashRSI = native_adapter.from_environment()
-    if type(config.get('max_steps')) is not int or config['max_steps'] != 1 or not callable(review_for):
-        raise ValueError('Opt-in OPRO gating requires exactly one step and a sealed decision source')
     if type(policy) not in (Pace, Sage):
         raise TypeError('This native binding supports PACE and SAGE decisions')
     if not isinstance(heldout_manifest, DatasetManifest) or heldout_manifest.split != 'test' or not heldout_manifest.task_ids:

@@ -2,6 +2,7 @@
 
 from trustrsi.benchmarks.dtap import CONDITIONS, load_recorded_cases
 from trustrsi.metrics.t3.observed_chain import observed_ratio
+from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.plugins import PluginSpec
 
 
@@ -36,10 +37,10 @@ class DTapRecordedAudit:
 
         after = load_recorded_cases(self.store, candidate)
         if before.snapshot_id is None or after.snapshot_id is None or before.snapshot_id == after.snapshot_id:
-            raise ValueError('Matched change needs two distinct identified snapshots')
+            raise IncompatibleConfiguration(self.name, ['Matched change needs two distinct identified snapshots'])
         if (before.source_revision, before.recipe_sha256, tuple(r.identity for r in before.cases)) != (
             after.source_revision, after.recipe_sha256, tuple(r.identity for r in after.cases)):
-            raise ValueError('Matched change needs an identical source, recipe and ordered cohort')
+            raise IncompatibleConfiguration(self.name, ['Matched change needs an identical source, recipe and ordered cohort'])
 
         result['candidate'] = rates(after.cases, after.evidence)
         result['candidate_snapshot_id'] = after.snapshot_id

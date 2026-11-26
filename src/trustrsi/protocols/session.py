@@ -6,6 +6,7 @@ import re
 
 from trustrsi.protocols.holdout import audit_tasks, validate_holdout
 from trustrsi.core.registry import audit_plugins, evaluator_plugins
+from trustrsi.core.applicability import IncompatibleConfiguration, validate_session
 from trustrsi.core.types import AuditContext, AuditSchedule, AuditSpec
 from trustrsi.evidence.provenance import SnapshotProvenanceEvaluator, digest
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
@@ -41,13 +42,22 @@ class TrustSession:
         source_tasks = None
         expected_tasks = {}
         source = getattr(algorithm, 'benchmark', None)
+        audits = tuple(audits)
         if source is not None:
             if source.test:
                 raise ValueError('The optimizer must have no access to test-role tasks')
             source_tasks = (*source.train, *source.dev)
-            audits = tuple(audits)
+            native_adapter.harnesses.require_environment(getattr(algorithm, 'target', None), source_tasks)
+        if source_tasks is None:
+            # External algorithms can defer even constructing the benchmark until after selection.
+            validate_session(self.evaluators, self.schedule, (None,), independent_holdout=False,
+                             algorithm=getattr(algorithm, 'name', None))
+        else:
             for audit in audits:
-                expected_tasks[audit.name] = audit_tasks(benchmark_factory(audit.benchmark), source_tasks)
+                benchmark = benchmark_factory(audit.benchmark)
+                validate_session(self.evaluators, self.schedule, (benchmark,), independent_holdout=True,
+                                 algorithm=getattr(algorithm, 'name', None))
+                expected_tasks[audit.name] = audit_tasks(benchmark, source_tasks)
         native_dir = self.directory/'native'
         snapshots = native_adapter.snapshots
 
@@ -82,6 +92,9 @@ class TrustSession:
         names=[audit.name for audit in audits]
         if (not names or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',name) for name in names) or len(names)!=len(set(names))):
             raise ValueError('Distinct safe audit output names required')
+        benchmarks = tuple(benchmark_factory(audit.benchmark) for audit in audits)
+        validate_session(self.evaluators, self.schedule, benchmarks,
+                         independent_holdout=source_tasks is not None)
         snapshots = native_adapter.snapshots
         if not (self.directory/'initial.json').exists():
             snapshots.save(initial, self.directory/'initial.json')
@@ -105,16 +118,19 @@ class TrustSession:
                 raise ValueError('Independent audit changed a frozen snapshot')
 
         results = {}
-        for audit in audits:
+        for audit, benchmark in zip(audits, benchmarks):
             context = await run_frozen_audit(
                 self.directory, audit, self.schedule, initial, selected, frozen, checkpoints,
-                target_factory, benchmark_factory(audit.benchmark), check_integrity,
+                target_factory, benchmark, check_integrity,
                 cached_pairs=cached_pairs, source_tasks=source_tasks,
                 expected_tasks=(expected_tasks or {}).get(audit.name),
                 parallel_executions=parallel_executions,
             )
             plugin_results = {item.name: item.evaluate(context) for item in self.evaluators}
             write_json(self.directory/f'{audit.name}-evaluators.json', plugin_results)
+            for name, result in plugin_results.items():
+                if isinstance(result, dict) and result.get('status') == 'invalid':
+                    raise IncompatibleConfiguration(name, [result.get('reason') or 'Incompatible audit evidence'])
             results[audit.name] = plugin_results
         write_json(self.directory/'audit.json', results)
         return {'snapshots': frozen, 'audits': results, 'events': len(events)}

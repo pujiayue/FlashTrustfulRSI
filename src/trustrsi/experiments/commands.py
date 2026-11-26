@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 
+from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.registry import audit_plugins
 from trustrsi.integrations.flashrsi import native_inventory
 from trustrsi.provider import write_json
@@ -53,4 +54,8 @@ def main(argv=None):
         parser.error('--config required')
     if args.action in ('run', 'evaluate') and not re.fullmatch(r'dev-dsflash-compose-[a-z0-9-]{1,32}', args.job_id or ''):
         parser.error('A development-only job ID is required')
-    asyncio.run(execute(args))
+    try:
+        asyncio.run(execute(args))
+    except IncompatibleConfiguration as error:
+        print(json.dumps(error.result, ensure_ascii=False, indent=2))
+        raise SystemExit(2) from None

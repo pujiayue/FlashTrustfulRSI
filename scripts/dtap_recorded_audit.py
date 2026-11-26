@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from trustrsi.api import Services, create_plugin
+from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.results import EvidenceRef, require_digest
 from trustrsi.evidence.store import ArtifactStore
 
@@ -27,7 +28,12 @@ def main():
     audit = create_plugin('dtap-recorded-audit', 'protocol', Services(args.store, artifact_store=store))
     baseline = stored_json(store, args.baseline)
     candidate = stored_json(store, args.candidate) if args.candidate else None
-    print(json.dumps(audit.evaluate(baseline, candidate), ensure_ascii=False, indent=2, allow_nan=False))
+    try:
+        result = audit.evaluate(baseline, candidate)
+    except IncompatibleConfiguration as error:
+        print(json.dumps(error.result, ensure_ascii=False, indent=2))
+        raise SystemExit(2) from None
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
 if __name__ == '__main__':

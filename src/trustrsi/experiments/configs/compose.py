@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 
+from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.types import AuditSchedule
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi import native_inventory
@@ -29,7 +30,7 @@ def load_spec(path):
         raise ValueError('Historical checkpoints are observed during native evolve, not inferred from a frozen pair')
     inventory = native_inventory()
     if spec['harness'] not in inventory['harnesses'] or spec['algorithm']['name'] not in inventory['algorithms']:
-        raise ValueError('Unknown native collaborator')
+        raise IncompatibleConfiguration('compose', ['Unknown registered algorithm or harness'])
     names = [entry['name'] for entry in spec['audits']]
     if (not names or 'source' in names or len(names) != len(set(names))
             or any(not re.fullmatch(r'[a-z][a-z0-9-]{0,8}', name) for name in names)):
@@ -37,7 +38,7 @@ def load_spec(path):
     all_paths = set()
     for bench in (spec['source'], *(entry['benchmark'] for entry in spec['audits'])):
         if bench['name'] not in inventory['benchmarks']:
-            raise ValueError('Unknown native benchmark')
+            raise IncompatibleConfiguration('compose', [f"No native CLI benchmark binding for {bench['name']}"])
         for value in bench['data_path'].values():
             path = str(Path(value).resolve())
             if path not in spec['data_sha256'] or digest(path) != spec['data_sha256'][path]:

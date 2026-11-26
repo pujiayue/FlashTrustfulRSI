@@ -7,6 +7,7 @@ import re
 import tempfile
 
 from trustrsi.protocols.holdout import validate_holdout
+from trustrsi.core.applicability import IncompatibleConfiguration, validate_session
 from trustrsi.core.registry import audit_plugins
 from trustrsi.core.types import AuditSchedule, AuditSpec
 from trustrsi.evidence.provenance import digest
@@ -19,7 +20,8 @@ from trustrsi.provider import write_json
 def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
-               package / 'protocols/session.py', package / 'metrics/component.py')
+               package / 'protocols/session.py', package / 'metrics/component.py',
+               package / 'core/applicability.py')
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 
 
@@ -60,7 +62,7 @@ async def execute(args):
     runner_path = native_adapter.runner_path()
     harnesses = native_adapter.harnesses
     spec = load_spec(args.config)
-    audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
+    evaluators = audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
     source_bench = create_benchmark(spec['source'])
@@ -72,14 +74,19 @@ async def execute(args):
         raise ValueError('Duplicate source task IDs')
     membership = {'source': {key:[task.task_id for task in rows] for key,rows in source_splits.items()}}
     capability_pools={'source':source_rows}
+    audit_benchmarks = []
     for audit in spec['audits']:
         bench = create_benchmark(audit['benchmark'])
+        audit_benchmarks.append(bench)
         splits = bench.load()
         if not splits['test'] or splits['train'] or splits['dev']:
             raise ValueError('Native audit loader must load only heldout developer tasks')
         validate_holdout(splits['test'], source_rows)
         membership[audit['name']] = [task.task_id for task in splits['test']]
         capability_pools[audit['name']]=tuple(splits['test'])
+    schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
+    validate_session(evaluators, schedule, audit_benchmarks,
+                     independent_holdout=not spec.get('frozen'), algorithm=spec['algorithm']['name'])
     from trustrsi.composition_capabilities import runtime_capabilities
     capabilities=runtime_capabilities(spec,capability_pools)
     budget = DebugBudget(**spec['budget'])
@@ -90,6 +97,8 @@ async def execute(args):
     if (worker_spec.get('type') not in (('none',) if frozen_only else ('llm','miniagent')) or
             worker_spec.keys()-{'type','image','max_turns','timeout','instruction'}):
         raise ValueError('Development workers must be native LLM or isolated MiniAgent')
+    if worker_spec['type'] == 'llm' and spec['algorithm']['name'] not in TEXT_METHODS:
+        raise IncompatibleConfiguration(spec['algorithm']['name'], ['This native algorithm needs an editing worker'])
     if worker_spec['type']=='miniagent' and not re.fullmatch(r'sha256:[0-9a-f]{64}',worker_spec.get('image','')):
         raise ValueError('The directory-editing worker requires its own immutable MiniAgent image')
     if (type(worker_spec.get('max_turns',22)) is not int or not 1<=worker_spec.get('max_turns',22)<=128
@@ -98,14 +107,13 @@ async def execute(args):
     if not isinstance(worker_spec.get('instruction',''),str) or len(worker_spec.get('instruction',''))>8192:
         raise ValueError('Worker instruction must be bounded text')
     checked = native_preflight(spec,source_bench,budget,worker_spec)
-    schedule = AuditSchedule(**spec.get('audit_schedule', {}))
     plan = {**spec, 'job_id':args.job_id, 'runs_formal_eval': False, 'upstream_inventory_counts':
             {key: len(value) for key, value in native_inventory().items()},
             'input_membership':membership,
             'budget_scope':'per transport; Chat and Messages have separate persistent ceilings',
             'total_request_ceiling':budget.requests*(2 if spec['harness']=='claude_code' else 1),
             'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
-                                    + len(schedule.checkpoint_indices) + int(spec.get('frozen_control', False))),
+                                    + len(schedule.checkpoint_indices)),
             'native_runner_sha256': digest(runner_path), 'adapter_sha256': _composition_digest(),
             'resolved_worker':worker_spec,
             'native_preflight':checked, 'runtime_capabilities':capabilities,
@@ -118,7 +126,7 @@ async def execute(args):
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return
     if capabilities['status']!='supported_by_bounded_runtime':
-        raise ValueError('Selected task environment is not bound by this developer runtime: '+json.dumps(capabilities['blockers']))
+        raise IncompatibleConfiguration('compose', [item['code'] for item in capabilities['blockers']])
     if (spec['harness'] not in ('miniagent', 'claude_code') or spec['source'].get('mode') != 'context'
             or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
         raise ValueError('Use native prepared collaborators for an environment-aware Python integration')
@@ -190,8 +198,6 @@ async def execute(args):
                                          cached_pairs=cached or None)
         else:
             if worker_spec['type']=='llm':
-                if spec['algorithm']['name'] not in TEXT_METHODS:
-                    raise ValueError('This native algorithm needs an editing worker')
                 worker = bind_llm(harnesses.text_worker(
                     {'name': 'llm', 'type': 'llm', 'timeout': 180, 'max_retries': 0, 'llm': llm}), wire)
             else:
@@ -218,5 +224,6 @@ async def execute(args):
                    'result': result, 'ledgers': ledgers})
         write_json(directory/'status.json', {'status': 'completed', 'scope': 'development_only'})
     except Exception as exc:
-        write_json(directory/'status.json', {'status': 'failed', 'error_type': type(exc).__name__, 'error': str(exc)})
+        status = 'invalid' if isinstance(exc, IncompatibleConfiguration) else 'failed'
+        write_json(directory/'status.json', {'status': status, 'error_type': type(exc).__name__, 'error': str(exc)})
         raise

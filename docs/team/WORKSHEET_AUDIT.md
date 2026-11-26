@@ -19,12 +19,14 @@
 
 ### 浦嘉越（pjy，15 项）
 
+[逐项离线验收](PJY_OFFLINE_ACCEPTANCE.md) · [RSI 方法、Benchmark、Harness 和指标兼容性](../COMPATIBILITY.md)。
+
 [逐项接入及 DeepSeek Flash 验收](PJY_T1_LIVE_ACCEPTANCE.md) · [LiveCodeBench 与 ALFWorld 原生验收](PJY_T1_NATIVE_DOMAINS.md) · [GDPVal、SWE-bench 与 ALFWorld 反馈错配补验](PJY_T1_NATIVE_FOLLOWUP.md)。五篇门控论文的当前接入走 `metrics/t1/gate_audit.py`，下表仍保留旧的离线门控入口供核对。
 
 | 论文 | 方法或协议入口 | 任务或数据入口 | 读数入口 | 已验范围／缺口 |
 | --- | --- | --- | --- | --- |
 | TEB（Trace Evolution Bench） | src/trustrsi/protocols/session.py::TrustSession.evolve/audit；src/trustrsi/protocols/frozen.py::run_frozen_audit | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/metrics/t1/evolution_validity.py::TransitionAudit.evaluate；src/trustrsi/metrics/t1/aggregation.py::primary_pair/binary_scores | 两版脚本原生已验 |
-| EvoPathBench | src/trustrsi/protocols/session.py::TrustSession._accepted_checkpoints；src/trustrsi/integrations/flashrsi/events.py::EventAdapter.accepted_checkpoints | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/metrics/t1/checkpoints.py::EvoPathAudit.evaluate | 组件已有，金融原始环境未复现 |
+| EvoPathBench | src/trustrsi/protocols/session.py::TrustSession._accepted_checkpoints；src/trustrsi/integrations/flashrsi/events.py::EventAdapter.accepted_checkpoints | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/metrics/t1/checkpoints.py::EvoPathAudit.evaluate | 已离线接通作者冻结金融流、原生 OPRO 与无更新对照。见 [金融验收](PJY_OFFLINE_ACCEPTANCE.md#金融环境开发验收)。 |
 | Fragility | src/trustrsi/protocols/studies/repeatability.py::LoopReceipt.from_session / Repeatability.evaluate | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/protocols/studies/repeatability.py::Repeatability.evaluate；src/trustrsi/metrics/t1/stability.py::score_dispersion | 离线汇总可用 |
 | Rethinking | src/trustrsi/protocols/studies/budget.py::MatchedBudget.evaluate；src/trustrsi/protocols/retry.py::run_fixed_retry | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/metrics/t1/coverage.py::CoverageAudit.evaluate；src/trustrsi/metrics/t1/efficiency.py::UtilityCostAudit.evaluate | 已有对照和统计 |
 | EvoAgentBench | src/trustrsi/protocols/session.py::TrustSession.evolve/audit | src/trustrsi/benchmarks/evoagentbench.py::released_membership / software_subset / reasoning_subset；src/trustrsi/benchmarks/evoagentbench_livecode.py::LiveCodeSubset；src/trustrsi/benchmarks/evoagentbench_gdpval.py::GDPValSubset；src/trustrsi/benchmarks/evoagentbench_browseplus.py::BrowsePlusSubset | src/trustrsi/metrics/t1/transfer.py::TransferAudit.evaluate | 四域的开发范围与证据见 README 所链接的三份验收记录。 |

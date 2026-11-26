@@ -12,6 +12,12 @@ from .studies import MatchedBudget, Repeatability
 from .studies.noise import NaturalNoiseStudy
 
 
+def _evopath_finance(services):
+    from trustrsi.benchmarks.evopath_finance import create
+
+    return create(services)
+
+
 def _livecode(services):
     from trustrsi.benchmarks.evoagentbench_livecode import create
 
@@ -59,6 +65,9 @@ def specs():
 
     yield PluginSpec(SequentialAudit.name, 'metric', lambda _: SequentialAudit(), ('A02',), ('T1',), ('S4',),
                      ('paired_tasks', 'utility_oracle'), 'Ordered frozen prefixes and native resource use')
+    yield PluginSpec('evopath-finance-subset', 'benchmark', _evopath_finance, ('E01',), ('T1',), ('S4',),
+                     ('sealed_data', 'utility_oracle'), 'Official finance simulator with a bounded fixed-policy interface',
+                     optional_dependencies=('flashrsi', 'evolens'))
     yield PluginSpec('evoagentbench-reasoning-subset', 'benchmark', reasoning_subset, ('A03',), ('T1',), ('S4',),
                      ('sealed_data',), 'Supplementary Omni-MATH only; uses native MATH grader',
                      optional_dependencies=('flashrsi', 'math_verify'))
