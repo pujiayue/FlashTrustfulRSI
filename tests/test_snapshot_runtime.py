@@ -9,6 +9,15 @@ from trustrsi.legacy.composition_capabilities import runtime_capabilities
 
 
 class SnapshotRuntimeTests(unittest.TestCase):
+    def test_codex_reasoning_setting_is_explicit_and_does_not_rewrite_default(self):
+        llm={'model_name':'deepseek-flash','max_tokens':8192}
+        default=target_config('codex','/tmp/seed',llm)
+        explicit=target_config('codex','/tmp/seed',llm,{'reasoning_effort':'none'})
+        self.assertNotIn('reasoning_effort',default['llm'])
+        self.assertEqual(explicit['llm']['reasoning_effort'],'none')
+        self.assertNotIn('reasoning_effort',llm)
+        with self.assertRaises(ValueError):target_config('miniagent','/tmp/seed',llm,{'reasoning_effort':'none'})
+
     def test_native_config_uses_explicit_nonstreaming_chat_and_no_secret(self):
         llm = {'model_name': 'deepseek-flash', 'api_key': 'no-secret',
                'base_url': 'http://model-gateway/v1', 'max_tokens': 4096}

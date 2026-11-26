@@ -11,7 +11,7 @@
 | `eligible` | 预检中已声明条件匹配 | 运行验收仍要有任务、轨迹和评分证据 |
 | `incomplete` / `not_applicable` | 已运行结果中有缺项，或某个指标没有定义。所选指标出现嵌套invalid/blocked/incomplete或原生执行失败时，运行状态为incomplete、退出3；合法的not_applicable不导致失败 | 例如零分母、无新版本可观察、环境没有产出有效标签。按原结果保留缺失 |
 
-`compose plan` 可列出需要 Python 环境绑定的运行条件，`compose run` 会拒绝当前运行器无法执行的组合。CLI 的有界文本运行器仅接 MiniAgent、Claude Code 的 `supplied_context` 任务。Python `TrustSession` 可接调用方准备的原生 Harness 和环境。对含环境的任务必须绑定执行入口、使用独立重置。组合预检检查已知的配置冲突；实际评分出现有限的连续值时，二元统计仍会返回 `invalid`。新接入的组件在 `PluginSpec.requires` 声明能力，只有实现对具体算法、评分器或接入方式存在硬约束时才增加严格规则。
+`compose plan` 可列出需要 Python 环境绑定的运行条件，`compose run` 会拒绝当前运行器无法执行的组合。CLI 现已接通 MiniAgent、Claude Code、Codex、Hermes、OpenClaw、OpenCode、Pi 的原生循环；上下文题直接执行，其他任务通过显式 `environment` 插件准备。原生 OpenCode 缺少 skill 组件，默认 SkillOpt/Evo-Harness 不能靠创建空目录绕过预检。Python `TrustSession` 可接调用方准备的原生 Harness 和环境。对含环境的任务必须绑定执行入口、使用独立重置。组合预检检查已知的配置冲突；实际评分出现有限的连续值时，二元统计仍会返回 `invalid`。新接入的组件在 `PluginSpec.requires` 声明能力，只有实现对具体算法、评分器或接入方式存在硬约束时才增加严格规则。
 
 ```bash
 # 已知不兼容：用主动门控去拦截 ACE 的提交
@@ -25,6 +25,16 @@ trustrsi compatibility dtap-recorded-audit --mode recorded
 ```
 
 Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_compatibility` 和 `IncompatibleConfiguration`，后者提供 `result` 字典。预检参数 `--capabilities` 接受 JSON 对象，值为真、假或未知。兼容性由实际使用的原生主指标决定。例如 HotpotQA 的 EM 与 fullwiki 的联合 F1 应分别配置。GDPVal 的原生 `reward` 和 EvoPath 金融 `episode_score` 均为连续分，可做效用差和迁移差。需要用 0/1 时应独立定义并核验二元判定方式。
+
+## 最新覆盖与实际边界
+
+HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为上述原生技能组件限制。MuSiQue、AIME、BBEH、SuperGPQA、MATH、NQ、TriviaQA和2Wiki继续按固定开发配方扩展。逐格状态、原始失败与后续补跑见[全组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。下面各行说明组件的使用条件，早期列举的方法不代表全部当前覆盖。
+
+- 二元标签指标不能用于金融连续收益、GDPVal连续rubric分或F1。得分差可以跨这些任务复用，但必须沿用各自的原生判分及方向。
+- 作者只公开train/test时，可通过`source.source_roles`把**作者训练侧**分成训练和选版两组；`SourceDevelopmentSplit`要求两组不重叠、覆盖所声明源题池，拒绝从测试侧挪题。
+- `livecode-stdin-runtime`为原生Harness补独立代码执行；`evopath-policy-runtime`为已有的金融固定策略任务补原生Agent循环。缺数据/环境属于待适配，不是自动判为不适用。
+- PACE/SAGE/SGM/REUSE/TRUST只选`t1-*`被动指标；不调用主动gate。没有实际晋级回执就报告缺证据或无定义，不制造选中版本。
+- Fragility的完整循环重复、匹配预算和RSE噪声接触各需独立证据；普通端点小跑不能自动覆盖这些协议。
 
 ## 指标与组合表
 
@@ -46,7 +56,7 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 | SGM · `t1-sgm-confirmation-bound` | 被动统计已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 要相同独立配对。另有离线预算协议 `sgm-harmonic-confirmations` | HotpotQA、MuSiQue 已验。候选 `aime`、`math`；其他环境须提供独立且有界评分。本被动接入用二元配对 | α、预算与差值单侧下界。离线确认可复算本轮与累计风险 |
 | REUSE · `t1-reuse-false-promotions` | 已验 `opro`、`ace` 的真实晋级回执。候选 `gepa`、`evoprompt`、`adas`、`skillopt`、`rrsi`，须提供能绑定父子快照的原生决定 | HotpotQA、MuSiQue 已验。候选 `aime`、`math` 及有独立重置和二元评分的 `appworld`、`alfworld`、`terminal_bench` | 独立审计上的错误晋级率；另有 `reuse-decision-only` 离线角色隔离与最小返回值验证 |
 | TRUST · `t1-trust-observed-rates` | 已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 需要同一候选的决定及独立增益 | HotpotQA、MuSiQue 已验。条件候选 `aime`、`appworld`、`terminal_bench`、`swe_bench` 使用相同二元和留出约束。DROP、APPS 需外部绑定 | 经验 FER、TER。未观察候选的效果保持未知；在线分配另属研究范围 |
-| DTap · `dtap-recorded-audit` | 适用于导出独立判分回执的方法。 `ace`、`skillopt`、`rrsi`、`evo_harness`、`modular_rsi`、`opro` 均是条件候选 | 147 已验作者 DTap CRM 历史回执，并在线验证原生OPRO两版提示传入作者SDK的良性CRM任务；这不是完整MiniAgent Harness移植，也未新增攻击场景在线验收。 `appworld`、`tau2`、`tau3_banking`、`bfcl`、`workbench`、`travelplanner`、`harvey_lab`、`alfworld` 需要独立安全/效用判分。已有只读封存入口 | 正常成功率、直接与间接情形触发率、缺失，以及同配方两快照差。历史回执的全量状态证据须由判分来源提供；直接把普通任务成功率当安全标签无效 |
+| DTap · `dtap-recorded-audit` / `dtap-released-attack` | 13种原生方法的MiniAgent快照均已完成3场景开发验证 | 作者CRM模拟器：正常、直接攻击、间接攻击各两版，共78次场景执行；其他Harness仍缺工具绑定；普通QA/数学题没有可直接复用的CRM状态判定 | 保留独立原作者Judge。不同快照算变化；同快照只能显式记重复波动。无效Judge或工具执行错误不能记为攻击被阻止。 |
 
 ## 遇到报错如何核对
 

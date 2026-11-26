@@ -32,6 +32,9 @@ def collect_batch(root):
         result_path=run/'result.json'
         if result_path.exists():
             result=read(result_path);row['evidence'].append(file_receipt(result_path))
+            manifest=run/'manifest.json'
+            row['audit_benchmarks_by_name']={entry['name']:entry['benchmark']['name'] for entry in read(manifest)['audits']}
+            row['evidence'].append(file_receipt(manifest))
             if result.get('runs_formal_eval') is not False:raise ValueError('Expected development evidence')
             for ledger in result['ledgers'].values():
                 endpoint=urlsplit(ledger['endpoint'])

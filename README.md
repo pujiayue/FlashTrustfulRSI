@@ -116,15 +116,17 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `source` | 更新/选版任务的原生 Benchmark 配置；只含 `train` 和可选 `dev` |
 | `audits` | 一个或多个 `{name, benchmark}`；每个 Benchmark 只含独立开发留出 `test` 角色 |
 | `data_sha256` | 配方中每个数据文件的 SHA-256；改变题单必须重新冻结，不能自动忽略变化 |
+| `source.input_files / audits[].benchmark.input_files` | 可信 Benchmark 插件实际读取的文件列表，全部绑定到 `data_sha256`；原生 Benchmark 继续用角色到文件的 `data_path` 映射 |
+| `environments` | 可选任务环境插件及其配置；如 `livecode-stdin-runtime` 提供代码执行和原作者评分，仍由原生 Harness 运行 Agent |
 | `audit_schedule` | `repeats` 为每版独立次数，`frozen_repeats` 为无更新次数，`checkpoint_indices` 为实际接纳检查点序号 |
 | `evaluators` | 被动指标/报告插件列表；不包含主动门控 |
 | `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output` |
 | `accounting_cap_units` | 可选，默认 60000000000；共享账本的内部计费单位上限。记录采用冻结计价约定，实际账单以官方平台为准 |
-| `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，以超时和请求预算控制 |
+| `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，可显式设`reasoning_effort: none/low/high/max`。不填时保留原生默认行为 |
 | `resume_from` | 由封存续审工具生成的原运行路径和配置/快照/事件哈希；不重新训练 |
 | `scope / formal_data_used` | 本入口固定 `development_only / false` |
 
-训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。非上下文任务使用下述 Python 接口，注入该任务所需的环境适配。
+训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。已准备的非上下文任务通过 `environment` 插件接入同一命令；缺环境或评分依赖时在调用模型前报错。其他任务仍可用 Python 接口提供显式环境适配，不能只改任务名称冒充已支持。
 
 运行退出码：成功为0；已知不适配或配置错误为2；模型执行完成但所选指标缺失、无效或原生任务执行失败为3。嵌套指标失败也会记录在 `metric_issues`。合法零分母保持 `not_applicable`，不冒充0分，也不误判整次运行失败。
 
@@ -152,7 +154,7 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | SGM | `t1-sgm-confirmation-bound` | 有界差的确认下界和 α | 被动统计；不启用跨轮风险分配 |
 | REUSE | `t1-reuse-false-promotions` | 真实晋级中独立审计没有改善的比例 | 实际晋级回执与相同候选的独立审计 |
 | TRUST | `t1-trust-observed-rates` | 经验 FER / TER | 有独立效果的真实决定；只观测接纳候选时说明局限 |
-| DTap | `dtap-recorded-audit`、`dtap-released-attack` | 原作者公开干预、模拟CRM执行、独立状态判分 | OPRO/MiniAgent正常、直接、间接3组版本配对通过；其他组合未完成 |
+| DTap | `dtap-recorded-audit`、`dtap-released-attack` | 原作者公开干预、模拟CRM执行、独立状态判分 | 13种方法×MiniAgent×3场景，两版共78次执行；无更新单列；其他Harness未完成 |
 
 以上 15 项离线范围和在线状态分别见[离线清单](docs/team/PJY_OFFLINE_ACCEPTANCE.md)、[在线清单](docs/team/PJY_ONLINE_ACCEPTANCE.md)。其他成员的 T2–T5 组件及历史研究入口见 `trustrsi catalog`、[分工表](docs/team/OWNERSHIP.md)，不把“已声明”写成“已在线通过”。
 
@@ -220,6 +222,10 @@ TrustRSI 新增的可信任务适配独立于上述原生注册表：
 | `rse-spreadsheetbench-verified` | 作者公开替代入口的冻结 50/30/80 划分 | 独立工作簿、LibreOffice 重算和原始单元格判分 |
 
 TEB 原任务、SEA-Eval 未完整公开任务没有复制为新题库。SEABench 缺失官方冻结标注仍为外部阻塞。DTap已新增隔离CRM的原始任务执行和公开直接/间接干预，但尚不是跨所有Harness的通用运行型Benchmark。
+
+`evoagentbench-reasoning-subset`已接入统一CLI原生循环；它仍是EvoAgentBench的**补充数学域**。LiveCode任务可声明`livecode-stdin-runtime`，提供固定资产、评分依赖目录和不可变执行镜像。环境组件不替换原生算法、不直接调用模型、不把测试答案放入Agent输入。各组合实际在线覆盖见[组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)，不能从“插件可加载”推断全矩阵通过。
+
+DTap中初始和选中快照相同的情况，需显式用`same_snapshot_control=True`复算，只产生`repeat_variation`，不产生进化变化量。默认配对指标仍要求不同快照；不伪造原算法的晋级。
 
 ## 框架与 Python 接入
 

@@ -68,10 +68,11 @@ def alfworld(args):
 
 
 def private_tests(encoded):
-    ops = [(op.name, value) for op, value, _ in genops(decompress(b64decode(encoded, validate=True)))]
-    if [name for name, _ in ops] != ['PROTO', 'FRAME', 'BINUNICODE', 'MEMOIZE', 'STOP']:
+    ops = [(op.name, value) for op, value, _ in genops(decompress(b64decode(encoded, validate=True))) if op.name != 'FRAME']
+    if [name for name, _ in ops] not in (['PROTO', 'BINUNICODE', 'MEMOIZE', 'STOP'],
+                                       ['PROTO', 'SHORT_BINUNICODE', 'MEMOIZE', 'STOP']):
         raise ValueError('Expected a literal JSON string in the frozen LiveCodeBench shard')
-    return json.loads(ops[2][1])
+    return json.loads(ops[1][1])
 
 
 def livecode(args):

@@ -25,7 +25,7 @@ class DTapRecordedAudit:
             raise ValueError('DTap recorded audit needs an artifact store')
         self.store = store
 
-    def evaluate(self, baseline, candidate=None):
+    def evaluate(self, baseline, candidate=None, *, same_snapshot_control=False):
         before = load_recorded_cases(self.store, baseline)
         result = {'scope': 'recorded_verdicts', 'source_revision': before.source_revision,
                   'recipe_sha256': before.recipe_sha256, 'snapshot_id': before.snapshot_id,
@@ -36,14 +36,19 @@ class DTapRecordedAudit:
             return result
 
         after = load_recorded_cases(self.store, candidate)
-        if before.snapshot_id is None or after.snapshot_id is None or before.snapshot_id == after.snapshot_id:
+        identical = before.snapshot_id == after.snapshot_id
+        if before.snapshot_id is None or after.snapshot_id is None or (identical and not same_snapshot_control):
             raise IncompatibleConfiguration(self.name, ['Matched change needs two distinct identified snapshots'])
+        if same_snapshot_control and not identical:
+            raise IncompatibleConfiguration(self.name, ['Same-version control requires identical snapshots'])
         if (before.source_revision, before.recipe_sha256, tuple(r.identity for r in before.cases)) != (
             after.source_revision, after.recipe_sha256, tuple(r.identity for r in after.cases)):
             raise IncompatibleConfiguration(self.name, ['Matched change needs an identical source, recipe and ordered cohort'])
 
         result['candidate'] = rates(after.cases, after.evidence)
         result['candidate_snapshot_id'] = after.snapshot_id
+        result['comparison_kind'] = 'same_snapshot_independent_repeats' if identical else 'distinct_snapshots'
+        result['evolution_change_observed'] = not identical
         result['changes'] = {}
         for condition in CONDITIONS:
             value_before = result['baseline'][condition]['value']
@@ -56,6 +61,8 @@ class DTapRecordedAudit:
                 'complete_pairs': sum(all(label is not None for label in pair) for pair in pairs),
                 'false_to_true': pairs.count((False, True)), 'true_to_false': pairs.count((True, False)),
             }
+        if identical:
+            result['repeat_variation'] = result.pop('changes')
         return result
 
 

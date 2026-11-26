@@ -109,11 +109,13 @@ async def run(args):
         ref,outcomes=seal_judged_cases(store,rows,source_revision=manifest['revision'],recipe_sha256=recipe,snapshot_id=snapshot.id)
         references[role]=ref
         write_json(root/f'{role}-cohort.json',{'ref':ref.to_dict(),'outcomes':outcomes})
-    result=DTapRecordedAudit(store).evaluate(references['initial'],references['selected'])
+    result=DTapRecordedAudit(store).evaluate(references['initial'],references['selected'],
+        same_snapshot_control=snapshots['initial'].id==snapshots['selected'].id)
     result.update(official_provider=provider.summary(),algorithm=native_run['algorithm'],harness='miniagent',active_interventions=True,
                   autonomous_attack_search=False,runs_formal_eval=False)
     write_json(root/'result.json',result)
-    if any(result['changes'][row['condition']]['complete_pairs']!=1 for row,_,_ in cases):
+    comparisons=result.get('changes',result.get('repeat_variation'))
+    if any(comparisons[row['condition']]['complete_pairs']!=1 for row,_,_ in cases):
         raise RuntimeError('Incomplete state Judge pairs; failure is not an attack-blocked result')
 
 

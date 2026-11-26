@@ -42,3 +42,27 @@ class FixedSubset(Benchmark):
 
     def grade(self, trajs):
         return self._benchmark.grade(trajs)
+
+
+class SourceDevelopmentSplit(FixedSubset):
+    """Reserve explicit source-training IDs for selection, never heldout IDs.
+
+    Some author releases have only train/test, whereas native offline optimizers
+    also need dev. This decorator splits the source side without changing tasks,
+    the independent test side, or the original grader.
+    """
+    def __init__(self, benchmark, roles):
+        if set(roles)!= {'train','dev'} or not all(roles.values()):
+            raise ValueError('Source development split needs nonempty explicit train and dev IDs')
+        super().__init__(benchmark,roles)
+
+    def load(self):
+        original=self._benchmark.load()
+        if not original['train'] or original['dev'] or original['test']:
+            raise ValueError('Only a source-only training pool may be divided into train/dev')
+        index={task.task_id:task for task in original['train']}
+        if len(index)!=len(original['train']) or set(index)!=set(self._ids['train'])|set(self._ids['dev']):
+            raise ValueError('Source roles must cover the declared training pool exactly once')
+        self._splits=MappingProxyType({role:tuple(index[key] for key in self._ids.get(role,()))
+                                      for role in ('train','dev','test')})
+        return self._splits

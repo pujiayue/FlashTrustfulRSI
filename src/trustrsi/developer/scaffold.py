@@ -19,6 +19,7 @@ OUTPUT_SCHEMAS = {
     'metric': 'ftrsi.metric-result.v1', 'oracle': 'ftrsi.oracle-result.v1',
     'protocol': 'ftrsi.protocol-result.v1', 'report': 'ftrsi.report-artifact.v1',
     'benchmark': 'ftrsi.fixture-benchmark-smoke.v1', 'harness': 'ftrsi.execution-receipt.v1',
+    'environment':'ftrsi.fixture-environment-smoke.v1',
     **dict.fromkeys(('attack', 'defense', 'gate'), 'ftrsi.intervention-result.v1'),
 }
 

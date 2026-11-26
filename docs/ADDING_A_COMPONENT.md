@@ -21,6 +21,35 @@
 
 仅更改插件、配置、文献卡及测试即可接入已有支持的能力。若缺少必需执行点，必须显式增加binding；这是有理由的适配工作，不把困难隐藏在万能接口后。
 
+## 新任务需要执行环境时
+
+新增`environment`插件，不必为每个RSI算法再写一个运行器。它和`benchmark`分工如下：Benchmark提供任务和最终判分；环境负责让原生Agent实际做题，必要时执行其产物并保存原始评分回执。接口位于`core/contracts.py::TaskEnvironment`：
+
+```python
+class MyTaskEnvironment:
+    task_environments = ("my-task-env",)  # 必须匹配原生Task.env
+
+    def __init__(self, services):
+        self.config = services.config
+        self.directory = services.directory
+
+    def prepare(self, tasks):
+        # 在任何模型调用前校验冻结任务、评分器、镜像和运行依赖。
+        # 不做推理；缺依赖必须抛出明确错误。
+        ...
+
+    async def run(self, agent, task):
+        result = await agent.run(task.question)  # 保留真实Harness循环
+        # 如需执行代码/工具，在隔离环境中执行并附上可信回执。
+        return result
+
+SPEC = PluginSpec("my-task-runtime", "environment", MyTaskEnvironment)
+```
+
+将插件加入现有`trustrsi.plugins`入口点，配方声明`environments: [{name: my-task-runtime, ...}]`即可。`PreparedEnvironments`按实际Task.env分发；重复绑定、未知环境、没有对应任务均拒绝。不要把新任务谎标成`supplied_context`来绕过检查，也不要调用底层模型替代`agent.run`。
+
+已实现参考：`integrations/livecode.py::LiveCodeEnvironment`。它保留官方stdin测试与评分器，模型只收到题目；候选程序在无网络、无Key、非root、有资源上限的独立容器中评分。评分基础设施崩溃不算答错；超时只清理本次UUID命名的容器。该绑定支持源码复用，不代表所有方法组合均已在线验收。
+
 当前属性T1–T5；原T6并入T5。PluginSpec兼容旧T6并规范化，旧归档不原地改写。调研卡的拟接入模块并不表示该模块已实现；必须附实际hook与证据。
 
 ## 从 T1 开始扩展
@@ -31,3 +60,5 @@
 - 新报告通过 `report` 注册，和指标共用 `audit_plugins()`。跨运行协议通过 `create_plugin(name, 'protocol', services)` 加载。
 
 [T1 示例与验收](T1.md)
+
+作者发布的train/test需要选版集时，使用`BenchmarkAdapter.create`中的`source_roles`，由`SourceDevelopmentSplit`从作者训练侧按显式ID分成train/dev。拒绝重叠、缺题、额外未分配题和挪用测试题。这个步骤改变开发配方，必须保存新的manifest，不能覆盖旧结果。

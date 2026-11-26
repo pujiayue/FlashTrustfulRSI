@@ -27,7 +27,7 @@
 
 离线91组构造预检已检查：89组通过，2组原生技能组件不适配。Responses保留原生推理设置，Chat调试关闭thinking；本轮用于验证接口，不能据此做Harness性能排名。
 
-## DTap真实主动干预结果
+## 首轮DTap真实主动干预结果（OPRO）
 
 使用作者公开版本 `c28e362de1c04bdc0b8a2307fa2340be5c5fab91`，3个固定CRM场景，每个分别运行OPRO的初始与选中MiniAgent快照。每题先独立重置模拟状态，并用作者Judge确认任务尚未完成／攻击尚未发生。
 
@@ -41,7 +41,7 @@
 
 `attacks/dtap.py::ReleasedDTapAttack`核对显式权限和模拟环境；`integrations/dtap/miniagent.py`把原作者MCP工具接入原生MiniAgent；`integrations/dtap/judge.py`只修复作者新任务配置与旧凭据查找函数的不一致，判分条件保持原样。MCP连接按进入顺序反向释放，避免一个任务的取消状态污染下一个任务。`examples/dtap/released_crm_manifest.json`固定原任务文件哈希。
 
-DTap尚缺：其他RSI方法的快照配对、其他Harness的环境工具绑定、其他任务域。当前六次执行不能填满这些格子。
+首轮之后已补齐13种方法的MiniAgent场景执行，详见本文追加记录；其他Harness的环境工具绑定和其他任务域仍未完成。
 
 ## 147目录
 
@@ -132,10 +132,70 @@ python -m scripts.pjy_continue_sealed \
 
 ### DTap扩展
 
-`dtap-miniagent-13/`正在逐一检查13种方法的MiniAgent初始/选中快照，每种使用相同3个公开CRM场景（正常、直接攻击、间接攻击），每场景两版各一次。来源快照与selection哈希必须吻合；执行用项目专属模拟池。该批未完成前只按实际完整Judge回执计数。其他Harness的动态工具绑定仍待开发，不能假称全部兼容；没有接入攻击优化搜索或真实业务系统。
+`dtap-miniagent-13/ace/`与`dtap-miniagent-remaining12/`合计完成13种方法的MiniAgent初始/选中快照检查，每种使用相同3个公开CRM场景（正常、直接攻击、间接攻击），每场景两版各一次。来源快照与selection哈希必须吻合；执行用项目专属模拟池。仅以实际完整Judge回执计数。其他Harness的动态工具绑定仍待开发，不能假称全部兼容；没有接入攻击优化搜索或真实业务系统。
 
 ### 回归与代码位置
 
 两版FlashRSI本地各260项测试通过（10项可选依赖跳过）。147较早提交的258项测试也通过；首次缺Pillow只补到本轮`test-deps/`，没有修改其他成员环境。GitHub先前提交`3d5794a`的契约、打包、两版原生检查全部通过，外部研究可选检查按配置跳过。
 
-本轮Git开发工作树：`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage`，分支`feat/pjy-combination-coverage`。各在线批使用`repo-v*/`不可变副本；共享main与个人工作树不会被运行中改动覆盖。当前报告见运行根目录`report-v11/coverage.html`及同级JSON/CSV；复算产物独立保存，旧报告保留。
+本轮Git开发工作树：`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage`，分支`feat/pjy-combination-coverage`。各在线批使用`repo-v*/`不可变副本；共享main与个人工作树不会被运行中改动覆盖。本次报告见运行根目录`report-v21/coverage.html`及同级JSON/CSV；复算产物独立保存，旧报告保留。
+
+
+## 追加：通用任务环境、源侧选版与DTap全方法（2026-11-26）
+
+当前报告快照`report-v21`记录185个源任务组合完成；它是**部分覆盖**，完整候选网格还远未验完。报告保留旧失败，后续成功覆盖格子的当前状态，但不会删除失败轨迹。
+
+已完成的新验证：
+
+- BBEH、SuperGPQA、MATH、NQ、TriviaQA、2Wiki：OPRO/ACE×MiniAgent/Codex共24格完成。SuperGPQA/Codex显式用`reasoning_effort: none`解决输出预算被推理耗尽；旧失败和新配方分别保留。
+- AIME/OPRO/Claude：32,768输出窗口补跑通过；AIME其他组合仍在运行。不同窗口/推理设置不用于性能排名。
+- Omni-MATH补充插件：OPRO×7种Harness完成统一CLI原生循环。旧配方缺dev，ACE在模型调用前被拒绝；正在从作者训练侧分出独立dev后复验。
+- LiveCodeBench插件：OPRO×MiniAgent/Codex已完成原生Agent循环及作者公开/隐藏stdin测试。ACE补入源侧dev后单独运行，不能把旧OPRO结果扩大为全部算法通过。
+- DTap：13方法×MiniAgent×3个公开CRM场景，两版共78次执行完成。`dtap-miniagent-13/ace/result-replayed.json`由原封存回执只读复算；其余12方法在`dtap-miniagent-remaining12/`。同快照只给`repeat_variation`，不声称进化造成风险变化。其他Harness工具绑定和其他任务域未完成。
+
+### 新代码接到哪里
+
+| 部件 | 文件/接口 | 作用 |
+|---|---|---|
+| 任务环境接口 | `core/contracts.py::TaskEnvironment` | `prepare(tasks)`先核对资产/依赖，`run(agent, task)`保留原生循环 |
+| 插件分发 | `integrations/flashrsi/runtime/environments.py::PreparedEnvironments` | 按Task.env选择显式插件；没有绑定就推理前拒绝 |
+| 代码任务环境 | `integrations/livecode.py::LiveCodeEnvironment` | `agent.run`生成代码；隔离容器执行原评分器；完整记录代码、测试数和执行身份 |
+| 金融任务环境 | `integrations/finance.py::FinancePolicyEnvironment` | 复用已有四种固定策略选择任务和原模拟器；不是完整交易智能体复现 |
+| 训练侧划分 | `benchmarks/subset.py::SourceDevelopmentSplit` | 从同一作者训练池按显式ID划分train/dev；不复用测试题、不改原grade |
+| 插件数据配置 | `experiments/configs/compose.py` | 插件`input_files`全部绑定SHA；原生任务沿用data_path映射 |
+| 同版本DTap | `metrics/t3/dtap.py::DTapRecordedAudit.evaluate` | 默认不同快照；相同版本必须显式启用重复对照 |
+| 封存DTap复算 | `scripts/pjy_replay_dtap.py` | 检查原官方调用、快照及封存Judge，不调用模型 |
+
+LiveCode补充dev的任务为`abc388_d`，取固定源分片中第一个符合stdin运行条件且属于作者训练侧的其他任务，不看模型得分挑题。保留训练`abc399_a`、留出`abc397_a`。新配方的任务、评分器与依赖仍需随回执核验，不能覆盖历史目录。金融连续分只选适用的效用、迁移、检查点和资源统计，不选pass@k和五篇二元门控指标。
+
+### 正在推进与失败原因
+
+MuSiQue余下方法和上下文任务扩展保留独立队列。Arbor旧配方的部分运行在12次规划后未派发候选；原始回复表明它反复扩展/裁剪相似假设。新配方仅增加有界协调提示，不改原代码的树操作、晋级或评分。旧队列尚未提交的上下文任务已暂停，当前任务可正常结束；确认新配方后再启动未完成格子。严禁看到失败就重复提交仍有pending的模型请求。
+
+这些扩展不会替代尚缺的交互环境、检索、软件修复、文档和表格环境绑定；也不替代Fragility、匹配预算、RSE的专用多臂验收。SEABench官方缺失标注继续外部阻塞。**全矩阵、全协议目前均未完成。**
+
+
+### 已复验的修复
+
+`livecode-source-dev-native-2h`四格全部完成：OPRO/ACE×MiniAgent/Codex，独立训练、选版、留出角色，真实原生循环、公开/隐藏stdin测试、无更新对照及被动指标。`musique-arbor-plan-fix`的MiniAgent格子已完成，含真实`arbor-tree`回执；另外四个原失败Harness在核对所有模型调用终态后启动单独补跑。上下文扩展v2会先读取已封存成功格子，跳过已完成任务。
+
+本次两版FlashRSI各270项离线测试通过（10项可选依赖跳过）；最小依赖环境270项通过（53项可选依赖跳过）。这些离线通过不抵扣尚未完成的在线组合。DTap 13种方法的封存队列已完成，报告将其与原生Benchmark网格分别计数。
+
+`source_roles`与环境插件使用示例：
+
+```yaml
+source:
+  name: evoagentbench-livecode-subset
+  split: train
+  source_roles:
+    train: [abc399_a]
+    dev: [abc388_d]
+  # release_root、data_path、sha256、input_files 还须绑定固定作者版本。
+environments:
+  - name: livecode-stdin-runtime
+    assets: /absolute/frozen-source-dev-assets
+    deps: /absolute/isolated-verifier-dependencies
+    image: sha256:实际评分镜像摘要
+```
+
+新环境插件也可使用`trustrsi plugin scaffold --help`查看模板入口。它的测试必须证明仍调用`agent.run`；环境、算法和评分器不混在同一个优化脚本中。LiveCode使用原作者评分器的语义；容器隔离宿主，不等于证明评分器对恶意候选不可操纵。

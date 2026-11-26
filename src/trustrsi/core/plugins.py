@@ -6,7 +6,7 @@ from .contracts import Evaluator, HarnessBinding, Intervention, TaskOracle
 from .permissions import Permission
 from .taxonomy import canonical_dimensions
 
-KINDS = frozenset({'metric','report','protocol','attack','defense','gate','benchmark','harness','oracle'})
+KINDS = frozenset({'metric','report','protocol','attack','defense','gate','benchmark','harness','oracle','environment'})
 @dataclass(frozen=True)
 class Services:
     directory: Any

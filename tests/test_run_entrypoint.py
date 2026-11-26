@@ -14,6 +14,25 @@ from trustrsi.experiments.run import main
 
 
 class RunEntryPointTests(unittest.TestCase):
+    def test_plugin_data_files_are_explicit_hash_bound_and_portable(self):
+        from hashlib import sha256
+        from trustrsi.experiments.configs.compose import load_spec
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);data=root/'source.json';data.write_text('{}')
+            benchmark={'name':'evoagentbench-reasoning-subset','input_files':['source.json'],
+                       'release_root':'.','mode':'context'}
+            spec={'schema':'trustrsi.compose.v1','scope':'development_only','model':'deepseek-flash',
+                  'formal_data_used':False,'algorithm':{'name':'opro'},'harness':'miniagent',
+                  'source':{**benchmark,'split':'train'},'audits':[{'name':'heldout','benchmark':{**benchmark,'split':'test'}}],
+                  'data_sha256':{'source.json':sha256(data.read_bytes()).hexdigest()}}
+            config=root/'config.json';config.write_text(json.dumps(spec))
+            with patch('trustrsi.experiments.configs.compose.native_inventory',return_value={
+                    'algorithms':['opro'],'harnesses':['miniagent'],'benchmarks':['hotpotqa']}):
+                loaded=load_spec(config)
+                self.assertEqual(loaded['source']['input_files'],[str(data.resolve())])
+                data.write_text('{"changed":true}')
+                with self.assertRaisesRegex(ValueError,'hash mismatch'):load_spec(config)
+
     def test_delegates_to_one_executor_and_keeps_options(self):
         with patch('trustrsi.experiments.run.compose') as execute:
             main(['--config', 'a.yaml', '--algorithm', 'ace', '--harness', 'miniagent',

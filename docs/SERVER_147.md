@@ -83,3 +83,15 @@ python scripts/validate_research.py
 共享维护分支的更新由各成员在自己的工作树中同步。个人工作树继续使用各自原有的 `.venv`。后续真实调试使用官方 DeepSeek `deepseek-flash`，凭据由个人运行环境提供。此次架构验收使用离线测试与已有证据回放，详细结果见[重构验收](FLASHRSI_ADAPTER_PHASE01.md)。
 
 同一Unix账号下，worktree是开发隔离而非安全隔离；不要声称具备用户级访问控制。中央bare仓库是147项目共享origin，不代表本次已经发布GitHub。
+
+
+### 2026-11-26 全组合扩展
+
+- 代码工作树：`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage`，分支`feat/pjy-combination-coverage`。
+- 真实运行根目录：`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。
+- `repo-v*`是各批不可变源码副本，**不得为修复新问题直接改写仍在运行的旧副本**。
+- 当前封存报告：`report-v21/coverage.html`、`coverage.json`、`scores.csv`；后续报告使用新编号。
+- `livecode-source-dev-v2`：作者训练侧补dev的三个固定任务与评分器；`livecode-source-dev-native-2h`四格通过。
+- `dtap-miniagent-13/ace`与`dtap-miniagent-remaining12`合计13方法、78场景执行；原作者Judge独立判分。
+- `context-*-remaining-v2`为修正Arbor开发提示后的新队列；旧失败与STOP标记保留。
+- MuSiQue、AIME和其他插件仍按实际回执区分运行中/通过/失败。共享main及其他成员工作树不受此批次改动影响。

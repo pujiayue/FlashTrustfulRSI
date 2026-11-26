@@ -6,7 +6,7 @@ from .results import ComponentStatus
 
 MODES = {'metric': 'session', 'report': 'session', 'protocol': 'recorded',
          'benchmark': 'benchmark', 'gate': 'gate', 'defense': 'intervention',
-         'attack': 'intervention', 'harness': 'harness', 'oracle': 'oracle'}
+         'attack': 'intervention', 'harness': 'harness', 'oracle': 'oracle', 'environment': 'environment'}
 
 # Only implementation constraints belong here. Example coverage is documented separately.
 _NATIVE_GATE_BINDINGS = frozenset({'pace-paired-decision', 'sage-paired-decision'})

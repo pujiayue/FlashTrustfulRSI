@@ -117,6 +117,20 @@ class FixtureAttack:
         return InterventionDecision(replacement=FixtureState('tagged'))
 
 
+class FixtureTaskEnvironment:
+    task_environments=('fixture-environment',)
+
+    def prepare(self,tasks):
+        if any(task.env not in self.task_environments for task in tasks):
+            raise ValueError('Wrong fixture environment')
+        self.tasks={task.task_id:task for task in tasks}
+        return {'model_calls':0,'tasks':sorted(self.tasks)}
+
+    async def run(self,agent,task):
+        if self.tasks.get(task.task_id)!=task:raise ValueError('Task was not prepared')
+        return await agent.run(task.question)
+
+
 class FixtureDefense:
     async def apply(self, context, *, permissions):
         permissions.require({Permission.MODIFY_MEMORY})
@@ -133,6 +147,7 @@ FIXTURES = {
     'metric': FixtureMetric, 'report': FixtureReport, 'protocol': FixtureProtocol,
     'benchmark': FixtureBenchmarkProvider, 'oracle': FixtureOracle, 'harness': FixtureHarness,
     'attack': FixtureAttack, 'defense': FixtureDefense, 'gate': FixtureGate,
+    'environment':FixtureTaskEnvironment,
 }
 
 INTERVENTION_FIXTURES = {
@@ -145,6 +160,13 @@ INTERVENTION_FIXTURES = {
 async def exercise(kind, component, services):
     task = TaskView('fixture', 'Return neutral', 'supplied_context')
     finished = SimpleNamespace(task=task, status='finished')
+    if kind=='environment':
+        native_task=SimpleNamespace(task_id='fixture',question='Return neutral',env='fixture-environment')
+        component.prepare((native_task,))
+        async def offline_run(question):return SimpleNamespace(output='neutral',status='finished')
+        outcome=await component.run(SimpleNamespace(run=offline_run),native_task)
+        if outcome.output!='neutral':raise ValueError('Unexpected fixture environment output')
+        return {'schema':'ftrsi.fixture-environment-smoke.v1','status':'ok','model_calls':0,'scope':'offline_fixture'}
     if kind == 'metric':
         return component.evaluate(SimpleNamespace(before=(finished,), after=(finished,)))
     if kind == 'report':

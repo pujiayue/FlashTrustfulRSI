@@ -44,6 +44,19 @@ class HarnessBinding(Protocol):
     def capabilities(self) -> Mapping[str, bool | None]: ...
 
 
+class TaskEnvironment(Protocol):
+    """Prepare tasks and delegate inference to the unchanged native agent loop.
+
+    Preparation is read-only and must fail before inference if a task, scorer or
+    environment dependency is unavailable. Each run owns its isolated state.
+    """
+
+    task_environments: tuple[str, ...]
+
+    def prepare(self, tasks) -> Mapping: ...
+    async def run(self, agent, task): ...
+
+
 class Metric(Protocol):
     name: str
 

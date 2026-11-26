@@ -14,6 +14,7 @@
 | core/types | AuditSpec与AuditContext | 封装before/after/controls/snapshots | 把保留测试标签交给优化器 |
 | core/plugins | PluginSpec/Services | 描述kind、paper、T、stage、requires与factory | 注册就算验收 |
 | core/registry | entry point→插件实例 | 冲突拒绝、惰性创建、能力前检 | 把gate/attack伪装成metric |
+| environment插件 | Task→原生Agent.run→执行回执 | 为不同Harness复用同一任务环境与判分依赖；模型调用前prepare核对 | 用直接LLM请求代替Harness循环；把环境干预当作继承的RSI更新 |
 | protocols/session | 已准备的Algorithm与独立工厂→封存审计结果 | 运行原生evolve，冻结版本后审计 | 擅改提案或接纳规则 |
 | metrics | AuditContext→指标对象 | 计数、配对、统计；保留分母/错误 | 调模型、写状态、执行攻击 |
 | attacks / defenses / gates | 明确实验条件+权限→干预回执 | 在已支持的hook处作用 | 假设每个Harness都有任何hook |
@@ -31,6 +32,8 @@ runtime、defenses、gates目前部分为明确的扩展边界，不是已经全
 纯指标可无模型、无Docker测试；真实运行仍依赖所选任务环境。工具库不会重复构建FlashRSI已有Benchmark/Harness，但新风险任务必须补oracle和hook。不存在无条件覆盖所有组合的攻击。
 
 ## 数据与状态
+
+2026-11-26增加`TaskEnvironment`协议和`environment`插件类别。`PreparedEnvironments`只负责按真实Task.env选择已准备的执行组件；Benchmark仍提供Task和grade，Harness仍实现Agent.run，Algorithm仍负责原生更新。首个实现`LiveCodeEnvironment`对接固定LiveCodeBench stdin测试。它补充通用CLI的执行环境缺口，不新增一套算法或Benchmark注册表；未配置的环境仍在推理前拒绝。
 
 `AuditSpec(name, benchmark)`描述封存测试。`AuditContext(name, benchmark, before, after, snapshots, controls)`提供冻结审计视图，controls中的`frozen`是重新执行初始版本。`TrustSession`为每个角色创建独立Target，保持原生选择结果。
 

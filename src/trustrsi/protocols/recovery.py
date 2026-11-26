@@ -19,7 +19,7 @@ def inspect_sealed_run(binding, spec):
     state=json.loads((source/'status.json').read_text())
     if state['status'] not in ('failed','completed'):
         raise ValueError('Resume source must be terminal')
-    for key in ('source','audits','algorithm','harness','model','audit_schedule','target','data_sha256'):
+    for key in ('source','audits','algorithm','harness','model','audit_schedule','target','data_sha256','environments'):
         if spec.get(key)!=manifest.get(key):raise ValueError('Resume changed recipe: '+key)
     if manifest.get('runs_formal_eval') is not False or manifest['model']!='deepseek-flash':
         raise ValueError('Only official developer runs can be continued')

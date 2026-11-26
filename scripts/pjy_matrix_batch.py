@@ -33,6 +33,7 @@ def main():
     p.add_argument('--requests',type=int,default=120)
     p.add_argument('--target-turns',type=int,default=8)
     p.add_argument('--target-timeout',type=int,default=600)
+    p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
     p.add_argument('--pairs',nargs='+',help='Explicit method:harness cells, for diagnosed retries')
     p.add_argument('--harnesses',nargs='+',default=sorted(CONTEXT_HARNESSES))
     p.add_argument('--execute',action='store_true')
@@ -69,6 +70,7 @@ def main():
             spec=copy.deepcopy(base);spec['harness']=harness
             spec['target']={'timeout':args.target_timeout}
             if harness!='codex':spec['target']['max_turns']=args.target_turns
+            elif args.codex_reasoning_effort is not None:spec['target']['reasoning_effort']=args.codex_reasoning_effort
             spec['algorithm']={'name':method,'max_steps':1,**DEV_OVERRIDES.get(method,{})}
             if method in ('rrsi','modular_rsi'):spec['algorithm'].pop('max_steps',None)
             if method=='modular_rsi':
@@ -82,6 +84,12 @@ def main():
                  'For analysis/review questions with a JSON schema, return ONLY the requested JSON, without prose or fences. '
                  'Analysis/review may have no checkout; judge the supplied evidence without searching for absent files. '
                  'Put explanations inside the schema fields, never outside the JSON. Editing requests instead require actual file edits.')})
+            if method=='arbor':
+                spec['worker']['instruction']+=(' For Arbor coordination this is a one-cycle development run: '
+                    'keep the hypothesis tree small. Expand one useful direction, then one experiment beneath it; '
+                    'when a pending leaf at depth >= 2 exists, prefer running it over adding duplicate root directions. '
+                    'Use the actual node IDs and obey all original action constraints. Stop only for a stated valid reason. '
+                    'Do not spend the 12 planning actions repeatedly expanding and pruning equivalent hypotheses.')
             spec['budget']={'requests':args.requests,'input_tokens':max(3000000,args.requests*25000),'output_tokens':max(500000,args.requests*4096),'per_call_output':args.per_call_output}
             encoded=json.dumps(spec,sort_keys=True).encode();tag=hashlib.sha256(encoded).hexdigest()[:8]
             slug=f'{method.replace("_","-")}-{harness.replace("_","-")}'

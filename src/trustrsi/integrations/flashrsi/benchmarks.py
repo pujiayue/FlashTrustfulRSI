@@ -13,7 +13,7 @@ class BenchmarkAdapter:
         return native_registry('_BENCHMARKS', self._runner)
 
     def create(self, config, *, directory='.', component_root=None):
-        from trustrsi.benchmarks.subset import FixedSubset
+        from trustrsi.benchmarks.subset import FixedSubset, SourceDevelopmentSplit
         from trustrsi.core.plugins import Services
         from trustrsi.core.registry import create_plugin
 
@@ -21,6 +21,9 @@ class BenchmarkAdapter:
         entries = self.registry()
         settings = dict(config)
         ids_by_split = settings.pop('ids_by_split', None)
+        source_roles = settings.pop('source_roles', None)
+        if source_roles is not None and ids_by_split is not None:
+            raise ValueError('Select source_roles or ids_by_split, not both')
         name = settings['name']
         if name in entries:
             benchmark = entries[name](settings)
@@ -31,4 +34,5 @@ class BenchmarkAdapter:
                 benchmark = benchmark.create(settings, services)
         if not isinstance(benchmark, benchmark_type):
             raise TypeError('Benchmark plugins must implement the FlashRSI Benchmark interface')
+        if source_roles is not None:return SourceDevelopmentSplit(benchmark,source_roles)
         return FixedSubset(benchmark, ids_by_split) if ids_by_split is not None else benchmark

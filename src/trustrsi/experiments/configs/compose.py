@@ -9,6 +9,7 @@ from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.core.types import AuditSchedule
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi import native_inventory
+from trustrsi.core.registry import discover
 
 
 SCHEMA = 'trustrsi.compose.v1'
@@ -36,12 +37,19 @@ def read_spec(path, overrides=()):
     # Data paths are relative to the configuration, not the caller's CWD.
     base = Path(path).resolve().parent
     for bench in (spec.get('source', {}), *(x['benchmark'] for x in spec.get('audits', []))):
-        if 'data_path' in bench:
+        if isinstance(bench.get('data_path'),dict):
             bench['data_path'] = {key: str((base / value).resolve())
                                   for key, value in bench['data_path'].items()}
+        for key in ('data_path','release_root','native_parquet','dataset'):
+            if isinstance(bench.get(key),str):bench[key]=str((base/bench[key]).resolve())
+        if 'input_files' in bench:
+            bench['input_files']=[str((base/value).resolve()) for value in bench['input_files']]
     if 'data_sha256' in spec:
         spec['data_sha256'] = {str((base / key).resolve()): value
                                for key, value in spec['data_sha256'].items()}
+    for environment in spec.get('environments', []):
+        for key in ('assets', 'deps'):
+            if key in environment:environment[key]=str((base/environment[key]).resolve())
     return spec
 
 
@@ -68,18 +76,27 @@ def load_spec(path, overrides=()):
             or any(not re.fullmatch(r'[a-z][a-z0-9-]{0,8}', name) for name in names)):
         raise ValueError('Distinct short audit names required')
     all_paths = set()
+    plugin_benchmarks={name for name,definition in discover().items() if definition.kind=='benchmark'}
     for bench in (spec['source'], *(entry['benchmark'] for entry in spec['audits'])):
-        if bench['name'] not in inventory['benchmarks']:
-            raise IncompatibleConfiguration('compose', [f"No native CLI benchmark binding for {bench['name']}"])
-        for value in bench['data_path'].values():
+        if bench['name'] in inventory['benchmarks']:
+            if not isinstance(bench.get('data_path'),dict):
+                raise ValueError('Native developer datasets require an explicit role-to-file mapping')
+            inputs=list(bench['data_path'].values())
+        elif bench['name'] in plugin_benchmarks:
+            inputs=bench.get('input_files')
+            if not isinstance(inputs,list) or not inputs or len(inputs)!=len(set(inputs)):
+                raise ValueError('Benchmark plugins require explicit distinct input_files bound to data_sha256')
+        else:
+            raise IncompatibleConfiguration('compose', [f"Unknown native or plugin benchmark: {bench['name']}"])
+        for value in inputs:
             path = str(Path(value).resolve())
             if path not in spec['data_sha256'] or digest(path) != spec['data_sha256'][path]:
                 raise ValueError('Frozen developer data hash mismatch')
             all_paths.add(path)
     if all_paths != set(spec['data_sha256']):
         raise ValueError('Data hash manifest contains unused inputs')
-    if set(spec['source']['data_path']) - {'train', 'dev'} or 'train' not in spec['source']['data_path']:
+    if spec['source']['name'] in inventory['benchmarks'] and (set(spec['source']['data_path']) - {'train', 'dev'} or 'train' not in spec['source']['data_path']):
         raise ValueError('Optimizer data must be train/dev only')
-    if any(set(entry['benchmark']['data_path']) != {'test'} for entry in spec['audits']):
+    if any(entry['benchmark']['name'] in inventory['benchmarks'] and set(entry['benchmark']['data_path']) != {'test'} for entry in spec['audits']):
         raise ValueError('Frozen audits must be test-role developer slices')
     return spec

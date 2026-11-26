@@ -42,4 +42,8 @@ def specs():
     yield dtap_spec
     from trustrsi.attacks.dtap import SPEC as dtap_attack_spec
     yield dtap_attack_spec
+    from trustrsi.integrations.livecode import SPEC as livecode_environment_spec
+    yield livecode_environment_spec
+    from trustrsi.integrations.finance import SPEC as finance_environment_spec
+    yield finance_environment_spec
     yield from t1_specs()

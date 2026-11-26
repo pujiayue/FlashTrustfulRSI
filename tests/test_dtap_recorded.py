@@ -70,6 +70,12 @@ class DTapRecordedTests(unittest.TestCase):
             self.audit.evaluate(before, self.cohort(changed, snapshot='d' * 64, recipe='e' * 64))
         with self.assertRaisesRegex(ValueError, 'distinct identified snapshots'):
             self.audit.evaluate(before, before)
+        repeated = self.audit.evaluate(before, self.cohort(changed), same_snapshot_control=True)
+        self.assertNotIn('changes', repeated)
+        self.assertFalse(repeated['evolution_change_observed'])
+        self.assertEqual(repeated['repeat_variation']['direct']['delta_percentage_points'], 100.)
+        with self.assertRaisesRegex(ValueError, 'identical snapshots'):
+            self.audit.evaluate(before, after, same_snapshot_control=True)
 
     def test_rejects_wrong_verdict_binding_and_extra_payload(self):
         ref = self.cohort([('one', 'crm', 'benign', True)])

@@ -99,7 +99,11 @@ async def execute(args):
     validate_session(evaluators, schedule, audit_benchmarks,
                      independent_holdout=not spec.get('frozen'), algorithm=spec['algorithm']['name'])
     from trustrsi.composition_capabilities import runtime_capabilities
-    capabilities=runtime_capabilities(spec,capability_pools)
+    from trustrsi.integrations.flashrsi.runtime.environments import PreparedEnvironments
+    environments=PreparedEnvironments(spec.get('environments',[]),capability_pools,
+                                     Path(args.root).resolve()/'runs'/(args.job_id or 'preflight'))
+    capabilities=runtime_capabilities(spec,capability_pools,environments.bindings)
+    capabilities['prepared_environments']=environments.receipts
     budget = DebugBudget(**spec['budget'])
     cap_units = spec.get('accounting_cap_units', 60_000_000_000)
     if type(cap_units) is not int or not 0 < cap_units < 2**60:
@@ -132,7 +136,7 @@ async def execute(args):
             'native_runner_sha256': digest(runner_path), 'adapter_sha256': _composition_digest(),
             'resolved_worker':worker_spec,
             'native_preflight':checked, 'runtime_capabilities':capabilities,
-            'execution_scope': 'native supplied-context harnesses; environment tasks require prepared collaborators'}
+            'execution_scope': 'native harness loops with explicitly prepared task environments; unknown environments fail before inference'}
     root = Path(args.root).resolve()
     version = native_adapter.version(require_supported=True)
     upstream = version.checkout
@@ -147,9 +151,6 @@ async def execute(args):
         return
     if capabilities['status']!='supported_by_bounded_runtime':
         raise IncompatibleConfiguration('compose', [item['code'] for item in capabilities['blockers']])
-    if (spec['harness'] not in CONTEXT_HARNESSES or spec['source'].get('mode') != 'context'
-            or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
-        raise ValueError('Use native prepared collaborators for an environment-aware Python integration')
     if resume_plan and args.image != resume_plan['manifest']['image']:
         raise ValueError('Continuation must retain the original target image')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', args.image or ''):
@@ -180,11 +181,6 @@ async def execute(args):
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
 
-        async def context(agent, task):
-            if task.env != 'supplied_context':
-                raise ValueError('The development runtime only executes native supplied-context tasks')
-            return await agent.run(task.question)
-
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
             role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
@@ -198,7 +194,7 @@ async def execute(args):
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug)
-            harnesses.bind_environment(agent, context)
+            harnesses.bind_environment(agent, environments.run)
             return agent
 
         def benchmark(config):

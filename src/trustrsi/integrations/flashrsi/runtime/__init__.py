@@ -24,6 +24,11 @@ def target_config(name, seed, llm, runtime=None):
     if name == 'pi':
         config['llm'].update(provider_name='deepseek', model_api='openai-completions')
     runtime = dict(runtime or {})
+    if 'reasoning_effort' in runtime:
+        effort=runtime.pop('reasoning_effort')
+        if name!='codex' or effort not in ('none','low','high','max'):
+            raise ValueError('Explicit reasoning_effort requires Codex and an official supported effort')
+        config['llm']['reasoning_effort']=effort
     if runtime.keys()-{'max_turns','timeout'}:
         raise ValueError('Target runtime accepts max_turns and timeout only')
     if name=='codex' and 'max_turns' in runtime:
