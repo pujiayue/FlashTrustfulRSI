@@ -95,3 +95,6 @@ python scripts/validate_research.py
 - `dtap-miniagent-13/ace`与`dtap-miniagent-remaining12`合计13方法、78场景执行；原作者Judge独立判分。
 - `context-*-remaining-v2`为修正Arbor开发提示后的新队列；旧失败与STOP标记保留。
 - MuSiQue、AIME和其他插件仍按实际回执区分运行中/通过/失败。共享main及其他成员工作树不受此批次改动影响。
+
+
+2026-11-26组合扩展追加：`shared/pjy-matrix.wWJfRm/report-v24/`为262格完成时的封存快照，`replay-v25/`为16格零API复算证据。开发位置仍为`shared/worktrees/pjy-combination-coverage`，不是共享main。新队列分别为`searchqa-native-remaining`、`livecode-source-dev-remaining`、`omni-ace-dev-rest`、`musique-modular-schema-v2`和`finance-explicit-input-v3`，请先核对终态及pending回执，再决定是否补跑。不要重启整批已经运行的作业。

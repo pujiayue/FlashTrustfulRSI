@@ -10,13 +10,14 @@ import os
 from pathlib import Path
 import sqlite3
 from .transport import AmbiguousRequest, BudgetExceeded, ReplayConflict, TransportError
+from .deepseek_debug import MAX_DEBUG_OUTPUT_TOKENS
 
 INPUT_BOUND=1_048_576
 MISS_UNITS=2000
 HIT_UNITS=40
 OUTPUT_UNITS=8000
 CNY_UNITS=1_000_000_000
-MAX_OUTPUT=32768
+MAX_OUTPUT=MAX_DEBUG_OUTPUT_TOKENS
 PRICE_CONTRACT='deepseek-flash:input<=1048576;miss=2,hit=0.04,out=8 CNY/M;v1'
 
 

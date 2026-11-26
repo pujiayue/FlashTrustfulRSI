@@ -1,4 +1,5 @@
 """The existing bounded EvoPath policy-selection task, using native Agent.run."""
+from dataclasses import replace
 from trustrsi.core.plugins import PluginSpec
 
 
@@ -24,10 +25,21 @@ class FinancePolicyEnvironment:
     async def run(self,agent,task):
         if self.tasks.get(task.task_id)!=task:raise ValueError('Finance task was not prepared')
         result=await agent.run(task.question+'\nSelect exactly one of these fixed simulation policies: '+
-            ', '.join(self.policies)+'. Return only that policy name. The independent benchmark simulator will execute and score it.')
-        if result.status!='finished' or result.output.strip() not in self.policies:
+            ', '.join(self.policies)+'. Put exactly that policy name on the final line, without formatting. '
+            'This bounded task deliberately supplies only the episode ID and policy choices. '
+            'No additional market data or simulator files are available to you; do not search for them. '
+            'Choose using the supplied information, even if uncertain. '
+            'The independent benchmark simulator will execute and score it.')
+        # A final decision line is an explicit task output convention, not a
+        # model judge or substring search through reasoning. Preserve the full
+        # answer and reject ambiguous/non-policy endings.
+        lines=result.output.strip().splitlines()
+        policy=lines[-1].strip().casefold() if lines else ''
+        if result.status!='finished' or policy not in self.policies:
             raise ValueError('Native agent did not return one valid bounded finance policy')
-        return result
+        event={'type':'FinancePolicySelection','task_id':task.task_id,
+               'raw_output':result.output,'policy':policy,'parser':'casefold_final_line_v1'}
+        return replace(result,output=policy,messages=(*result.messages,event))
 
 
 SPEC=PluginSpec('evopath-policy-runtime','environment',FinancePolicyEnvironment,('E01',),('T1',),('S1','S4'),

@@ -35,6 +35,16 @@ class CashGateTests(unittest.TestCase):
         with self.assertRaises(AmbiguousRequest):self.scope.reserve('one','a',HASH,10)
         with self.assertRaises(TransportError):self.scope.settle('one','a',HASH,receipt('changed'))
         self.assertTrue(self.scope.summary()['halted'])
+    def test_explicit_64k_reserves_full_cost_without_changing_default(self):
+        budget=DebugBudget(requests=1,input_tokens=20000,output_tokens=65536,per_call_output=65536)
+        provider=self.scope.provider(self.root/'large','one',budget=budget)
+        self.assertEqual(DebugBudget().per_call_output,256)
+        with patch.dict(os.environ,{'DEEPSEEK_API_KEY':'offline-fixture'}),patch.object(provider,'_send',return_value=receipt()) as send:
+            provider.complete_sync([{'role':'user','content':'fixture'}],max_tokens=65536,request_id='large')
+        self.assertEqual(send.call_count,1)
+        with self.assertRaises(ValueError):self.scope.reserve('two','over',HASH,65537)
+        small=CashScope(self.root/'small','small',1,create=True);small.register_jobs(['job'])
+        with self.assertRaises(BudgetExceeded):small.reserve('job','large',HASH,65536)
     def test_unknown_and_invalid_usage_never_refund(self):
         for i,usage in enumerate([{'prompt_cache_hit_tokens':None},{'prompt_tokens':True},{'prompt_cache_miss_tokens':9},{'total_tokens':0},{'completion_tokens':-1}]):
             call=str(i);self.scope.reserve('one',call,HASH,10)

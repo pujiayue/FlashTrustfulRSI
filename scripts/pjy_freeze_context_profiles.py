@@ -24,11 +24,15 @@ PROFILES = {
     'nq': {'mode': 'context', 'scoring': 'text_em_f1', '_prepared_mrqa': True},
     'triviaqa': {'mode': 'context', 'scoring': 'text_em_f1', '_prepared_mrqa': True},
     'twowiki_multihopqa': {'mode': 'context', 'scoring': 'answer_text'},
+    'searchqa': {'mode': 'context'},
 }
 
 
-def freeze(assets, output, base):
+def freeze(assets, output, base, profiles=None):
     import pyarrow.parquet as pq
+    profiles=list(PROFILES) if profiles is None else list(profiles)
+    if not profiles or len(set(profiles))!=len(profiles) or set(profiles)-PROFILES.keys():
+        raise ValueError('Select distinct supported context profiles')
     output.mkdir(parents=True, exist_ok=False)
     metadata = json.loads((assets/'summary.json').read_text())
     manifest = {'scope': 'development_only', 'formal': False,
@@ -36,7 +40,8 @@ def freeze(assets, output, base):
                 'selection': 'first four rows with unique normalized question in upstream dev file; no score-based selection',
                 'upstream_test_read': False, 'benchmarks': {}}
     verified = {row.get('profile'): row for row in metadata['profiles']}
-    for name, options in PROFILES.items():
+    for name in profiles:
+        options=PROFILES[name]
         native_manifest = assets/(name+'.json')
         expected = verified[name]
         if (expected.get('status') != 'manifest_verified' or
@@ -45,10 +50,12 @@ def freeze(assets, output, base):
         upstream = json.loads(native_manifest.read_text())
         data = assets/(name+'-dev.parquet')
         raw = data.read_bytes();digest = hashlib.sha256(raw).hexdigest()
-        if digest != upstream['files']['dev.parquet']['sha256'] or len(raw) != upstream['files']['dev.parquet']['bytes']:
+        development=(upstream['splits']['dev'] if name=='searchqa' else upstream['files']['dev.parquet'])
+        count=(development['count'] if name=='searchqa' else upstream['counts']['dev'])
+        if digest != development['sha256'] or len(raw) != development['bytes']:
             raise ValueError('Upstream development file checksum mismatch')
         table = pq.read_table(data)
-        if table.num_rows != upstream['counts']['dev'] or table.num_rows < 4:
+        if table.num_rows != count or table.num_rows < 4:
             raise ValueError('Upstream development count mismatch')
         pool = table.to_pylist()
         def question(row):
@@ -100,8 +107,9 @@ def freeze(assets, output, base):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets',type=Path,required=True);parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--profiles',nargs='+',choices=sorted(PROFILES))
     parser.add_argument('--base',type=Path,required=True);args=parser.parse_args()
-    result=freeze(args.assets,args.output,args.base)
+    result=freeze(args.assets,args.output,args.base,args.profiles)
     print(json.dumps({'profiles':len(result['benchmarks']),'model_calls':0}))
 
 if __name__=='__main__':main()

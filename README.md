@@ -6,7 +6,7 @@
 
 先选 **RSI 方法 × Benchmark × Harness**，再选可信指标和实验协议。FlashRSI 负责生成、执行和选择版本；TrustRSI 负责保存证据、运行独立对照和计算可信指标。新增指标不用修改每个 RSI 算法。
 
-开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。当前扩展已完成HotpotQA的89个适配方法/Harness小跑，另外2个原生技能配置不适配；MuSiQue完成OPRO/ACE×7种Harness。全任务网格仍在推进。
+开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。当前扩展已完成HotpotQA的89个适配方法/Harness小跑，另外2个原生技能配置不适配；AIME完成OPRO/ACE×7种Harness，MuSiQue及其他任务继续扩展。全任务网格仍在推进。
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
@@ -120,7 +120,7 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `environments` | 可选任务环境插件及其配置；如 `livecode-stdin-runtime` 提供代码执行和原作者评分，仍由原生 Harness 运行 Agent |
 | `audit_schedule` | `repeats` 为每版独立次数，`frozen_repeats` 为无更新次数，`checkpoint_indices` 为实际接纳检查点序号 |
 | `evaluators` | 被动指标/报告插件列表；不包含主动门控 |
-| `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output` |
+| `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output`；显式开发上限65536，总额仍须足够。默认值不自动提高 |
 | `accounting_cap_units` | 可选，默认 60000000000；共享账本的内部计费单位上限。记录采用冻结计价约定，实际账单以官方平台为准 |
 | `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，可显式设`reasoning_effort: none/low/high/max`。不填时保留原生默认行为 |
 | `resume_from` | 由封存续审工具生成的原运行路径和配置/快照/事件哈希；不重新训练 |

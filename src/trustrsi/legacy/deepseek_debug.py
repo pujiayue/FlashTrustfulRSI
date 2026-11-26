@@ -21,6 +21,10 @@ BASE_URL = "https://api.deepseek.com"
 CHAT_URL = BASE_URL + "/chat/completions"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+# Explicit developer ceiling, not the model's advertised maximum. The official
+# /models metadata supports larger outputs; keep defaults and total reservations
+# unchanged, but allow diagnosed 32K truncations to opt into a bounded 64K run.
+MAX_DEBUG_OUTPUT_TOKENS = 65536
 
 
 @dataclass(frozen=True)
@@ -33,7 +37,7 @@ class DebugBudget:
     def __post_init__(self):
         if any(type(value) is not int or value < 1 for value in asdict(self).values()):
             raise ValueError("Budget values must be positive integers")
-        if self.per_call_output > min(self.output_tokens, 32768):
+        if self.per_call_output > min(self.output_tokens, MAX_DEBUG_OUTPUT_TOKENS):
             raise ValueError("Per-call output cap exceeds the development limit")
 
 

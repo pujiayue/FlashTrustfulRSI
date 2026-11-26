@@ -23,6 +23,13 @@ def response(content="PROBE_OK", calls=None):
 
 
 class DeepSeekDebugTests(unittest.TestCase):
+    def test_larger_explicit_output_does_not_increase_defaults_or_total_budget(self):
+        self.assertEqual(DebugBudget().per_call_output,256)
+        self.assertEqual(DebugBudget(output_tokens=65536,per_call_output=65536).per_call_output,65536)
+        for options in ({'output_tokens':100000,'per_call_output':65537},
+                        {'output_tokens':32768,'per_call_output':65536}):
+            with self.assertRaises(ValueError):DebugBudget(**options)
+
     def test_duplicate_tool_names_stop_before_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             provider=DeepSeekProvider(Path(tmp)/'provider','duplicates')

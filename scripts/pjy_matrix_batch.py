@@ -90,6 +90,11 @@ def main():
                     'when a pending leaf at depth >= 2 exists, prefer running it over adding duplicate root directions. '
                     'Use the actual node IDs and obey all original action constraints. Stop only for a stated valid reason. '
                     'Do not spend the 12 planning actions repeatedly expanding and pruning equivalent hypotheses.')
+            if method=='modular_rsi':
+                spec['worker']['instruction']+=(' For analysis, cite task IDs only from the current supplied task cohort; '
+                    'previous findings are context, not additional current tasks. Targets must occur in the current editable-file list. '
+                    'For analysis/review JSON, start the final answer with [ or { and end with ] or }, respectively; '
+                    'put every explanation inside the JSON fields. Do not prefix the JSON with a review summary.')
             spec['budget']={'requests':args.requests,'input_tokens':max(3000000,args.requests*25000),'output_tokens':max(500000,args.requests*4096),'per_call_output':args.per_call_output}
             encoded=json.dumps(spec,sort_keys=True).encode();tag=hashlib.sha256(encoded).hexdigest()[:8]
             slug=f'{method.replace("_","-")}-{harness.replace("_","-")}'

@@ -199,3 +199,23 @@ environments:
 ```
 
 新环境插件也可使用`trustrsi plugin scaffold --help`查看模板入口。它的测试必须证明仍调用`agent.run`；环境、算法和评分器不混在同一个优化脚本中。LiveCode使用原作者评分器的语义；容器隔离宿主，不等于证明评分器对恶意候选不可操纵。
+
+
+## 追加：输出限额、源侧配方和逐项失败定位
+
+`report-v24`封存时有262个源任务格子完成：HotpotQA89、MuSiQue69、NQ47、AIME14、LiveCode11、Omni-MATH9，其他上下文任务及金融/SearchQA另列。该数值随队列推进会增加；只看报告中的具体配方，不把训练源、迁移审计和专用研究协议混算。
+
+- AIME的OPRO/ACE×7种Harness现已补齐14格。OpenClaw原1200秒超时改用3600秒后完成，原失败留存。
+- MuSiQue的Arbor五个原失败格子全部补跑完成。调整只涉及开发Worker的协调提示，树操作、候选执行和选择仍使用上游原算法。
+- Omni-MATH原32K截断有官方终态回执；提高到64K后，OPRO/MiniAgent与ACE/Codex两格完成。旧64K尝试在预算层旧32K限制处被拒绝，实际模型请求为0。`legacy/deepseek_debug.py`和`legacy/cny_budget.py`现共用显式64K开发上限；默认256不变、每次按真实配置预留、总预算不足仍拒绝。不是把所有任务自动提高到64K。
+- `integrations/finance.py::FinancePolicyEnvironment.run`明确这是仅有episode ID的四策略选择任务，不提供可检索的市场文件。解析最后一行的策略名，忽略大小写，保留完整原答和解析规则。含糊输出仍拒绝，不找最有利的策略替模型作答。它仍不是完整金融智能体环境。
+- `scripts/pjy_freeze_context_profiles.py --profiles searchqa`支持从固定SearchQA开发分片按顺序冻结2训练/1选版/1留出。原始200条dev记录的SHA为`5a0dae9866a1f0b3b0b71e8e65fa63792cc346f865cc107b6608c8463df8f181`；未读取上游test。这是SkillOpt的SearchQA公开子集，不能称为完整SearchQA。4个OPRO/ACE×MiniAgent/Codex小跑已完成，其余格子单独扩展。
+- `scripts/pjy_matrix_batch.py`对ModularRSI补充当前任务ID、当前可编辑文件及纯JSON输出约束。旧失败明确显示引用前一批任务ID、在JSON前输出解释等问题；不放宽原算法的校验、不丢弃失败结果。
+
+### 哪些失败不能掩盖
+
+已观察到算法生成的候选本身有运行错误：MiniAgent候选使用Python不支持的可变宽度look-behind，OpenCode候选缺`verification`字段。这些不是API或网络问题，也不是可直接忽略的低分。保留候选、错误及完整调用回执；尚未完成整套对照的格子继续标失败。开发重试不能用来估计算法成功率，后续正式实验必须包含预先约定的全部运行。
+
+`replay-v25`对16个新成功格子重新核对轨迹SHA、原生判分和被动指标，模型调用为0。两版FlashRSI回归共273项/版，263通过、10项可选依赖跳过；最小依赖环境273项，219通过、54跳过。跳过不计为通过，在线组合也不能由离线测试代替。
+
+新增目录：`repo-v23..v25/`（冻结代码）、`omni-native-64k-v2/`、`aime-openclaw-long/`、`searchqa-profiles-v1/`、`searchqa-native-2h/`、`searchqa-native-remaining/`、`livecode-source-dev-remaining/`、`finance-explicit-input-v3/`和`musique-modular-schema-v2/`。新的金融和ModularRSI修复仍以实际终态为准，不提前填写通过。

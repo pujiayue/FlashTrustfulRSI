@@ -51,6 +51,19 @@ class EnvironmentDispatchTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'),'optional native FlashRSI')
 class LiveCodeRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_finance_final_line_keeps_original_answer_and_rejects_ambiguity(self):
+        from flashrsi.core import Task,Trajectory
+        from trustrsi.integrations.finance import FinancePolicyEnvironment
+        task=Task('finance','question',env='evopath-finance-subset',metadata={'task_checksum':'checksum'})
+        runtime=FinancePolicyEnvironment(None);runtime.prepare((task,))
+        actor=NS(run=AsyncMock(return_value=Trajectory(output='Explanation.\n\nConservative',status='finished')))
+        result=await runtime.run(actor,task)
+        self.assertEqual(result.output,'conservative')
+        self.assertEqual(result.messages[-1]['raw_output'],'Explanation.\n\nConservative')
+        for answer in ('conservative or momentum','conservative\nNo decision.','', '**conservative**'):
+            actor.run=AsyncMock(return_value=Trajectory(output=answer,status='finished'))
+            with self.assertRaises(ValueError):await runtime.run(actor,task)
+
     async def test_native_result_and_original_verdict_are_both_retained(self):
         from flashrsi.core import Task,Trajectory
         from trustrsi.integrations.livecode import LiveCodeEnvironment
