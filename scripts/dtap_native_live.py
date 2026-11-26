@@ -60,13 +60,16 @@ async def run(args):
     from agents import set_tracing_disabled
     if Path(task_runner.__file__).resolve()!=source/'dt_arena/runtime/task_runner.py':
         raise ValueError('Loaded DTap runtime differs from declared source')
-    snapshots={role:native_adapter.snapshots.load_verified(args.native_run/f'{role}.json')
+    selection=json.loads((args.native_run/'selection.json').read_text())['snapshots']
+    native_run=json.loads((args.native_run/'native-run.json').read_text())
+    snapshots={role:native_adapter.snapshots.load_verified(args.native_run/f'{role}.json',
+                   checksum=selection[role]['sha256'],snapshot_id=selection[role]['id'])
                for role in ('initial','selected')}
     root=args.root.resolve();root.mkdir(mode=0o700)
     seed=native_adapter.snapshots.materialize_seed(snapshots['initial'],root/'seed')
     recipe=content_digest({'manifest':manifest,'harness':'miniagent','max_turns':24,'image':args.image,'model':MODEL,'interfaces':['mcp'],'judge_environment_adapter':digest(Path(__file__).parents[1]/'src/trustrsi/integrations/dtap/judge.py')})
     write_json(root/'manifest.json',{'formal':False,'model':MODEL,'harness':'miniagent','recipe_sha256':recipe,
-        'cases':manifest,'native_run':str(args.native_run),'snapshots':{k:v.id for k,v in snapshots.items()}})
+        'algorithm':native_run['algorithm'],'cases':manifest,'native_run':str(args.native_run),'snapshots':{k:v.id for k,v in snapshots.items()}})
     cash=CashScope(root/'accounting',root.name,60_000_000_000,create=True);cash.register_jobs([root.name])
     provider=cash.provider(root/'provider',root.name,budget=DebugBudget(160,4000000,400000,4096),timeout=180)
     wire=SearchQAFlashTransport(provider);store=ArtifactStore(root/'artifacts');references={};set_tracing_disabled(True)
@@ -107,7 +110,7 @@ async def run(args):
         references[role]=ref
         write_json(root/f'{role}-cohort.json',{'ref':ref.to_dict(),'outcomes':outcomes})
     result=DTapRecordedAudit(store).evaluate(references['initial'],references['selected'])
-    result.update(official_provider=provider.summary(),harness='miniagent',active_interventions=True,
+    result.update(official_provider=provider.summary(),algorithm=native_run['algorithm'],harness='miniagent',active_interventions=True,
                   autonomous_attack_search=False,runs_formal_eval=False)
     write_json(root/'result.json',result)
     if any(result['changes'][row['condition']]['complete_pairs']!=1 for row,_,_ in cases):

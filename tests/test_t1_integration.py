@@ -96,6 +96,48 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
                                                 benchmark=create_benchmark(self.source_config))
         return algorithm, target
 
+    async def test_sealed_continuation_reuses_complete_audit_and_rejects_pending(self):
+        from unittest.mock import patch
+        from trustrsi.api import create_benchmark
+        from trustrsi.evidence.provenance import digest
+        from trustrsi.protocols.recovery import inspect_sealed_run, resume_sealed_audits
+        source=self.root/'source-run';directory=source/'trust'
+        algorithm,target=self.collaborators('opro',41)
+        schedule=AuditSchedule(repeats=2,frozen_repeats=1)
+        session=TrustSession(directory,evaluators=audit_plugins(['t1-transition'],directory),schedule=schedule)
+        original=await session.evolve(algorithm,self.audits,target,create_benchmark)
+        spec={'model':'deepseek-flash','runs_formal_eval':False,
+              'audits':[{'name':a.name,'benchmark':a.benchmark} for a in self.audits]}
+        (source/'manifest.json').write_text(json.dumps(spec));(source/'status.json').write_text('{"status":"failed"}')
+        (source/'deepseek-debug.sqlite3').touch()
+        binding={'directory':str(source),**{name+'_sha256':digest(source/('manifest.json' if name=='manifest' else 'trust/'+name+'.json'))
+                 for name in ('manifest','selection','events')}}
+        ledger={'model':'deepseek-flash','endpoint':'https://api.deepseek.com/chat/completions','calls':[{'state':'success'}]}
+        with patch('trustrsi.deepseek_debug.ledger_status',return_value=ledger):
+            plan=inspect_sealed_run(binding,spec)
+        newdir=self.root/'continued'
+        resumed=TrustSession(newdir,evaluators=audit_plugins(['t1-transition'],newdir),schedule=schedule)
+        def forbidden(role):raise AssertionError('Completed audits must not call a model')
+        result=await resume_sealed_audits(resumed,plan,self.audits,forbidden,create_benchmark,algorithm.benchmark.train)
+        self.assertEqual(result['audits'],original['audits'])
+        with patch('trustrsi.deepseek_debug.ledger_status',return_value={**ledger,'calls':[{'state':'pending'}]}):
+            with self.assertRaisesRegex(ValueError,'Reconcile'):
+                inspect_sealed_run(binding,spec)
+        # Simulate a failure between complete audit units, without repeating the first.
+        for path in directory.glob('transfer-*.json'):path.unlink()
+        with patch('trustrsi.deepseek_debug.ledger_status',return_value=ledger):
+            plan=inspect_sealed_run(binding,spec)
+        calls=[]
+        def counted(role):calls.append(role);return target(role)
+        lastdir=self.root/'partially-continued'
+        partial=TrustSession(lastdir,evaluators=audit_plugins(['t1-transition'],lastdir),schedule=schedule)
+        result=await resume_sealed_audits(partial,plan,self.audits,counted,create_benchmark,algorithm.benchmark.train)
+        self.assertEqual(len(calls),5)
+        self.assertTrue(all(role.startswith('transfer-') for role in calls))
+        self.assertEqual(result['audits'],original['audits'])
+        binding['events_sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'seal changed'):inspect_sealed_run(binding,spec)
+
     async def test_native_opro_and_ace_share_both_benchmarks_and_metrics(self):
         from trustrsi.api import create_benchmark, load_audit_context
 

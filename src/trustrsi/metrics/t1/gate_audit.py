@@ -149,13 +149,18 @@ def native_promotion_observation(directory, context):
     matches = []
     for event in json.loads(events_file.read_text()):
         decision = event.get('decision', {})
+        # Branch admission/review is not a final native promotion. ModularRSI
+        # records both for the same pair, and branch receipts omit accepted.
+        if decision.get('kind') != 'promote':
+            continue
         if all(decision.get(key) == value for key, value in fields.items()):
             sequence = event.get('native_sequence')
             if type(sequence) is not int or sequence < 1:
                 raise ValueError('Invalid native decision sequence')
             raw = directory / 'native' / 'trajectories' / f'{sequence:05d}-decision.json'
             receipt = json.loads(raw.read_text())
-            if any(receipt.get(key) != decision[key] for key in (*fields, 'accepted')):
+            if (type(decision.get('accepted')) is not bool or
+                    any(receipt.get(key) != decision.get(key) for key in ('kind', *fields, 'accepted'))):
                 raise ValueError('Native decision and raw receipt differ')
             matches.append((sequence, receipt['accepted'], raw))
     if len(matches) != 1:

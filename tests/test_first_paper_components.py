@@ -47,9 +47,10 @@ class FirstBatchComponents(unittest.TestCase):
                  't1-reuse-false-promotions', 't1-trust-observed-rates']
         metrics = audit_plugins(names, directory)
         self.assertEqual(metrics[-1].evaluate(context)['status'], 'not_applicable')
-        decision = {'parent_id': parent, 'candidate_id': candidate, 'accepted': True}
+        decision = {'kind':'promote', 'parent_id': parent, 'candidate_id': candidate, 'accepted': True}
         event = {'native_sequence': 1, 'decision': decision}
-        (directory / 'events.json').write_text(json.dumps([event]))
+        (directory / 'events.json').write_text(json.dumps([
+            {'native_sequence':2, 'decision':{'kind':'admit','parent_id':parent,'candidate_id':candidate}}, event]))
         native = directory / 'native' / 'trajectories'
         native.mkdir(parents=True)
         raw = native / '00001-decision.json'

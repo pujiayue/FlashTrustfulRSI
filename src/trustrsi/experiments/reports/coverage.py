@@ -26,6 +26,8 @@ def collect_batch(root):
         state=read(run/'status.json') if (run/'status.json').exists() else {'status':'not_started'}
         if state['status']=='not_started' and receipt.exists() and read(receipt).get('preflight_exit'):
             state={'status':'preflight_failed','reason':(root/(job['job_id']+'.preflight.log')).read_text()}
+        if state['status']=='not_started' and receipt.exists() and read(receipt).get('exit_code'):
+            state={'status':'failed','reason':(root/(job['job_id']+'.log')).read_text()}
         row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0}
         result_path=run/'result.json'
         if result_path.exists():

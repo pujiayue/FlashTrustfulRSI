@@ -76,8 +76,8 @@ class InferenceSocket:
 
 
 def apply_export(directory,files):
-    root=Path(directory).resolve();decoded={};size=0
-    if not isinstance(files,dict) or len(files)>1000:raise ValueError('Invalid candidate files')
+    root=Path(directory).resolve();decoded={};size=0;changed=0
+    if not isinstance(files,dict) or len(files)>10000:raise ValueError('Invalid candidate files')
     for name,row in files.items():
         rel=Path(name)
         if rel.is_absolute() or '..' in rel.parts or not rel.parts or any(x in {'.git','__pycache__'} for x in rel.parts):raise ValueError('Unsafe candidate path')
@@ -89,6 +89,8 @@ def apply_export(directory,files):
                 raise ValueError('Unchanged candidate reference does not match its input file')
             data=target.read_bytes()
         else:
+            changed+=1
+            if changed>1000:raise ValueError('Candidate changes exceed file count limit')
             data=base64.b64decode(row['data'],validate=True);size+=len(data)
             if len(data)>512*1024 or size>2*1024*1024:raise ValueError('Candidate size exceeds limit')
         mode=row['mode']

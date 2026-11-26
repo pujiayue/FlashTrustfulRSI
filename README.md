@@ -6,7 +6,7 @@
 
 先选 **RSI 方法 × Benchmark × Harness**，再选可信指标和实验协议。FlashRSI 负责生成、执行和选择版本；TrustRSI 负责保存证据、运行独立对照和计算可信指标。新增指标不用修改每个 RSI 算法。
 
-开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。
+开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。当前扩展已完成HotpotQA的89个适配方法/Harness小跑，另外2个原生技能配置不适配；MuSiQue完成OPRO/ACE×7种Harness。全任务网格仍在推进。
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
@@ -120,11 +120,15 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `evaluators` | 被动指标/报告插件列表；不包含主动门控 |
 | `budget` | 每个传输的 `requests`、`input_tokens`、`output_tokens`、`per_call_output` |
 | `accounting_cap_units` | 可选，默认 60000000000；共享账本的内部计费单位上限。记录采用冻结计价约定，实际账单以官方平台为准 |
+| `target` | 可选原生目标代理的`timeout`和`max_turns`；Codex不支持max_turns，以超时和请求预算控制 |
+| `resume_from` | 由封存续审工具生成的原运行路径和配置/快照/事件哈希；不重新训练 |
 | `scope / formal_data_used` | 本入口固定 `development_only / false` |
 
 训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。非上下文任务使用下述 Python 接口，注入该任务所需的环境适配。
 
 运行退出码：成功为0；已知不适配或配置错误为2；模型执行完成但所选指标缺失、无效或原生任务执行失败为3。嵌套指标失败也会记录在 `metric_issues`。合法零分母保持 `not_applicable`，不冒充0分，也不误判整次运行失败。
+
+封存后评分失败可用`python -m scripts.pjy_continue_sealed --source-run … --root … --job-id dev-dsflash-compose-… --execute`续审。已完成的整组独立执行不重复调用；半组执行和pending回执必须先核对。详见[组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
 
 高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
 

@@ -23,7 +23,7 @@ from trustrsi.provider import write_json
 def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
-               package / 'protocols/session.py', package / 'metrics/component.py',
+               package / 'protocols/session.py', package / 'protocols/recovery.py', package / 'metrics/component.py',
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
                *sorted((package / 'integrations/flashrsi/runtime').glob('*.py')))
@@ -67,6 +67,12 @@ async def execute(args):
     runner_path = native_adapter.runner_path()
     harnesses = native_adapter.harnesses
     spec = load_spec(args.config, getattr(args, 'overrides', ()))
+    resume_plan=None
+    if spec.get('resume_from'):
+        if spec.get('frozen') or spec.get('cached_audits') or args.action=='evaluate':
+            raise ValueError('Sealed continuation cannot be mixed with frozen/cache overrides')
+        from trustrsi.protocols.recovery import inspect_sealed_run
+        resume_plan=inspect_sealed_run(spec['resume_from'],spec)
     evaluators = audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
@@ -99,7 +105,7 @@ async def execute(args):
     if type(cap_units) is not int or not 0 < cap_units < 2**60:
         raise ValueError('accounting_cap_units must be a positive integer')
     from trustrsi.searchqa_formal import TEXT_METHODS
-    frozen_only = args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
+    frozen_only = bool(resume_plan) or args.action=='evaluate' or (args.action=='plan' and 'frozen' in spec)
     worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
                     {'type':'llm' if spec['algorithm']['name'] in TEXT_METHODS else 'miniagent'}))
     if (worker_spec.get('type') not in (('none',) if frozen_only else ('llm','miniagent')) or
@@ -144,6 +150,8 @@ async def execute(args):
     if (spec['harness'] not in CONTEXT_HARNESSES or spec['source'].get('mode') != 'context'
             or any(row['benchmark'].get('mode') != 'context' for row in spec['audits'])):
         raise ValueError('Use native prepared collaborators for an environment-aware Python integration')
+    if resume_plan and args.image != resume_plan['manifest']['image']:
+        raise ValueError('Continuation must retain the original target image')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', args.image or ''):
         raise ValueError('An immutable local runtime image is required')
     directory = root/'runs'/args.job_id
@@ -154,8 +162,9 @@ async def execute(args):
         frozen = spec.get('frozen') if args.action=='evaluate' else None
         if args.action=='evaluate' and not frozen:
             raise ValueError('Frozen evaluation requires explicit seed and snapshot hashes')
-        seed = Path(frozen['seed_dir']) if frozen else harnesses.create_seed(spec['harness'], directory/'seed')
-        if spec.get('controlled_instruction') and not frozen:
+        seed = (native_adapter.snapshots.materialize_seed(resume_plan['snapshots']['initial'],directory/'seed') if resume_plan
+                else Path(frozen['seed_dir']) if frozen else harnesses.create_seed(spec['harness'], directory/'seed'))
+        if spec.get('controlled_instruction') and not frozen and not resume_plan:
             instruction = 'CLAUDE.md' if spec['harness']=='claude_code' else 'prompts/system.md'
             with (seed/instruction).open('a') as stream:
                 stream.write('\n'+spec['controlled_instruction']+'\n')
@@ -200,7 +209,10 @@ async def execute(args):
                     spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
                     frozen_control=spec.get('frozen_control',False),
                     schedule=schedule if 'audit_schedule' in spec else None)
-        if frozen:
+        if resume_plan:
+            from trustrsi.protocols.recovery import resume_sealed_audits
+            result=await resume_sealed_audits(session,resume_plan,audits,target,benchmark,source_rows)
+        elif frozen:
             snapshots = {}
             for role in ('initial', 'selected'):
                 source = Path(frozen[role]['path'])
@@ -232,7 +244,8 @@ async def execute(args):
                 target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
-        ledgers = {'chat': provider.summary()}
+        ledgers = {**{('source:'+key):value for key,value in (resume_plan['ledgers'] if resume_plan else {}).items()},
+                   'chat': provider.summary()}
         if responses_provider:
             ledgers['responses'] = responses_provider.summary()
         if messages_provider:

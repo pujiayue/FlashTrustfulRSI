@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def export_files(root, original_root=None):
-    files={};size=0
+    files={};size=0;changed=0
     for path in sorted(root.rglob('*')):
         if path.is_symlink():raise ValueError('Symlinks may not leave an editing container')
         if not path.is_file():continue
@@ -19,10 +19,12 @@ def export_files(root, original_root=None):
         if original is not None and original.is_file() and not original.is_symlink() and original.read_bytes()==data:
             files[str(relative)]={'unchanged_sha256':hashlib.sha256(data).hexdigest(),'mode':path.stat().st_mode&0o777}
         else:
+            changed+=1
+            if changed>1000:raise ValueError('Candidate changes exceed file count limit')
             size+=len(data)
             if len(data)>512*1024 or size>2*1024*1024:raise ValueError('Candidate changes exceed limits')
             files[str(relative)]={'data':base64.b64encode(data).decode(),'mode':path.stat().st_mode&0o777}
-        if len(files)>1000:raise ValueError('Candidate export exceeds file count limit')
+        if len(files)>10000:raise ValueError('Candidate export exceeds file count limit')
     return files
 
 

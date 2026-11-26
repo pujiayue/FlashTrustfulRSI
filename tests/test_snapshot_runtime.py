@@ -43,6 +43,22 @@ class SnapshotRuntimeTests(unittest.TestCase):
             self.assertEqual(result['blockers'][0]['code'],'task_environment_requires_prepared_runtime')
 
 class CandidateDeltaTests(unittest.TestCase):
+    def test_reference_copies_do_not_consume_changed_file_budget(self):
+        from trustrsi.legacy.native_entry import export_files
+        from trustrsi.legacy.native_container import apply_export
+        import shutil
+        with tempfile.TemporaryDirectory() as temp:
+            original=Path(temp)/'original';edited=Path(temp)/'edited';original.mkdir()
+            for index in range(1001):
+                (original/str(index)).write_text('reference')
+            shutil.copytree(original,edited)
+            (edited/'proposal').write_text('one real edit')
+            apply_export(original,export_files(edited,original))
+            self.assertEqual((original/'proposal').read_text(),'one real edit')
+            for index in range(1001):
+                (edited/str(index)).write_text('changed')
+            with self.assertRaises(ValueError):export_files(edited,original)
+
     def test_large_unchanged_files_roundtrip_without_relaxing_change_limit(self):
         from trustrsi.legacy.native_entry import export_files
         from trustrsi.legacy.native_container import apply_export

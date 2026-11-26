@@ -78,10 +78,14 @@ def main():
                 {'type':'miniagent','image':args.mini_image,'max_turns':22,'timeout':1200,'instruction':('Use only the supplied context and declared offline tools. Never invent tool names. '
                  'Do not add web_search or read_url. Prefer one focused change. '
                  'Evidence quotes must be exact substrings of decoded trace values, without field names or JSON escaping. '
-                 'Obey the optimizer requested final schema exactly, including required tags such as <ARBOR>.')})
+                 'Obey the optimizer requested final schema exactly, including required tags such as <ARBOR>. '
+                 'For analysis/review questions with a JSON schema, return ONLY the requested JSON, without prose or fences. '
+                 'Analysis/review may have no checkout; judge the supplied evidence without searching for absent files. '
+                 'Put explanations inside the schema fields, never outside the JSON. Editing requests instead require actual file edits.')})
             spec['budget']={'requests':args.requests,'input_tokens':max(3000000,args.requests*25000),'output_tokens':max(500000,args.requests*4096),'per_call_output':args.per_call_output}
             encoded=json.dumps(spec,sort_keys=True).encode();tag=hashlib.sha256(encoded).hexdigest()[:8]
-            ident=f'dev-dsflash-compose-{method.replace("_","-")}-{harness.replace("_","-")}-{tag}'
+            slug=f'{method.replace("_","-")}-{harness.replace("_","-")}'
+            ident=f'dev-dsflash-compose-{slug[:23]}-{tag}'
             path=recipes/(ident+'.json')
             if path.exists() and json.loads(path.read_text())!=spec:raise ValueError('Recipe changed')
             write_json(path,spec)

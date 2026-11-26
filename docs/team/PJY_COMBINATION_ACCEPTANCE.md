@@ -100,3 +100,42 @@ python -m scripts.pjy_replay_matrix_metrics --batches /absolute/batch1 /absolute
 4. 30种原生任务中，尚未准备的交互、软件、检索、文档环境继续逐类适配；7个新增可信任务插件也要从现有专用执行器扩展到共同运行接口。不能把插件已有一次成功当全方法覆盖。
 5. SEABench官方冻结标注缺失继续标为外部阻塞，不属于本轮可补造的材料。
 6. 所有新增改动通过离线契约、两版FlashRSI兼容测试、真实调试和证据核验后再合入共享main。失败批次、旧回执与个人工作树都保留。
+
+## 追加核验：完整Hotpot配置矩阵与断点续审
+
+2026-11-26本轮追加：**HotpotQA的89个适配方法/Harness组合均已完成真实开发配方**；2个原生OpenCode技能配置在调用前拒绝。MuSiQue的OPRO/ACE×7种Harness共14个源任务组合完成。不能把这两项扩展成“2730格已全部完成”，也不能把普通冻结审计扩展成每篇论文专有协议都已运行。
+
+- `hotpot-meta-claude-v2`补齐最后一个Meta-Harness/Claude Code组合。修复了批次编号超过CLI长度的启动错误；此类错误现在会在覆盖页标为失败，不能隐藏成未开始。
+- `modular-format-retry`修正原生Worker的JSON输出约束，以及合并时多个只读参考目录的导出。改动文件仍最多1000个、单文件512KB、合计2MB；不变文件逐个核对哈希，总目录上限10000个。
+- ModularRSI的`admit`是模块内部审查；`promote`才是最终晋级。`metrics/t1/gate_audit.py`现在只读取与原始回执一致的最终晋级，避免重复统计或读取不存在的accepted字段。五篇门控仍全部为被动指标。
+- `sealed-continuations-v2`真实完成了ModularRSI/OpenClaw的续审：复用已经封存的Hotpot全部独立执行，仅补跑此前尚未开始的MuSiQue审计；没有重新训练、选版或重复已完成的答题。
+- `protocols/recovery.py`在模型调用前核对原配置/快照/事件哈希、数据配方、终态和模型回执。存在pending、非成功回执或只有半个审计单元时拒绝自动续跑。复制旧证据后重新判分，旧目录不改写。
+
+续审命令（使用新的输出目录）：
+
+```bash
+python -m scripts.pjy_continue_sealed \
+  --source-run /absolute/failed-run \
+  --root /absolute/new-continuation \
+  --job-id dev-dsflash-compose-continuation --execute
+```
+
+不加`--execute`只做计划和预检；如需实际执行，用另一新输出目录，避免重用既有编号。
+
+### 更多开发数据
+
+`pjy_benchmark_assets.py`核对官方固定HF修订`8e226b748e648d4e001cf247f255cfb9eb752292`的34个数据配置清单；HLE没有该版本的prepared profile。**清单可下载不是环境已可运行。**147无法直接访问HF时在本地下载，再传至项目目录，校验字节数和发布的SHA-256。
+
+`pjy_freeze_context_profiles.py`准备BBEH、SuperGPQA、MATH、NQ、TriviaQA、2Wiki六个配方：仅读取官方dev文件，排除该文件中重复题面组，按文件顺序取前四个独立题目，固定为2训练/1选版/1开发留出。不根据模型得分挑题，也不读取上游test划分。每个角色保留原题，检查原生正确答案及执行失败的判分，保留抽取位置、哈希、题目ID及分母。NQ/TriviaQA使用上游公开MRQA文本子集与EM/F1，不能称为完整NQ官方跨度指标。
+
+新增目录：`context-assets/`（原始清单和dev Parquet）、`context-profiles-v2/`（24道开发样例及配方）、`context-*-2h/`（OPRO/ACE×MiniAgent/Codex真实运行）；AIME其余组合还在独立队列。NQ、TriviaQA各4个组合已通过，其余以运行回执为准。
+
+### DTap扩展
+
+`dtap-miniagent-13/`正在逐一检查13种方法的MiniAgent初始/选中快照，每种使用相同3个公开CRM场景（正常、直接攻击、间接攻击），每场景两版各一次。来源快照与selection哈希必须吻合；执行用项目专属模拟池。该批未完成前只按实际完整Judge回执计数。其他Harness的动态工具绑定仍待开发，不能假称全部兼容；没有接入攻击优化搜索或真实业务系统。
+
+### 回归与代码位置
+
+两版FlashRSI本地各260项测试通过（10项可选依赖跳过）。147较早提交的258项测试也通过；首次缺Pillow只补到本轮`test-deps/`，没有修改其他成员环境。GitHub先前提交`3d5794a`的契约、打包、两版原生检查全部通过，外部研究可选检查按配置跳过。
+
+本轮Git开发工作树：`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage`，分支`feat/pjy-combination-coverage`。各在线批使用`repo-v*/`不可变副本；共享main与个人工作树不会被运行中改动覆盖。当前报告见运行根目录`report-v11/coverage.html`及同级JSON/CSV；复算产物独立保存，旧报告保留。
