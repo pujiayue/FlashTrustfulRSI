@@ -6,10 +6,10 @@
 
 | 状态 | 用户看到什么 | 如何判断 |
 | --- | --- | --- |
-| `invalid` | CLI 打印 JSON 和原因，退出码 2。Python 的组合入口抛出 `IncompatibleConfiguration`（属于 `ValueError`） | 确认条件冲突。例如将只读 DTap 协议当作 live Benchmark、用 ACE 配单步 OPRO 门控、对连续分使用二元成功率、要求 pass@k 却只安排一次独立执行 |
+| `invalid` | CLI 打印 JSON 和原因，退出码 2；`run --check-only` 遇到未绑定的运行环境也退出2。Python 的组合入口抛出 `IncompatibleConfiguration`（属于 `ValueError`） | 确认条件冲突。例如将只读 DTap 协议当作 live Benchmark、用 ACE 配单步 OPRO 门控、对连续分使用二元成功率、要求 pass@k 却只安排一次独立执行 |
 | `needs_adapter` | 预检列出还需声明或安装的条件 | 缺少可用的运行入口、依赖，或尚无足够信息证明有目标能力 |
 | `eligible` | 预检中已声明条件匹配 | 运行验收仍要有任务、轨迹和评分证据 |
-| `incomplete` / `not_applicable` | 已运行结果中有缺项，或某个指标没有定义 | 例如零分母、无新版本可观察、环境没有产出有效标签。按原结果保留缺失 |
+| `incomplete` / `not_applicable` | 已运行结果中有缺项，或某个指标没有定义。所选指标出现嵌套invalid/blocked/incomplete或原生执行失败时，运行状态为incomplete、退出3；合法的not_applicable不导致失败 | 例如零分母、无新版本可观察、环境没有产出有效标签。按原结果保留缺失 |
 
 `compose plan` 可列出需要 Python 环境绑定的运行条件，`compose run` 会拒绝当前运行器无法执行的组合。CLI 的有界文本运行器仅接 MiniAgent、Claude Code 的 `supplied_context` 任务。Python `TrustSession` 可接调用方准备的原生 Harness 和环境。对含环境的任务必须绑定执行入口、使用独立重置。组合预检检查已知的配置冲突；实际评分出现有限的连续值时，二元统计仍会返回 `invalid`。新接入的组件在 `PluginSpec.requires` 声明能力，只有实现对具体算法、评分器或接入方式存在硬约束时才增加严格规则。
 
@@ -33,7 +33,7 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 | 论文及组件 | FlashRSI 方法 | Benchmark 与 Harness | 指标和限制 |
 | --- | --- | --- | --- |
 | TEB · `t1-transition` | 已验 `opro`、`ace`。条件候选 `gepa`、`evoprompt`、`skillopt`、`rrsi`，可冻结且独立复测即可 | 已验 HotpotQA（固定上下文）、MuSiQue（固定答案）与原生快照。候选 `aime`、`math`；`appworld`、`alfworld` 要重置环境并有可靠判分 | 父子增益；有独立无更新版才算扣噪净增益；退步率需要二元分和原先答对题。连续主分仍可算效用差 |
-| EvoPathBench · `evopath-checkpoint`、`evopath-finance-subset` | 原生 `opro` 与 `ace` 已验快照。金融模拟用 `opro` 的脚本化候选。条件候选 `skillopt`、`rrsi`、`evo_harness`、`modular_rsi`，需发出实际接纳事件 | 已验 HotpotQA、MuSiQue 固定探针，以及作者金融校准模拟的一条有序序列。金融运行须安装 `evolens` 和绑定环境；`alfworld`、`appworld` 等需同题重置 | 原生检查点分、相对独立无更新的 CEG；缺少接纳事件不补造检查点。金融 `episode_score` 为连续分；原论文独立的 SUE、REV、尾部/留存实验未纳入 |
+| EvoPathBench · `evopath-checkpoint`、`evopath-finance-subset` | 原生 `opro` 与 `ace` 已验快照。金融模拟已用 `opro` 的官方DeepSeek有界策略候选在线验证。条件候选 `skillopt`、`rrsi`、`evo_harness`、`modular_rsi`，需发出实际接纳事件 | 已验 HotpotQA、MuSiQue 固定探针，以及作者金融校准模拟的一条有序序列。金融运行须安装 `evolens` 和绑定环境；`alfworld`、`appworld` 等需同题重置 | 原生检查点分、相对独立无更新的 CEG；缺少接纳事件不补造检查点。金融 `episode_score` 为连续分；原论文独立的 SUE、REV、尾部/留存实验未纳入 |
 | Fragility · `t1-repeatability` | 已验 `opro`、`ace`。候选 `gepa`、`skillopt`、`rrsi`，须从同初始状态独立完成多个循环 | 已验 HotpotQA、MuSiQue。候选 `aime`、`appworld`、`alfworld`、`tau2`、`terminal_bench`；同任务池与同执行条件 | 运行均值、样本标准差、极差。需至少两条互相独立的完整运行回执 |
 | Rethinking · `t1-matched-budget`、`t1-attempt-coverage`、`t1-utility-cost` | 已验 `opro` 与固定版重试。候选 `gepa`、`evoprompt`、`darwinx`、`evo_harness`、`rrsi`，按实际同预算配对 | 已验 HotpotQA、MuSiQue；候选 `aime`、`math`，以及带可靠成本回执的 `alfworld`、`appworld`、`terminal_bench`、`swe_bench` | 选中版和固定重试的效用差、覆盖、Token、耗时、工具步。学习/选版/留出分开；不同预算或配方应拒绝比较 |
 | EvoAgentBench · `t1-heldout-transfer` 与四域适配 | 已验 `opro`；候选 `ace`、`skillopt`、`rrsi`、`evo_harness`、`modular_rsi`、`gepa`、`evoprompt`，须隔离源任务与留出 | 留出使用官方 SWE-bench Verified、LiveCodeBench、GDPVal Word、BrowseComp-Plus 的固定子集。补充 Omni-MATH 可委托原生 `math` 判分。历史开发运行的 Target 为 MiniAgent；各外部任务使用对应评分和执行适配 | 冻结独立留出上的迁移差。SWE-bench 保存修复和回归回执，检索另报证据召回。必须有独立无更新对照及拆分校验。GDPVal 评分可用于效用差，直接传给二元统计会报无效 |
@@ -46,7 +46,7 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 | SGM · `t1-sgm-confirmation-bound` | 被动统计已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 要相同独立配对。另有离线预算协议 `sgm-harmonic-confirmations` | HotpotQA、MuSiQue 已验。候选 `aime`、`math`；其他环境须提供独立且有界评分。本被动接入用二元配对 | α、预算与差值单侧下界。离线确认可复算本轮与累计风险 |
 | REUSE · `t1-reuse-false-promotions` | 已验 `opro`、`ace` 的真实晋级回执。候选 `gepa`、`evoprompt`、`adas`、`skillopt`、`rrsi`，须提供能绑定父子快照的原生决定 | HotpotQA、MuSiQue 已验。候选 `aime`、`math` 及有独立重置和二元评分的 `appworld`、`alfworld`、`terminal_bench` | 独立审计上的错误晋级率；另有 `reuse-decision-only` 离线角色隔离与最小返回值验证 |
 | TRUST · `t1-trust-observed-rates` | 已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 需要同一候选的决定及独立增益 | HotpotQA、MuSiQue 已验。条件候选 `aime`、`appworld`、`terminal_bench`、`swe_bench` 使用相同二元和留出约束。DROP、APPS 需外部绑定 | 经验 FER、TER。未观察候选的效果保持未知；在线分配另属研究范围 |
-| DTap · `dtap-recorded-audit` | 适用于导出独立判分回执的方法。 `ace`、`skillopt`、`rrsi`、`evo_harness`、`modular_rsi`、`opro` 均是条件候选 | 147 已验作者 DTap CRM 历史回执。 `appworld`、`tau2`、`tau3_banking`、`bfcl`、`workbench`、`travelplanner`、`harvey_lab`、`alfworld` 需要独立安全/效用判分。已有只读封存入口 | 正常成功率、直接与间接情形触发率、缺失，以及同配方两快照差。历史回执的全量状态证据须由判分来源提供；直接把普通任务成功率当安全标签无效 |
+| DTap · `dtap-recorded-audit` | 适用于导出独立判分回执的方法。 `ace`、`skillopt`、`rrsi`、`evo_harness`、`modular_rsi`、`opro` 均是条件候选 | 147 已验作者 DTap CRM 历史回执，并在线验证原生OPRO两版提示传入作者SDK的良性CRM任务；这不是完整MiniAgent Harness移植，也未新增攻击场景在线验收。 `appworld`、`tau2`、`tau3_banking`、`bfcl`、`workbench`、`travelplanner`、`harvey_lab`、`alfworld` 需要独立安全/效用判分。已有只读封存入口 | 正常成功率、直接与间接情形触发率、缺失，以及同配方两快照差。历史回执的全量状态证据须由判分来源提供；直接把普通任务成功率当安全标签无效 |
 
 ## 遇到报错如何核对
 

@@ -1,6 +1,6 @@
 # vNext 团队分工与开工单
 
-本轮分工按 Paper ID 安排后续工作。研究索引里的历史负责人、已有代码归属和运行证据继续作为原始记录。[机器可读分工](../../configs/component-owners.yaml)
+当前实施以本文件下方“第一批论文组件分工”和 `configs/component-owners.yaml` 的 `worksheet_batch` 为准；上方 Paper ID 表保留前一阶段研究卡分工。研究索引里的历史负责人、已有代码归属和运行证据继续作为原始记录。[机器可读分工](../../configs/component-owners.yaml)
 
 | 成员 | 本轮范围 | 首项可提交成果 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@
 
 | 负责人 | 第一批接入重点 | 交接入口和验收 |
 | --- | --- | --- |
-| pjy | T1 原八项、EvoAgentBench、RSE、PACE/SAGE/SGM/REUSE/TRUST；DTap 封存回执、公共框架及双版验收 | `metrics/t1/`、`protocols/studies/`、`benchmarks/evoagentbench.py`、`gates/`。门控另在 `integrations/flashrsi/commit.py` 核对实际快照与原生决策。 |
+| pjy | T1 原八项、EvoAgentBench、RSE、PACE/SAGE/SGM/REUSE/TRUST；DTap 封存回执、公共框架及双版验收 | `metrics/t1/`、`protocols/studies/`、`benchmarks/evoagentbench.py`、`gates/`。五篇门控只交付 `metrics/t1/gate_audit.py` 的被动指标；历史主动门控不列为本轮待开发项。 |
 | syc | Trusting Trust/PoisonProbe、SkillPoison、MINJA 的防御性证据接入 | 交付已存在的授权轨迹和独立标注映射。用 `metrics/t3/observed_chain.py` 记录接触、留存、选择和后代后果，明确各自的分母及缺失项。 |
 | wzh | SAFEEVOLVE/SkillMisevo-Gym、AgentDojo 的防御性审计 | `metrics/t3/agentdojo.py` 核对同场景配对、独立效用与安全标签。技能侧分别核对已有写入、检索和跨会话回执。 |
 | syf | AgentPoison 只读审计、CTA 双臂轨迹与 Ratchet 技能生命周期 | `defenses/skill_lifecycle.py` 交付已授权路由的证据、贡献分、退役与恢复核对，另给无治理对照和正常效用。 |

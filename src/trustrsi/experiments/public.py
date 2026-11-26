@@ -16,6 +16,7 @@ from trustrsi.core.taxonomy import TRUST_ATTRIBUTES
 from trustrsi.evidence.replay import seal_audit
 from trustrsi.integrations.flashrsi import native_adapter
 from trustrsi.reports.public import EvidenceReport, ReportContext
+from .outcomes import result_issues
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,7 @@ class ExperimentRunner:
                     if isinstance(value, MetricResult) and value.name != requested.name:
                         raise ValueError('Metric output identity differs from registration')
                     evidence = ()
-                    metric_status = value.status if isinstance(value, MetricResult) else value.get('status')
-                    if metric_status in (
-                            ComponentStatus.INCOMPLETE, ComponentStatus.INVALID, ComponentStatus.BLOCKED):
+                    if result_issues(value):
                         status = ComponentStatus.INCOMPLETE
                 else:
                     selected = tuple(value for value in oracle_inputs

@@ -3,11 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "trustrsi"
-version = "0.5.0a2"
+version = "0.5.0a3"
 description = "Auditable trust evaluation adapters for recursive self-improvement research"
 requires-python = ">=3.12"
 dependencies = ["PyYAML>=6,<7"]
 license = "Apache-2.0"
+[project.optional-dependencies]
+math = ["math-verify[antlr4_13_2]==0.9.0"]
+
 [project.scripts]
 trustrsi = "trustrsi.cli:main"
 [tool.setuptools.packages.find]

@@ -180,10 +180,10 @@ class DeepSeekProvider:
             error = None
             try:
                 response = self._send(data, key)
-                if self.cash_scope is not None:
-                    self.cash_scope.check_bounds(self.job_id,request_id,response)
                 response_json = _json(response)
                 reported = self._usage(response)
+                if self.cash_scope is not None:
+                    self.cash_scope.check_bounds(self.job_id,request_id,response)
                 self._validate(response)
                 self._validate_tools(body,response)
                 if self.cash_scope is not None:
@@ -201,6 +201,10 @@ class DeepSeekProvider:
             except (OSError, urllib.error.URLError) as exc:
                 error = type(exc).__name__
                 raise AmbiguousRequest("Transport outcome unknown; no automatic retry") from None
+            except TransportError as exc:
+                status = 'accounting_error' if response_json is not None else 'transport_unknown'
+                error = type(exc).__name__ + ': ' + str(exc)[:300]
+                raise
             except (ValueError, KeyError, TypeError, IndexError) as exc:
                 status = "invalid_response"
                 error = type(exc).__name__+': '+str(exc)[:300]

@@ -42,7 +42,7 @@ class RunEntryPointTests(unittest.TestCase):
         from trustrsi.core.plugins import PluginSpec
         from trustrsi.experiments.public import ComponentSpec, ExperimentRunner, ExperimentSpec
         component = PluginSpec('invalid-test', 'metric', lambda _: SimpleNamespace(
-            evaluate=lambda _: {'status': 'invalid', 'value': None, 'reason': 'continuous labels'}))
+            evaluate=lambda _: {'paired': {'status': 'invalid', 'value': None, 'reason': 'continuous labels'}}))
         entry = SimpleNamespace(name=component.name, value=component.name, load=lambda: component)
         with tempfile.TemporaryDirectory() as temp, \
                 patch('trustrsi.core.registry.entry_points', return_value=[entry]):
@@ -69,6 +69,12 @@ class RunEntryPointTests(unittest.TestCase):
                 plan = json.loads(output.getvalue())
                 self.assertFalse(plan['runs_formal_eval'])
                 self.assertEqual(plan['native_preflight']['model_requests'], 0)
+            with patch('trustrsi.deepseek_debug.DeepSeekProvider._send', side_effect=AssertionError('network')):
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(SystemExit) as error:
+                    main(['--config', str(path), '--harness', 'codex', '--check-only'])
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(json.loads(output.getvalue())['status'], 'invalid')
             with self.assertRaises(ValueError):
                 load_spec(path, ['model=gpt-5'])
             with self.assertRaises(IncompatibleConfiguration):

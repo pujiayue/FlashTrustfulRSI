@@ -30,6 +30,6 @@ def binary_scores(rows, metric):
 def primary_pair(context, before, after):
     metric = context.benchmark.primary_metric
     if any(metric not in row.metrics for row in (*before, *after) if row.status == 'finished'):
-        return unavailable('Native primary score is incomplete')
+        return {'status': 'incomplete', 'value': None, 'reason': 'Native primary score is incomplete'}
     higher = getattr(context.benchmark, 'metric_directions', {}).get(metric, 'higher') == 'higher'
     return paired_metric(before, after, metric, higher_is_better=higher)

@@ -47,19 +47,22 @@ class DeepSeekAnthropicProvider(DeepSeekProvider):
                 raise ValueError('Provider returned an undeclared Messages tool')
 
     def _validate(self,response):
-        if (not isinstance(response,dict) or response.get('model')!=MODEL or response.get('type')!='message'
-                or response.get('role')!='assistant' or not isinstance(response.get('id'),str)
-                or response.get('stop_reason') not in ('end_turn','tool_use','stop_sequence')
-                or not isinstance(response.get('content'),list) or not response['content']):
-            raise ValueError('Incomplete or unexpected official Messages response')
-        for block in response['content']:
-            if block.get('type')=='text' and isinstance(block.get('text'),str):
-                continue
-            if (block.get('type')=='tool_use' and isinstance(block.get('id'),str)
-                    and isinstance(block.get('name'),str) and isinstance(block.get('input'),dict)):
-                continue
-            raise ValueError('Unsupported Messages content block')
+        validate_message(response)
 
+
+def validate_message(response):
+    if (not isinstance(response,dict) or response.get('model')!=MODEL or response.get('type')!='message'
+            or response.get('role')!='assistant' or not isinstance(response.get('id'),str)
+            or response.get('stop_reason') not in ('end_turn','tool_use','stop_sequence')
+            or not isinstance(response.get('content'),list) or not response['content']):
+        raise ValueError('Incomplete or unexpected official Messages response')
+    for block in response['content']:
+        if block.get('type')=='text' and isinstance(block.get('text'),str):
+            continue
+        if (block.get('type')=='tool_use' and isinstance(block.get('id'),str)
+                and isinstance(block.get('name'),str) and isinstance(block.get('input'),dict)):
+            continue
+        raise ValueError('Unsupported Messages content block')
 
 def stream_message(message):
     """Expose an archived non-streaming vendor message as native SSE events."""

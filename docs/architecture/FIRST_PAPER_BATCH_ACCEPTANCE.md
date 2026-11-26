@@ -1,5 +1,7 @@
 # 第一批论文组件离线验收
 
+> 本文件是第一批接入时的历史离线记录；其“待接/待运行”不代表当前状态。PJY 当前范围和真实证据见 [在线验收](../team/PJY_ONLINE_ACCEPTANCE.md) 与 [最终收尾计划](../team/PJY_FINAL_PLAN.md)。五篇门控当前交付仅为指标。
+
 基线为团队 `main` 的 `a769b7b`，代码在本地 `dev/first-paper-components`。两版 FlashRSI 分开导入、运行和封存。测试使用录制或固定响应。模型 API、正式实验及 Docker 运行次数均为 **0**。
 
 ## 保留的八项 T1

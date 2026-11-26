@@ -28,6 +28,26 @@ def positive(value):
     return type(value) is int and 0<value<2**60
 
 
+def cash_usage(response):
+    """Normalize token counts, never the original response or its receipt hash.
+
+    Official Messages input_tokens excludes cache hits. Cache creation is
+    currently zero; a new nonzero creation tariff needs an explicit contract.
+    See https://api-docs.deepseek.com/guides/anthropic_api/
+    """
+    usage = response.get('usage') if isinstance(response, dict) else None
+    if not isinstance(usage, dict) or response.get('type') != 'message':
+        return usage
+    counts = [usage.get(name) for name in
+              ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')]
+    total = sum(counts) if all(type(n) is int and n >= 0 for n in counts) else usage.get('input_tokens')
+    return {'prompt_tokens': total, 'completion_tokens': usage.get('output_tokens'),
+            'prompt_cache_hit_tokens': usage.get('cache_read_input_tokens'),
+            'prompt_cache_miss_tokens': usage.get('input_tokens')
+                if type(usage.get('cache_creation_input_tokens')) is int and usage['cache_creation_input_tokens'] == 0
+                else None}
+
+
 class CashScope:
     """Owner-created ledger, explicitly registered jobs, immutable CNY policy.
 
@@ -117,7 +137,7 @@ is not an account-wide cap and is never activated by an environment variable.
 
     def check_bounds(self,job,call,response):
         """Check reported overrun even when the rest of the response is invalid."""
-        usage=response.get('usage') if isinstance(response,dict) else None
+        usage=cash_usage(response)
         if not isinstance(usage,dict):return
         failure=False
         with closing(self.connect()) as db,db:
@@ -167,7 +187,7 @@ is not an account-wide cap and is never activated by an environment variable.
             elif row[3] in ('success','truncated'):
                 if row[3]==terminal_state and row[4]==receipt:return
                 failure='Terminal receipt changed'
-            usage=response.get('usage') if isinstance(response,dict) else None
+            usage=cash_usage(response)
             names=('prompt_tokens','completion_tokens','prompt_cache_hit_tokens','prompt_cache_miss_tokens')
             valid=isinstance(usage,dict) and all(type(usage.get(k)) is int and usage[k]>=0 for k in names)
             if not failure and isinstance(usage,dict):
@@ -181,13 +201,19 @@ is not an account-wide cap and is never activated by an environment variable.
                 elif 'total_tokens' in usage and (type(usage['total_tokens']) is not int or usage['total_tokens']!=prompt+completion):valid=False
             if not failure and valid:
                 try:
-                    if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
-                    if terminal_state=='truncated':
+                    if response.get('type') == 'message':
+                        from .deepseek_anthropic import validate_message
+                        if terminal_state != 'success':
+                            raise ValueError('Messages truncation reconciliation is not supported')
+                        validate_message(response)
+                    elif terminal_state=='truncated':
+                        if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
                         choice=response['choices'][0]
                         if (choice.get('finish_reason')!='length' or completion!=row[1]
                                 or not isinstance(choice.get('message',{}).get('content'),str)):
                             raise ValueError('A terminal truncated response is required')
                     else:
+                        if not isinstance(response.get('choices'),list) or len(response['choices'])!=1:raise ValueError('One complete choice required')
                         _validate_response(response)
                 except (ValueError,TypeError,KeyError,IndexError):valid=False
             if not failure and valid:

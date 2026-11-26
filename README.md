@@ -6,11 +6,11 @@
 
 先选 **RSI 方法 × Benchmark × Harness**，再选可信指标和实验协议。FlashRSI 负责生成、执行和选择版本；TrustRSI 负责保存证据、运行独立对照和计算可信指标。新增指标不用修改每个 RSI 算法。
 
-开发版 `0.5.0a2`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。
+开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
 
-[兼容性与限制](docs/COMPATIBILITY.md) · [本轮在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md) · [离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [团队协作](docs/TEAM_DEVELOPMENT.md) · [架构接口](docs/architecture/ARCHITECTURE.md)
+[兼容性与限制](docs/COMPATIBILITY.md) · [最新开发收尾](docs/team/PJY_RELEASE_ACCEPTANCE.md) · [上一轮在线验收](docs/team/PJY_ONLINE_ACCEPTANCE.md) · [离线验收](docs/team/PJY_OFFLINE_ACCEPTANCE.md) · [团队协作](docs/TEAM_DEVELOPMENT.md) · [架构接口](docs/architecture/ARCHITECTURE.md)
 
 ## Installation｜安装
 
@@ -24,7 +24,7 @@ trustrsi --help
 trustrsi compose inventory
 ```
 
-已有检出补运行 `git submodule update --init vendor/FlashRSI`。核心包只依赖 PyYAML；执行原生方法需 FlashRSI。数据集、评分器与容器依赖按所选 Benchmark 安装，见下方任务表。不要把全部上游任务注册理解为已安装所有环境。
+已有检出补运行 `git submodule update --init vendor/FlashRSI`。核心包只依赖 PyYAML；执行原生方法需 FlashRSI。数据集、评分器与容器依赖按所选 Benchmark 安装，见下方任务表。不要把全部上游任务注册理解为已安装所有环境。数学任务另安装 `python -m pip install -e ".[math]"`；原生评分器使用隔离Python进程，只有设置 `PYTHONPATH` 不足以安装评分依赖。
 
 在线开发统一使用 DeepSeek 官方 `deepseek-flash`。通过当前终端的 `DEEPSEEK_API_KEY` 注入密钥；配置文件、Git、快照和容器中不保存它。`trustrsi provider check` 只检查存在性，不显示密钥、不发送请求。[官方模型配置](https://api-docs.deepseek.com/quick_start/pricing/)
 
@@ -66,6 +66,16 @@ trustrsi run --config examples/quickstart/opro.json \
 trustrsi run --config examples/quickstart/ace.json \
   --output-dir runs/quickstart --job-id dev-dsflash-compose-ace-01 \
   --image "$MINI_IMAGE"
+```
+
+同一套审计可以换成Claude Code；它需要单独的SDK镜像，但仍使用官方DeepSeek：
+
+```bash
+docker build -f docker/claudecode-debug.Dockerfile -t trustrsi-claudecode:dev .
+CLAUDE_IMAGE=$(docker image inspect trustrsi-claudecode:dev --format '{{.Id}}')
+trustrsi run --config examples/quickstart/opro.json --harness claude_code \
+  --job-id dev-dsflash-compose-claude-01 --output-dir runs/claude \
+  --image "$CLAUDE_IMAGE"
 ```
 
 模型可能没有变好，也可能不接纳任何改动；只要真实运行、对照、原生评分和指标计算正确，就能通过开发接口验收。不能为了“通过”挑选涨分结果。
@@ -113,6 +123,8 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | `scope / formal_data_used` | 本入口固定 `development_only / false` |
 
 训练与审计可使用不同 Benchmark，所以不提供会同时改写全部任务的单一 `--benchmark` 开关。换题库时修改 `source` 或相应 `audits[].benchmark`，保留具体数据、原生评分和哈希。非上下文任务使用下述 Python 接口，注入该任务所需的环境适配。
+
+运行退出码：成功为0；已知不适配或配置错误为2；模型执行完成但所选指标缺失、无效或原生任务执行失败为3。嵌套指标失败也会记录在 `metric_issues`。合法零分母保持 `not_applicable`，不冒充0分，也不误判整次运行失败。
 
 高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
 
@@ -167,7 +179,7 @@ trustrsi run --config examples/quickstart/opro.json --check-only \
 | 原生注册名 | 更新资源 | TrustRSI 运行边界 |
 |---|---|---|
 | `miniagent` | 提示、技能、工具、配置与运行代码 | CLI 隔离容器路径；本次主要验收对象 |
-| `claude_code` | 指令、技能、代理、hooks 与配置 | CLI 有专用 SDK / Messages 适配；需对应镜像，不可使用 MiniAgent 镜像 |
+| `claude_code` | 指令、技能、代理、hooks 与配置 | CLI 有专用 SDK / Messages 适配；OPRO/ACE × HotpotQA/MuSiQue 已在线小跑；需专用镜像 |
 | `codex` | 映射后的原生指令、记忆及运行资源 | 需准备 Python Target 工厂与对应运行环境 |
 | `pi` | 提示模板、扩展和运行资源 | 同上 |
 | `hermes` | SOUL、技能和工具配置 | 同上 |

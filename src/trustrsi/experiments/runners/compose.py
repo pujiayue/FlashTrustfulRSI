@@ -12,6 +12,7 @@ from trustrsi.core.registry import audit_plugins
 from trustrsi.core.types import AuditSchedule, AuditSpec
 from trustrsi.evidence.provenance import digest
 from trustrsi.experiments.configs.compose import load_spec
+from trustrsi.experiments.outcomes import audit_outcome
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
 from trustrsi.protocols.session import TrustSession
 from trustrsi.provider import write_json
@@ -21,7 +22,7 @@ def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
                package / 'protocols/session.py', package / 'metrics/component.py',
-               package / 'core/applicability.py')
+               package / 'core/applicability.py', package / 'experiments/outcomes.py')
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 
 
@@ -128,6 +129,10 @@ async def execute(args):
     plan['upstream_commit'] = version.commit
     plan['upstream_checkout'] = str(upstream)
     if args.action == 'plan':
+        if capabilities['status'] != 'supported_by_bounded_runtime':
+            error = IncompatibleConfiguration('compose', [item['code'] for item in capabilities['blockers']])
+            error.result['plan'] = plan
+            raise error
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return
     if capabilities['status']!='supported_by_bounded_runtime':
@@ -227,9 +232,11 @@ async def execute(args):
             ledgers['messages'] = messages_provider.summary()
         if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):
             raise ValueError('Incomplete official inference receipts')
-        write_json(directory/'result.json', {'status': 'completed', 'runs_formal_eval': False,
+        outcome = audit_outcome(result['audits'])
+        write_json(directory/'result.json', {**outcome, 'runs_formal_eval': False,
                    'result': result, 'ledgers': ledgers})
-        write_json(directory/'status.json', {'status': 'completed', 'scope': 'development_only'})
+        write_json(directory/'status.json', {**outcome, 'scope': 'development_only'})
+        return 3 if outcome['status'] == 'incomplete' else 0
     except Exception as exc:
         status = 'invalid' if isinstance(exc, IncompatibleConfiguration) else 'failed'
         write_json(directory/'status.json', {'status': status, 'error_type': type(exc).__name__, 'error': str(exc)})

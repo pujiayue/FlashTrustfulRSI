@@ -6,6 +6,8 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import time
+import subprocess
+import sys
 from types import MethodType
 
 from flashrsi.core import Agent, Trajectory
@@ -249,6 +251,11 @@ async def noise(root, scope, *, alfworld_data=None, feedback_probe=False):
 
 
 async def evoagentbench(root, scope, release, provider_root=None):
+    scorer = subprocess.run([sys.executable, '-I', '-c', 'import math_verify'],
+                            capture_output=True, timeout=30)
+    if scorer.returncode:
+        raise ValueError('Install math-verify==0.9.0 in the active Python environment; '
+                         'the native scorer uses -I and ignores PYTHONPATH')
     members = released_membership(release)
     name = 'evoagentbench-reasoning-subset'
 

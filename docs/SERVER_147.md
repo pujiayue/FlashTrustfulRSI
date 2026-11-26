@@ -1,5 +1,7 @@
 # 147实际目录、环境与文件用途
 
+> 2026-11-26 PJY开发收尾：[版本、实测命令和证据目录](team/PJY_RELEASE_ACCEPTANCE.md)。成员仍在自己的工作树开发，共享main仅供维护快进更新。
+
 本轮已实际登录`gaoling_147_vpn`，账号`jiayue_pu`，主机`ruc-PowerEdge-R740`。以下为已有团队目录，不另起一套仓库。
 
 ```text

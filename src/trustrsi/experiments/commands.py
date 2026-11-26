@@ -52,14 +52,14 @@ def main(argv=None):
         if args.image!=spec['image']:parser.error('Recovery must retain the source target runtime image')
         with tempfile.TemporaryDirectory(prefix='ftrsi-audit-recovery-') as temp:
             config=Path(temp)/'config.json';write_json(config,spec)
-            main(['evaluate','--config',str(config),'--root',args.root,'--job-id',args.job_id or '', '--image',args.image])
+            return main(['evaluate','--config',str(config),'--root',args.root,'--job-id',args.job_id or '', '--image',args.image])
         return
     if not args.config:
         parser.error('--config required')
     if args.action in ('run', 'evaluate') and not re.fullmatch(r'dev-dsflash-compose-[a-z0-9-]{1,32}', args.job_id or ''):
         parser.error('A development-only job ID is required')
     try:
-        asyncio.run(execute(args))
+        return asyncio.run(execute(args))
     except IncompatibleConfiguration as error:
         print(json.dumps(error.result, ensure_ascii=False, indent=2))
         raise SystemExit(2) from None

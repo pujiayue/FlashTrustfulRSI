@@ -59,6 +59,43 @@ class AnthropicTransportTests(unittest.TestCase):
         self.assertEqual(json.loads(delta['delta']['partial_json']),message['content'][1]['input'])
         self.assertEqual(events[-1]['type'],'message_stop')
 
+class MessagesAccountingTests(unittest.TestCase):
+    def test_official_messages_settles_exact_usage_and_replays_without_dispatch(self):
+        from trustrsi.cny_budget import CashScope, CNY_UNITS
+        response = {'id':'message-cash', 'type':'message', 'role':'assistant', 'model':MODEL,
+            'content':[{'type':'text','text':'ok'}], 'stop_reason':'end_turn',
+            'usage':{'input_tokens':10, 'output_tokens':2, 'cache_read_input_tokens':4,
+                     'cache_creation_input_tokens':0}}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'DEEPSEEK_API_KEY':'offline-fixture'}):
+            scope = CashScope(Path(tmp)/'cash', 'messages', 20*CNY_UNITS, create=True)
+            scope.register_jobs(['messages'])
+            provider = DeepSeekAnthropicProvider(Path(tmp)/'provider', 'messages', cash_scope=scope)
+            body = {'model':MODEL, 'max_tokens':128, 'messages':[{'role':'user','content':'test'}]}
+            with patch.object(provider, '_send', return_value=response) as send:
+                for _ in range(2):
+                    self.assertEqual(provider.invoke('anthropic', body, 'one'), response)
+                self.assertEqual(send.call_count, 1)
+            self.assertEqual(scope.summary()['accounted_units'], 10*2000+4*40+2*8000)
+            self.assertEqual(provider.summary()['calls'][0]['state'], 'success')
 
-if __name__=='__main__':
+    def test_unknown_creation_usage_preserves_receipt_and_reservation(self):
+        from trustrsi.cny_budget import CashScope, CNY_UNITS
+        import sqlite3
+        response = {'id':'message-cash-unknown', 'type':'message', 'role':'assistant', 'model':MODEL,
+            'content':[{'type':'text','text':'ok'}], 'stop_reason':'end_turn',
+            'usage':{'input_tokens':10,'output_tokens':2,'cache_read_input_tokens':4,'cache_creation_input_tokens':1}}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'DEEPSEEK_API_KEY':'offline-fixture'}):
+            scope = CashScope(Path(tmp)/'cash', 'messages', 20*CNY_UNITS, create=True)
+            scope.register_jobs(['messages'])
+            provider = DeepSeekAnthropicProvider(Path(tmp)/'provider', 'messages', cash_scope=scope)
+            body = {'model':MODEL, 'max_tokens':128, 'messages':[{'role':'user','content':'test'}]}
+            with patch.object(provider, '_send', return_value=response):
+                with self.assertRaises(TransportError):provider.invoke('anthropic', body, 'one')
+            self.assertEqual(provider.summary()['calls'][0]['state'], 'accounting_error')
+            with sqlite3.connect(provider.db) as db:
+                self.assertEqual(json.loads(db.execute('select response from calls').fetchone()[0]), response)
+            self.assertGreater(scope.summary()['accounted_units'], 2000000)
+
+
+if __name__ == '__main__':
     unittest.main()
