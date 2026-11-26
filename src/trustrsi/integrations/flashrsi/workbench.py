@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 from trustrsi.core.plugins import PluginSpec
 from trustrsi.evidence.provenance import digest
@@ -14,11 +15,13 @@ from trustrsi.provider import write_json
 
 
 class WorkBenchTools(ToolOverlay):
-    def __init__(self, session, identity):
+    def __init__(self, session, identity, max_calls=48):
         self.session = session
         self.identity = identity
         self.records = []
         self.error = None
+        self.max_calls = max_calls
+        self.lock = Lock()
         self.schemas = {'workbench_call': {
             'name': 'workbench_call',
             'description': 'Execute one listed native WorkBench tool.\n' + session.initial['tools'],
@@ -29,7 +32,8 @@ class WorkBenchTools(ToolOverlay):
         self.system_prompt = (
             "Today's date is Thursday, 2023-11-30 and the current time is 00:00:00. "
             'Use workbench_call with the exact native tool name and string keyword arguments. '
-            'Tools affect a fresh task-local simulated database. '
+            f'Tools affect a fresh task-local simulated database, with a limit of {max_calls} calls. '
+            'Make individual workbench_call requests. Avoid shell loops that issue many tool calls. '
             'A text claim of completion does not perform an action.')
 
     def call(self, body):
@@ -42,14 +46,20 @@ class WorkBenchTools(ToolOverlay):
                        for k, v in args['arguments'].items())):
             raise ValueError('WorkBench exposes only native calls with string keyword arguments')
         request = {'operation': 'call', 'name': args['tool_name'], 'arguments': args['arguments']}
-        try:
-            response = self.session.request(request)
-        except Exception as exc:
-            self.error = type(exc).__name__
-            raise
-        # Native tool errors are legitimate observations; transport failures are not scores.
-        self.records.append({'type': 'WorkBenchTool', 'request': args, 'response': response})
-        return response
+        with self.lock:
+            if self.error:
+                return {'error': self.error}
+            if len(self.records) >= self.max_calls:
+                self.error = 'WorkBench tool call limit exceeded'
+                return {'error': self.error}
+            try:
+                response = self.session.request(request)
+            except Exception as exc:
+                self.error = type(exc).__name__
+                raise
+            # Native tool errors are legitimate observations; transport failures are not scores.
+            self.records.append({'type': 'WorkBenchTool', 'request': args, 'response': response})
+            return response
 
 
 class WorkBenchEnvironment:
@@ -60,6 +70,9 @@ class WorkBenchEnvironment:
         self.directory = Path(services.directory) / 'environment-workbench'
         self.sequence = 0
         self.tasks = {}
+        self.max_calls = self.config.get('max_tool_calls', 48)
+        if type(self.max_calls) is not int or self.max_calls < 1:
+            raise ValueError('WorkBench max_tool_calls must be a positive integer')
 
     def _check_assets(self):
         actual = {str(p.relative_to(self.assets)): p for p in self.assets.rglob('*')
@@ -104,6 +117,7 @@ class WorkBenchEnvironment:
         self.identity = {'revision': REVISION, 'ground_truth_version': 'v2',
                          'implementation_sha256': digest(Path(__file__)),
                          'process_sha256': digest(self.script),
+                         'max_tool_calls': self.max_calls,
                          'native_files': dict(self.config['native_files'])}
         # Fail before any model call if native dependencies or databases cannot load.
         for benchmark in {id(b): b for b in self.tasks.values()}.values():
@@ -133,11 +147,13 @@ class WorkBenchEnvironment:
                 session = await pending
                 await asyncio.to_thread(session.close)
                 raise
-            tools = WorkBenchTools(session, self.identity)
+            tools = WorkBenchTools(session, self.identity, self.max_calls)
             try:
                 result = await run_with_tools(agent, task.question, tools)
-                if result.status != 'finished' or tools.error:
-                    raise RuntimeError('Native WorkBench agent or tool transport failed')
+                if tools.error:
+                    raise RuntimeError('WorkBench tool execution failed: ' + tools.error)
+                if result.status != 'finished':
+                    raise RuntimeError('Native WorkBench agent did not finish')
                 reference = ast.literal_eval(benchmark._rows_by_id[task.task_id]['outcome'])
                 score = await asyncio.to_thread(session.request, {'operation': 'grade', 'reference': reference})
             finally:

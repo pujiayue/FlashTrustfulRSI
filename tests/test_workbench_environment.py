@@ -46,6 +46,17 @@ class ProcessAndToolTests(unittest.TestCase):
             tools.call({'name': 'workbench_call', 'arguments': {'tool_name': 'calendar.list_events', 'arguments': {}}})
         self.assertEqual(tools.error, 'RuntimeError')
 
+    def test_workbench_limits_native_calls_even_when_agent_keeps_requesting(self):
+        session = NS(initial={'tools': 'calendar.list_events'}, request=Mock(return_value={'result': []}))
+        tools = WorkBenchTools(session, {}, max_calls=1)
+        request = {'name': 'workbench_call', 'arguments': {
+            'tool_name': 'calendar.list_events', 'arguments': {}}}
+        self.assertEqual(tools.call(request), {'result': []})
+        for _ in range(3):
+            self.assertEqual(tools.call(request), {'error': 'WorkBench tool call limit exceeded'})
+        session.request.assert_called_once()
+        self.assertEqual(len(tools.records), 1)
+
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
 class WorkBenchRuntimeTests(unittest.IsolatedAsyncioTestCase):
