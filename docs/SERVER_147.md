@@ -17,6 +17,10 @@
     └── wzh/                      dev/wzh，.venv，wzh个人开发
 ```
 
+## WorkBench 开发验收
+
+147 项目范围内的新数据和运行目录在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/`。其中 `workbench-simulator-env/` 是独立的 NumPy 1.26.4 / pandas 2.2.3 环境，`workbench-dev-data-v1/recipe-pinned.json` 是冻结配置，`workbench-native-four-v1/` 包含首批作业，`workbench-regrade-v1/` 保存零 API 复算。`report-v38/` 提供覆盖、得分和逐组件指标。活动批次使用 `repo-v36/`，团队开发可在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage` 查看实现。
+
 ## 最新仓库内部
 
 ```text

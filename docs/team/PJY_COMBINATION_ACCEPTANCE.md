@@ -4,6 +4,23 @@
 
 2026-11-27补充：两版FlashRSI最新回归各291项，281通过、10跳过；最小依赖233通过、58跳过。显式JSON末尾格式适配的MuSiQue×ModularRSI×Claude Code已完成，Hermes仍在运行。其他非法字段、非法引用或破损JSON仍保留失败，不通过补造内容绕过原生算法检查。
 
+## 2026-11-27 WorkBench 与最新覆盖
+
+2026-11-27，147 的 `report-v38` 共覆盖 3367 个候选格。337 格已完成源任务开发小跑，其中 303 格属于 FlashRSI 原生任务。另有 25 格待修、3 格运行中、2997 格尚未验证。5 格观察到原生 OpenCode 缺少方法所需的 skill 组件。
+
+- WorkBench 使用 FlashRSI 原生工具与 `WorkBench.grade`，新增 `workbench-native-runtime`。开发题按固定顺序分为 2 道训练、1 道选版、1 道留出，分别存放。每次执行复制模拟数据库。宿主复用原始参考动作判分。
+- WorkBench × MiniAgent 上，OPRO 和 ACE 在同一留出题的初始版、选中版和独立无更新版均为 1 分，分别完成 37 和 44 次成功调用。两格均未换快照。所有日志指标已零 API 重算一致。
+- WorkBench × Claude Code 的 OPRO 首次在 121 次成功调用后触发预算限制。旧回执保留，复跑前检查 pending 和 transport_unknown。ACE × Claude Code 仍在执行。`report-v38` 起，失败或运行中的作业也显示已落账的成功调用数和其他状态计数。
+- 原生 WorkBench 判分脚本用独立的模拟数据库验证了同一题的两种状态：无操作 0 分，执行 3 个参考动作后 1 分。此检查用 0 次模型调用。
+- MuSiQue × ModularRSI 的 Claude Code 和 Hermes 已完成显式 JSON 格式适配后的真实复跑。分别记录 147 和 341 次成功调用，初始和选中快照均不同，留出配对分数差为 0。MiniAgent 的定向复验仍在运行。
+- DTap 本次复算了既有封存证据，31 个固定场景配对通过。另有 2 个基础设施失败和 1 个不完整配对。五篇门控仅计算被动指标。
+
+147 报告位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v38/`。WorkBench 源码与任务配方分别封存在 `repo-v36/` 和 `workbench-dev-data-v1/`。首批结果在 `workbench-native-four-v1/`，零 API 指标复算在 `workbench-regrade-v1/`，原始状态判分探针在 `workbench-native-grader-probe-v1.json`。后续有限批次由 `continue-workbench-v2.py` 逐步执行，已有终态和无未决请求是定向复跑的前提。每个 Harness 上的 OPRO、ACE 都通过后，才扩展该 Harness 的其余方法。
+
+`scripts/pjy_freeze_workbench.py` 校验发布数据的哈希并固定角色。`integrations/flashrsi/workbench.py::WorkBenchEnvironment` 绑定原生模拟和判分。`WorkBenchTools` 复用 `ToolOverlay`。`runtime/process.py::NativeProcess` 负责 ALFWorld 与 WorkBench 独立进程的输入输出和清理。
+
+两版 FlashRSI 离线回归各 296 项，286 通过、10 跳过。WorkBench 实现提交 `c6b4dde` 在 147 上 285 项通过、10 跳过。该提交的[四项 GitHub CI](https://github.com/pujiayue/TrustRSI/actions/runs/45856947030)已通过。
+
 ## 最新已完成验证：原生ALFWorld与DTap跨Harness
 
 - ALFWorld首批OPRO/ACE×MiniAgent/Codex/Claude Code六格全部完成。`replay-alfworld-v34`零API重新判分和复算，六格全部指标与当时原结果逐项一致。其他组合已进入有限扩展队列。

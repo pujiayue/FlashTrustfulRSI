@@ -4,10 +4,12 @@ A completed run never certifies an unexecuted cell. Multiple attempts stay visib
 a valid no-promotion outcome is not manufactured into a positive gate statistic.
 """
 from collections import Counter
+from contextlib import closing
 from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
+import sqlite3
 from urllib.parse import urlsplit
 
 
@@ -19,6 +21,27 @@ def file_receipt(path):
     return {'path':str(path),'sha256':sha256(Path(path).read_bytes()).hexdigest()}
 
 
+def unfinished_provider_counts(run):
+    """Count request states without copying raw requests, responses, or errors."""
+    ledgers = []
+    for path in sorted(run.glob('provider*/deepseek-debug.sqlite3')):
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            db.execute('BEGIN')
+            # A running job may have created the file and not yet committed its schema.
+            if db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('settings','calls')").fetchone()[0] != 2:
+                continue
+            settings = db.execute('SELECT value FROM settings WHERE id=1').fetchone()
+            if settings is None:
+                continue
+            identity = json.loads(settings[0])
+            endpoint = urlsplit(identity.get('endpoint', ''))
+            if endpoint.scheme != 'https' or endpoint.netloc != 'api.deepseek.com' or identity.get('model') != 'deepseek-flash':
+                continue
+            counts = dict(db.execute('SELECT status, COUNT(*) FROM calls GROUP BY status'))
+        ledgers.append({'path': str(path), 'endpoint': identity['endpoint'], 'counts': counts})
+    return ledgers
+
+
 def collect_batch(root):
     root=Path(root);batch=read(root/'batch.json');rows=[]
     for job in batch['jobs']:
@@ -28,7 +51,8 @@ def collect_batch(root):
             state={'status':'preflight_failed','reason':(root/(job['job_id']+'.preflight.log')).read_text()}
         if state['status']=='not_started' and receipt.exists() and read(receipt).get('exit_code'):
             state={'status':'failed','reason':(root/(job['job_id']+'.log')).read_text()}
-        row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0}
+        row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0,
+             'online_verified':False}
         result_path=run/'result.json'
         if result_path.exists():
             result=read(result_path);row['evidence'].append(file_receipt(result_path))
@@ -67,6 +91,11 @@ def collect_batch(root):
                 if errors:
                     row['infrastructure_issues']=errors
                     row['state']={'status':'incomplete','reason':'Native shell dependency failures; final text is not environment acceptance'}
+        elif run.is_dir():
+            ledgers=unfinished_provider_counts(run)
+            if ledgers:
+                row['provider_state_counts']=ledgers
+                row['online_calls']=sum(ledger['counts'].get('success',0) for ledger in ledgers)
         rows.append(row)
     return rows
 

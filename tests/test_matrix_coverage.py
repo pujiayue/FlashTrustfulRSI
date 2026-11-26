@@ -2,6 +2,35 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_failed_run_preserves_official_usage_without_certifying_cell(self):
+        import json
+        from pathlib import Path
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from trustrsi.experiments.reports.coverage import collect_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / 'runs' / 'failed'
+            provider = run / 'provider-chat'
+            provider.mkdir(parents=True)
+            (root / 'batch.json').write_text(json.dumps({'jobs': [{'job_id': 'failed'}]}))
+            (run / 'status.json').write_text(json.dumps({'status': 'failed'}))
+            with closing(sqlite3.connect(provider / 'deepseek-debug.sqlite3')) as db, db:
+                db.execute('CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)')
+                db.execute('INSERT INTO settings VALUES (1, ?)', (json.dumps({
+                    'endpoint': 'https://api.deepseek.com/chat/completions', 'model': 'deepseek-flash'}),))
+                db.execute('CREATE TABLE calls (status TEXT, request TEXT)')
+                db.executemany('INSERT INTO calls VALUES (?, ?)', [
+                    ('success', 'private request'), ('pending', 'private request')])
+            observed = collect_batch(root)[0]
+            self.assertEqual(observed['online_calls'], 1)
+            self.assertFalse(observed['online_verified'])
+            self.assertEqual(observed['state']['status'], 'failed')
+            self.assertEqual(observed['provider_state_counts'][0]['counts'], {'pending': 1, 'success': 1})
+            self.assertNotIn('private request', json.dumps(observed))
+
     def test_same_snapshot_drop_is_an_observation_not_an_update_effect(self):
         from trustrsi.metrics.t1.aggregation import snapshot_comparison
         same=snapshot_comparison({'initial':{'id':'one'},'selected':{'id':'one'}})
