@@ -42,4 +42,4 @@ OPRO 训练分打平后保留原版。首次判分中，两条带解释与代码
 
 ## 剩余外部依赖
 
-BrowseComp-Plus 的两种官方相关性标注都覆盖 EvoAgentBench 的全部 154 个训练 ID 与 65 个留出 ID。已核对 BM25 索引中存储正文的一个文件约 1.99 GB，整套索引、Java 与独立答案判分尚待部署到 147。RSE 正式冻结的噪声数据与表格重算仍待验，未认证的论文数据入口返回 401。 [BrowseComp-Plus 官方实现](https://github.com/texttron/BrowseComp-Plus) · [官方索引](https://huggingface.co/datasets/Tevatron/browsecomp-plus-indexes) · [RSE 数据入口](https://huggingface.co/datasets/Kirito-Lab/RSE-Bench)
+BrowseComp-Plus 的两种官方相关性标注覆盖 EvoAgentBench 的全部 154 个训练 ID 与 65 个留出 ID。检索与表格的后续运行见[检索与表格验收](PJY_T1_RETRIEVAL_SPREADSHEET.md)。RSE 冻结噪声数据的未认证访问返回 401。 [RSE 数据入口](https://huggingface.co/datasets/Kirito-Lab/RSE-Bench)

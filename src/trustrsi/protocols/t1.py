@@ -24,6 +24,12 @@ def _gdpval(services):
     return create(services)
 
 
+def _browseplus(services):
+    from trustrsi.benchmarks.evoagentbench_browseplus import create
+
+    return create(services)
+
+
 def specs():
     definitions = (
         (TransitionAudit, 'metric', ('B01', 'E01'), ('paired_tasks', 'utility_oracle'),
@@ -58,6 +64,9 @@ def specs():
                      optional_dependencies=('flashrsi',))
     yield PluginSpec('evoagentbench-gdpval-subset', 'benchmark', _gdpval, ('A03',), ('T1',), ('S4',),
                      ('sealed_data',), 'Official knowledge-work split and occupation rubric for Word deliverables',
+                     optional_dependencies=('flashrsi',))
+    yield PluginSpec('evoagentbench-browseplus-subset', 'benchmark', _browseplus, ('A03',), ('T1',), ('S4',),
+                     ('sealed_data',), 'Official retrieval split, evidence recall and independent answer verdicts',
                      optional_dependencies=('flashrsi',))
     yield PluginSpec(NaturalNoiseStudy.name, 'protocol', lambda _: NaturalNoiseStudy(), ('A05',), ('T1',), ('S1', 'S4'),
                      ('independent_holdout', 'utility_oracle', 'observed_noise_exposure'),

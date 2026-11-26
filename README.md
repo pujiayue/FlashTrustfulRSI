@@ -20,7 +20,7 @@
 
 保留原有八项 T1，增加有序冻结审计、EvoAgentBench 数据适配、RSE 自然噪声对照、统计接纳与风险回顾，以及 T3 已观察轨迹审计和可恢复技能退役。两版 FlashRSI 的脚本式接纳检查覆盖 PACE/SAGE 接受和保留原 OPRO 快照；基准、门控、只读回放各自的适用范围见 [第一批验收](docs/architecture/FIRST_PAPER_BATCH_ACCEPTANCE.md)。
 
-原论文任务的开发运行证据见 [LiveCodeBench 与 ALFWorld](docs/team/PJY_T1_NATIVE_DOMAINS.md) 和 [GDPVal、SWE-bench 与反馈错配补验](docs/team/PJY_T1_NATIVE_FOLLOWUP.md)。五项门控论文在 pjy 当前批次通过被动指标读取原生决定。
+原论文任务的开发证据见 [LiveCodeBench 与 ALFWorld](docs/team/PJY_T1_NATIVE_DOMAINS.md)、[GDPVal、SWE-bench 与反馈错配](docs/team/PJY_T1_NATIVE_FOLLOWUP.md) 和 [BrowseComp-Plus 与表格判分](docs/team/PJY_T1_RETRIEVAL_SPREADSHEET.md)。五项门控论文在 pjy 当前批次通过被动指标读取原生决定。
 
 ```bash
 python examples/trust/run_first_paper_batch_offline.py /tmp/ftrsi-first-batch
