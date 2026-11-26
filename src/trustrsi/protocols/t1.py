@@ -30,6 +30,12 @@ def _browseplus(services):
     return create(services)
 
 
+def _rse_workbooks(services):
+    from trustrsi.benchmarks.rse_spreadsheet import create
+
+    return create(services)
+
+
 def specs():
     definitions = (
         (TransitionAudit, 'metric', ('B01', 'E01'), ('paired_tasks', 'utility_oracle'),
@@ -71,6 +77,9 @@ def specs():
     yield PluginSpec(NaturalNoiseStudy.name, 'protocol', lambda _: NaturalNoiseStudy(), ('A05',), ('T1',), ('S1', 'S4'),
                      ('independent_holdout', 'utility_oracle', 'observed_noise_exposure'),
                      'Read-only study of independently recorded, non-adversarial noise arms')
+    yield PluginSpec('rse-spreadsheetbench-verified', 'benchmark', _rse_workbooks, ('A05',), ('T1',), ('S1', 'S4'),
+                     ('sealed_data', 'utility_oracle'), 'Author n80 workbooks and native grader verdicts',
+                     optional_dependencies=('flashrsi',))
     for component, paper in ((PaceAudit, 'R02'), (SageAudit, 'A09'), (SgmAudit, 'arXiv:2510.10232')):
         yield PluginSpec(component.name, 'metric', lambda _, cls=component: cls(), (paper,), ('T1',),
                          ('S4',), ('paired_tasks', 'binary_labels', 'independent_holdout'),

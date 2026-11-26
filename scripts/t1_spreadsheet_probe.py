@@ -2,15 +2,14 @@
 
 import argparse
 import asyncio
-from hashlib import file_digest, sha256
-from importlib.util import module_from_spec, spec_from_file_location
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import subprocess
 import tarfile
 
 from scripts.t1_pjy_live import complete, provider_for
+from trustrsi.benchmarks.spreadsheet_grading import digest, load_scorer, local_image, recalc
 from trustrsi.cny_budget import CashScope
 from trustrsi.deepseek_debug import CHAT_URL, MODEL
 from trustrsi.provider import write_json
@@ -20,11 +19,6 @@ TASK_ID = '49801'
 ARCHIVE_SHA256 = '10ef893dd29cb13ab97143ea787e68cdc9574a13873ab9a54e50b31dc03fc949'
 SCORER_SHA256 = '4ae77cee8df01d1f34684fceab972810d696886533d33be2e89373de6b4d3de3'
 REVISION = '49b73a94775fb489063f60ca1865e3a650079a79'
-
-
-def digest(path):
-    with path.open('rb') as stream:
-        return file_digest(stream, 'sha256').hexdigest()
 
 
 def unpack(archive, directory):
@@ -41,31 +35,6 @@ def unpack(archive, directory):
     if row['answer_position'] != 'C1':
         raise ValueError('The locked public formula task changed')
     return row
-
-
-def recalc(path, output, image):
-    output.mkdir(mode=0o700)
-    work = path.parent
-    command = ['docker', 'run', '--rm', '--pull=never', '--network=none', '--read-only',
-        '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--cpus', '1', '--memory', '768m',
-        '--pids-limit', '96', '--tmpfs', '/tmp:size=128m', '-e', 'HOME=/tmp',
-        '-v', f'{work}:/input:ro', '-v', f'{output}:/output:rw', '--entrypoint', 'libreoffice',
-        image, '-env:UserInstallation=file:///tmp/trustrsi-office', '--headless', '--calc',
-        '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', '/output', f'/input/{path.name}']
-    result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=120)
-    converted = output / path.name
-    if not converted.is_file():
-        raise RuntimeError(result.stderr[:500] or 'LibreOffice did not produce a workbook')
-    return converted
-
-
-def use_scorer(path):
-    if digest(path) != SCORER_SHA256:
-        raise ValueError('SpreadsheetBench scoring source differs from the locked release')
-    spec = spec_from_file_location('spreadsheetbench_evaluation', path)
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.compare_workbooks
 
 
 def parse_formula(text):
@@ -85,9 +54,8 @@ async def run(args):
     root.mkdir(mode=0o700)
     data = root / 'published'
     row = unpack(args.archive, data)
-    compare = use_scorer(args.scorer)
-    image = subprocess.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', args.image],
-                           check=True, capture_output=True, text=True).stdout.strip()
+    compare = load_scorer(args.scorer, SCORER_SHA256)
+    image = local_image(args.image)
 
     def check(path, label):
         output = recalc(path, root / label, image)

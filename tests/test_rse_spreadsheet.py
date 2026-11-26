@@ -1,0 +1,99 @@
+from copy import deepcopy
+from hashlib import sha256
+import json
+from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+NATIVE_AVAILABLE = find_spec('flashrsi') is not None
+if NATIVE_AVAILABLE:
+    from flashrsi.core import Trajectory
+    from trustrsi.api import create_benchmark
+    from trustrsi.benchmarks.rse_spreadsheet import (
+        COUNTS, PHASES, SCORER_SHA256, SOURCE, VERSIONS, RSESpreadsheet, SpreadsheetRelease,
+    )
+
+
+@unittest.skipUnless(NATIVE_AVAILABLE, 'FlashRSI is optional')
+class RSESpreadsheetTests(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve()
+        self.roster = self.root / 'n80.json'
+        self.clean = self.root / VERSIONS['clean']
+        (self.clean / 'assets').mkdir(parents=True)
+        self.input = self.clean / 'assets/input.xlsx'
+        self.input.write_bytes(b'original workbook')
+        golden = b'frozen reference workbook'
+        name = f'assets/{sha256(golden).hexdigest()}.xlsx'
+        (self.clean / name).write_bytes(golden)
+        self.rows = {phase: [
+            {'task_id': f'{SOURCE}::{phase}-{i}', 'question': 'Sum cell A1',
+             'target': {'golden_workbook_uri': name, 'answer_position': 'B2'},
+             'assets': [{'name': 'input.xlsx', 'path': 'assets/input.xlsx'}],
+             'metadata': {'group_id': phase}}
+            for i in range(count)] for phase, count in COUNTS.items()}
+        self.roster.write_text(json.dumps({'tasks': {SOURCE: [row['task_id'] for row in self.rows['test']]}}))
+        (self.clean / 'native_tasks.json').write_text(json.dumps([
+            {'id': row['task_id'].split('::')[1], 'answer_position': 'B2',
+             'instruction_type': 'Cell-Level Manipulation'} for rows in self.rows.values() for row in rows]))
+        for condition, release in VERSIONS.items():
+            folder = self.root / release
+            (folder / 'splits').mkdir(parents=True)
+            (folder / 'dataset.json').write_text(json.dumps({'source': SOURCE, 'version': release}))
+            self.write_splits(condition)
+        self.noisy = self.root / VERSIONS['N-Evid'] / 'assets/variant.xlsx'
+        self.noisy.parent.mkdir()
+        self.noisy.write_bytes(b'author evidence workbook')
+
+    def write_splits(self, condition, mutate=None):
+        for phase, filename in PHASES.items():
+            rows = deepcopy(self.rows[phase])
+            for row in rows:
+                if condition == 'N-Inst':
+                    row['metadata']['noise'] = {'prompt': 'Extra note. ' + row['question']}
+                if condition == 'N-Evid':
+                    row['metadata']['noise'] = {'resources': [
+                        {'replaces': 'assets/input.xlsx', 'path': 'assets/variant.xlsx'}]}
+            if mutate and phase == 'test':
+                mutate(rows[0])
+            (self.root / VERSIONS[condition] / 'splits' / f'{filename}.jsonl').write_text(
+                ''.join(json.dumps(row) + '\n' for row in rows))
+
+    def test_uses_matched_author_prompt_and_workbook(self):
+        data = SpreadsheetRelease(self.root, self.roster)
+        key = self.rows['test'][0]['task_id']
+        base, prompt, sheet = [data.episode('test', condition, key) for condition in VERSIONS]
+        self.assertEqual(prompt['question'], 'Extra note. Sum cell A1')
+        self.assertEqual(sheet['question'], base['question'])
+        self.assertEqual(prompt['assets'], base['assets'])
+        self.assertEqual(sheet['assets'], {'input.xlsx': self.noisy})
+        self.assertEqual(prompt['golden'], sheet['golden'])
+        self.assertEqual(len(data.fingerprints), 9)
+
+    def test_rejects_moved_roster_and_changed_target(self):
+        self.write_splits('N-Evid', lambda row: row['target'].update(answer_position='C2'))
+        with self.assertRaisesRegex(ValueError, 'preserve each split and grading target'):
+            SpreadsheetRelease(self.root, self.roster)
+        self.write_splits('N-Evid')
+        self.roster.write_text(json.dumps({'tasks': {SOURCE: [row['task_id'] for row in self.rows['train']]}}))
+        with self.assertRaisesRegex(ValueError, 'differ from the author n80 roster'):
+            SpreadsheetRelease(self.root, self.roster)
+
+    def test_grade_requires_bound_verifier_receipt_and_keeps_answer_private(self):
+        key = self.rows['test'][0]['task_id']
+        benchmark = create_benchmark({'name': RSESpreadsheet.name, 'root': str(self.root),
+                                      'roster': str(self.roster), 'ids': {'test': [key]}, 'conditions': {}})
+        (task,) = benchmark.load()['test']
+        self.assertNotIn('target', task.metadata)
+        self.assertNotIn('golden', task.metadata)
+        receipt = {'type': 'RSEWorkbookVerifier', 'task_id': key,
+                   'task_checksum': task.metadata['task_checksum'], 'scorer_sha256': SCORER_SHA256,
+                   'passed': True, 'workbook_sha256': 'a' * 64}
+        graded, = benchmark.grade([Trajectory(task=task, status='finished', messages=(receipt,))])
+        self.assertEqual(graded.metrics, {'hard_restriction': 1.0})
+        receipt['task_checksum'] = 'b' * 64
+        with self.assertRaisesRegex(ValueError, 'Invalid workbook score receipt'):
+            benchmark.grade([Trajectory(task=task, status='finished', messages=(receipt,))])
