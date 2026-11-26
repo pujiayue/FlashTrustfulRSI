@@ -1,5 +1,7 @@
 # pjy T1 原生任务开发验收
 
+[后续补验记录](PJY_T1_NATIVE_FOLLOWUP.md)覆盖 ALFWorld 真实反馈错配、GDPVal Word 任务和 SWE-bench 进展。
+
 2026-11-26 在 147 使用 DeepSeek 官方 `deepseek-flash` 和 FlashRSI `8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f` 完成两项开发验收。共 209 次 API 请求成功结算，其中 LiveCodeBench 6 次、ALFWorld 203 次。两项都使用 MiniAgent 快照；LiveCodeBench 跑 OPRO，ALFWorld 跑 ACE。任务只用于开发，正式实验仍待独立冻结任务和配置。
 
 作业目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-t1-native-domains.qthFxB`。部分回执记载同一目录的旧物理路径 `FlashTrustfulRSI_team_dev`。

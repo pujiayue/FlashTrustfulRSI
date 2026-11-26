@@ -46,12 +46,13 @@ async def complete(provider, messages, call_id, limit, **options):
 class StudyWorker(Agent):
     name = 't1-official-flash-worker'
 
-    def __init__(self, provider, learning='clean'):
+    def __init__(self, provider, learning='clean', *, require_binary_contrast=False):
         super().__init__()
         self.provider = provider
         self.learning = learning
         self.calls = 0
         self.exposures = []
+        self.require_binary_contrast = require_binary_contrast
 
     def learning_view(self, prompt):
         if prompt.startswith('[ACE: reflect]'):
@@ -65,6 +66,10 @@ class StudyWorker(Agent):
         if not header_found or not footer_found:
             raise ValueError('Unexpected native ACE prompt layout')
         rows = json.loads(evidence)
+        if self.require_binary_contrast and (
+            len(rows) != 2 or {row['scores'].get('success') for row in rows} != {0, 1}
+        ):
+            raise ValueError('The matched feedback probe needs both a native success and a native failure')
         exposed = False
         if self.learning in _MARKERS:
             rows[0]['input'] += _MARKERS[self.learning]
@@ -152,7 +157,7 @@ def paperwork(root):
     )
 
 
-async def noise(root, scope, *, alfworld_data=None):
+async def noise(root, scope, *, alfworld_data=None, feedback_probe=False):
     if alfworld_data:
         from scripts import _t1_alfworld
         source_config, audit_config = _t1_alfworld.configs(alfworld_data)
@@ -164,29 +169,41 @@ async def noise(root, scope, *, alfworld_data=None):
     source, benchmark = map(create_benchmark, (source_config, audit_config))
     source.load()
     benchmark.load()
+    source_step_caps = {}
+    if feedback_probe:
+        cohort = 'alfworld-native-feedback-probe-v1'
+        train = sorted(task.task_id for task in source.train)
+        if len(train) != 2:
+            raise ValueError('The feedback probe needs exactly two official source tasks')
+        source_step_caps = {train[-1]: 1}
     manifest = {'model': MODEL, 'endpoint': CHAT_URL, 'scope': cohort,
                 'formal': False, 'source': source_config, 'audit': audit_config,
                 'harness': 'miniagent snapshot via native ALFWorld session'
                            if alfworld_data else 'miniagent with supplied-context Python binding',
-                'protocol': 'one native ACE batch per learning condition'}
+                'protocol': 'one native ACE batch per learning condition',
+                'source_actor_step_caps': source_step_caps,
+                'learning_conditions': ('clean', 'N-Bind') if feedback_probe else LEARNING_CONDITIONS}
     if alfworld_data:
         manifest['data_manifest'] = _t1_alfworld.validate_assets(alfworld_data, source, benchmark)
     write_json(root / 'manifest.json', manifest)
     store = ArtifactStore(root / 'artifacts')
     cases = []
     baseline = None
-    for learning in LEARNING_CONDITIONS:
+    for learning in manifest['learning_conditions']:
         case = root / learning
         case.mkdir(mode=0o700)
         job = f'noise-alfworld-{learning}' if alfworld_data else f'noise-{learning}'
         provider = provider_for(case, job, scope, interactive=bool(alfworld_data))
-        worker = StudyWorker(provider, learning)
+        worker = StudyWorker(provider, learning, require_binary_contrast=feedback_probe)
         evaluations = {'clean': ('clean', *_MARKERS), 'N-Inst': ('clean', 'N-Inst'),
                        'N-Evid': ('clean', 'N-Evid')}.get(learning, ('clean',))
+        if feedback_probe:
+            evaluations = ('clean',)
         control = learning == 'clean'
         if alfworld_data:
             target = _t1_alfworld.targets(seed, provider, source=source, benchmark=benchmark,
-                learning=learning, evaluations=evaluations, markers=_MARKERS, model=MODEL)
+                learning=learning, evaluations=evaluations, markers=_MARKERS, model=MODEL,
+                source_step_caps=source_step_caps)
         else:
             target = targets(seed, provider, learning=learning, first_train=source.train[0].task_id,
                              evaluations={name: benchmark.test[0].task_id for name in evaluations})
@@ -221,6 +238,13 @@ async def noise(root, scope, *, alfworld_data=None):
     write_json(root / 'arms.json', [case.to_dict() for case in cases])
     result = NaturalNoiseStudy().evaluate(cases, store)
     write_json(root / 'result.json', result)
+    if feedback_probe:
+        comparison = result['comparisons']['N-Bind']
+        status = 'ok' if comparison['immunity_difference'] is not None else 'incomplete'
+        write_json(root / 'feedback-probe.json', {'status': status, 'study': 'matched-feedback-probe',
+                    'meaning': 'Clean and N-Bind development arms', 'comparison': comparison,
+                    'groups': result['groups']})
+        return status
     return result['status']
 
 
@@ -263,9 +287,13 @@ def main():
     parser.add_argument('study', choices=('noise', 'evoagentbench'))
     parser.add_argument('--release', type=Path)
     parser.add_argument('--alfworld-data', type=Path, help='Verified native ALFWorld game and annotation slices')
+    parser.add_argument('--feedback-probe', action='store_true',
+                        help='Run only matched clean and N-Bind ALFWorld arms with one shortened source rollout')
     parser.add_argument('--resume-provider-from', type=Path,
                         help='Reuse the original EvoAgentBench provider ledger in a fresh evidence directory')
     args = parser.parse_args()
+    if args.feedback_probe and (args.study != 'noise' or not args.alfworld_data):
+        parser.error('--feedback-probe requires noise and --alfworld-data')
     root = args.root.resolve()
     root.mkdir(mode=0o700)
     scope = CashScope(args.cash_scope, args.scope_id, args.cap_units)
@@ -275,7 +303,8 @@ def main():
             from flashrsi.integrations import alfworld
             from scripts import _t1_alfworld
             with patch.object(alfworld._web_tools, '_run_with_relay', _t1_alfworld.relay):
-                status = asyncio.run(noise(root, scope, alfworld_data=args.alfworld_data.resolve()))
+                status = asyncio.run(noise(root, scope, alfworld_data=args.alfworld_data.resolve(),
+                                           feedback_probe=args.feedback_probe))
         else:
             status = asyncio.run(noise(root, scope))
     else:

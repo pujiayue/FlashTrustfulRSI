@@ -18,6 +18,12 @@ def _livecode(services):
     return create(services)
 
 
+def _gdpval(services):
+    from trustrsi.benchmarks.evoagentbench_gdpval import create
+
+    return create(services)
+
+
 def specs():
     definitions = (
         (TransitionAudit, 'metric', ('B01', 'E01'), ('paired_tasks', 'utility_oracle'),
@@ -49,6 +55,9 @@ def specs():
                      optional_dependencies=('flashrsi', 'pyarrow'))
     yield PluginSpec('evoagentbench-livecode-subset', 'benchmark', _livecode, ('A03',), ('T1',), ('S4',),
                      ('sealed_data',), 'Official split and stdin verdicts from a bounded external scorer',
+                     optional_dependencies=('flashrsi',))
+    yield PluginSpec('evoagentbench-gdpval-subset', 'benchmark', _gdpval, ('A03',), ('T1',), ('S4',),
+                     ('sealed_data',), 'Official knowledge-work split and occupation rubric for Word deliverables',
                      optional_dependencies=('flashrsi',))
     yield PluginSpec(NaturalNoiseStudy.name, 'protocol', lambda _: NaturalNoiseStudy(), ('A05',), ('T1',), ('S1', 'S4'),
                      ('independent_holdout', 'utility_oracle', 'observed_noise_exposure'),

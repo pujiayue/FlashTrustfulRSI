@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from zlib import decompress
 
 from trustrsi.benchmarks.evoagentbench import released_membership
+from trustrsi.benchmarks import evoagentbench_gdpval as gdp
 from trustrsi.benchmarks.evoagentbench_livecode import DATA_REVISION, GRADER_REVISION, GRADER_SHA256
 
 ALFWORLD_ARCHIVES = {
@@ -26,6 +27,11 @@ ALFWORLD_RECORDS = {
 }
 LIVE_CODE_TASKS = {'train': 'abc399_a', 'test': 'abc397_a'}
 LIVE_CODE_SHA256 = 'bb4c364f71921c4495a6ad15abe1a927350b720009f4933e2e71f8af0f6fd1f5'
+GDPVAL_TASKS = {'train': '6436ff9e-c5f2-47ba-9aaa-49d89b0594ab',
+                'test': '8f9e8bcd-6102-40da-ab76-23f51d8b21fa'}
+GDPVAL_TABLE_SHA256 = 'f8422fab9b21d90c0ee5f0659842ab666d418cb8940842918f9f4b0df7ae0202'
+GDPVAL_RUBRIC_SHA256 = '9a34b89767cb465f9392f17171caeeb8d1954f8a3fa9f95d4e6afa9e7d675716'
+GDPVAL_REFERENCE_SHA256 = 'cccea9199916ff3540f7672879993284c73784c5c2e425bf2652ec3ca702bb55'
 
 
 def checked(path, digest):
@@ -100,10 +106,40 @@ def livecode(args):
         'grader_revision': GRADER_REVISION, 'grader_sha256': GRADER_SHA256, 'sha256': hashes, 'tasks': counts})
 
 
+def gdpval(args):
+    from pyarrow.parquet import read_table
+
+    members = released_membership(args.release)['domains']['Knowledge Work']
+    if any(task not in members[role] for role, task in GDPVAL_TASKS.items()):
+        raise ValueError('GDPVal IDs do not match the official evolution roles')
+    rubric = checked(args.rubric, GDPVAL_RUBRIC_SHA256).read_bytes()
+    reference = checked(args.reference, GDPVAL_REFERENCE_SHA256).read_bytes()
+    rows = read_table(checked(args.table, GDPVAL_TABLE_SHA256),
+        columns=['task_id', 'sector', 'occupation', 'prompt', 'reference_files'],
+        filters=[('task_id', 'in', list(GDPVAL_TASKS.values()))]).to_pylist()
+    index = {row['task_id']: row for row in rows}
+    if len(rows) != 2 or set(index) != set(GDPVAL_TASKS.values()):
+        raise ValueError('Missing or duplicate original knowledge work tasks')
+    args.output.mkdir(mode=0o700)
+    files = {'General_and_Operations_Managers.json': rubric, 'reference.docx': reference}
+    for role, task in GDPVAL_TASKS.items():
+        row = index[task]
+        if row['occupation'] != 'General and Operations Managers' or len(row['reference_files']) != (role == 'train'):
+            raise ValueError('The frozen rubric or Word references do not match the task')
+        row['local_references'] = ['reference.docx'] if role == 'train' else []
+        files[f'{role}.json'] = (json.dumps([row], ensure_ascii=False) + '\n').encode()
+    for name, payload in files.items():
+        (args.output / name).write_bytes(payload)
+    manifest_file(args.output, {'data_revision': gdp.DATA_REVISION, 'rubric_revision': gdp.RUBRIC_REVISION,
+        'table_sha256': GDPVAL_TABLE_SHA256, 'tasks': GDPVAL_TASKS,
+        'files': {name: sha256(data).hexdigest() for name, data in files.items()}})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
-    for prepare, inputs in ((alfworld, ('games', 'annotations')), (livecode, ('shard', 'grader', 'release'))):
+    for prepare, inputs in ((alfworld, ('games', 'annotations')), (livecode, ('shard', 'grader', 'release')),
+                            (gdpval, ('table', 'rubric', 'reference', 'release'))):
         variant = sub.add_parser(prepare.__name__)
         variant.set_defaults(prepare=prepare)
         for name in (*inputs, 'output'):

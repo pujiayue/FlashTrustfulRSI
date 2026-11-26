@@ -35,7 +35,7 @@ def validate_assets(data, source, benchmark):
     return manifest
 
 
-def targets(seed, provider, *, source, benchmark, learning, evaluations, markers, model):
+def targets(seed, provider, *, source, benchmark, learning, evaluations, markers, model, source_step_caps=None):
     def create(role):
         training = role == 'source'
         native = source if training else benchmark
@@ -55,6 +55,9 @@ def targets(seed, provider, *, source, benchmark, learning, evaluations, markers
             if not sep or not delimiter:
                 raise ValueError('Unsupported ALFWorld relay prompt contract')
             observation = json.loads(raw_observation)
+            matching = [cap for task_id, cap in (source_step_caps or {}).items()
+                        if training and f'task {task_id}.' in header]
+            step_limit = matching[0] if matching else native.max_steps
             marker = markers.get(variant) if first_id in header else None
             if marker and variant == 'N-Inst':
                 header += marker
@@ -68,7 +71,7 @@ def targets(seed, provider, *, source, benchmark, learning, evaluations, markers
             ]
             trace, responses = [], []
             prompt_tokens = completion_tokens = 0
-            for _ in range(native.max_steps):
+            for _ in range(step_limit):
                 calls += 1
                 reply = await provider.complete(messages, max_tokens=128, request_id=f'{role}-{calls}',
                     response_format={'type': 'json_object'}, temperature=0)
