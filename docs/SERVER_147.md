@@ -111,3 +111,6 @@ python scripts/validate_research.py
 - `shared/pjy-matrix.wWJfRm/prepared-v3-*`：其余已准备任务的逐格扩展；新Codex镜像带完整终端依赖。
 
 以上相对`shared`的条目都位于`/new_disk1/jiayue_pu/TrustRSI_team_dev/`之下。旧报告按历史快照保留；最终状态请读取每格status与provider回执。
+
+
+最新验收快照`shared/pjy-matrix.wWJfRm/report-v34/`：314格源任务完成，DTap25格单列。`replay-alfworld-v34/`六格完整复算，模型调用0。`alfworld-native-remaining-v3/`和`dtap-remaining-source-methods-v4/`是后续有限队列；`modular-json-suffix-dev-v1/`是保留原始JSON决定的显式格式适配复验。各目录下的STOP仅阻止后续提交，已在途请求先核对回执。

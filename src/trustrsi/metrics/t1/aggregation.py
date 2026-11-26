@@ -9,6 +9,16 @@ def unavailable(reason):
     return {'status': 'not_applicable', 'value': None, 'reason': reason}
 
 
+def snapshot_comparison(snapshots):
+    before=snapshots.get('initial',{}).get('id')
+    after=snapshots.get('selected',{}).get('id')
+    changed=None if not before or not after else before!=after
+    return {'comparison_kind':'unknown_snapshots' if changed is None else
+            'distinct_snapshots' if changed else 'same_snapshot',
+            'evolution_change_observed':changed,
+            'interpretation':'Observed score differences alone do not establish a causal update effect'}
+
+
 def binary_incompatibility(benchmark, rows):
     name = benchmark.primary_metric
     if getattr(benchmark, 'metric_directions', {}).get(name, 'higher') != 'higher':

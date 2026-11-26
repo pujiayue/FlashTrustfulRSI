@@ -45,6 +45,8 @@ def collect_batch(root):
             row['online_verified']=bool(calls) and all(c['state']=='success' for c in calls)
             row['audits']=result['result']['audits']
             row['snapshots']=result['result']['snapshots']
+            from trustrsi.metrics.t1.aggregation import snapshot_comparison
+            row['snapshot_comparison']=snapshot_comparison(row['snapshots'])
             row['metric_issues']=result.get('metric_issues',[])
             for audit in row['audits']:
                 manifest=run/'trust'/f'{audit}-executions.json'

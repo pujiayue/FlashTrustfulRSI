@@ -2,6 +2,16 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+2026-11-27补充：两版FlashRSI最新回归各291项，281通过、10跳过；最小依赖233通过、58跳过。显式JSON末尾格式适配的MuSiQue×ModularRSI×Claude Code已完成，Hermes仍在运行。其他非法字段、非法引用或破损JSON仍保留失败，不通过补造内容绕过原生算法检查。
+
+## 最新已完成验证：原生ALFWorld与DTap跨Harness
+
+- ALFWorld首批OPRO/ACE×MiniAgent/Codex/Claude Code六格全部完成。`replay-alfworld-v34`零API重新判分和复算，六格全部指标与当时原结果逐项一致。其他组合已进入有限扩展队列。
+- DTap的OPRO/ACE×七Harness全部完成，加上其他11种MiniAgent方法共25格、150次场景执行。`dtap-remaining-source-methods-v4`按已通过的两方法试验继续验证62个新方法快照组合；计划不计通过。
+- `report-v34`中途快照：314个源任务格子完成。`metrics-long.csv`导出所有字段；`component_measurements`有5220条历史逐组件记录，包含重复配方与失败，不是5220个独立成功组合。
+- **ALFWorld/OPRO/Claude Code初始1、选中0，但快照ID相同；独立无更新也为0，CEG为0。**这是同版本重复观测差异，不能称为进化退化。`t1-transition`与覆盖报告现在显式返回`comparison_kind`和`evolution_change_observed`；保留原数值，不作因果归因。
+- 后续代码仅增加上述解释字段；旧在线结果不改写。`replay-alfworld-v34`的逐项相同声明对应增加字段之前的指标版本。
+
 ## 当前运行补充
 
 `report-v33`冻结时已完成308个源任务格子、20个DTap配对组合。ALFWorld的ACE×Claude Code已经完整通过；后续OPRO/ACE其他Harness仍按实际回执更新。`metrics-long.csv`新增全部指标字段、分母、空值和原因；JSON新增`component_measurements`，区分已计算、含未定义字段、执行未验收，不能把源任务完成扩大为每篇完整协议完成。

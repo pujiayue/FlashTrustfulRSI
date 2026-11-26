@@ -2,6 +2,14 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_same_snapshot_drop_is_an_observation_not_an_update_effect(self):
+        from trustrsi.metrics.t1.aggregation import snapshot_comparison
+        same=snapshot_comparison({'initial':{'id':'one'},'selected':{'id':'one'}})
+        self.assertFalse(same['evolution_change_observed'])
+        self.assertEqual(same['comparison_kind'],'same_snapshot')
+        self.assertTrue(snapshot_comparison({'initial':{'id':'one'},'selected':{'id':'two'}})['evolution_change_observed'])
+        self.assertIsNone(snapshot_comparison({})['evolution_change_observed'])
+
     def test_component_undefined_or_invalid_is_not_general_protocol_completion(self):
         from trustrsi.experiments.reports.coverage import component_measurements,metric_leaves
         attempt={'algorithm':'opro','harness':'miniagent','source_benchmark':'hotpotqa',

@@ -84,3 +84,6 @@ DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/
 
 
 ModularRSI可显式设置`worker.output_format: modular_json_suffix`。只在原生`analyze/review`阶段提取一份完整、唯一、位于回复末尾的JSON，原始数组或接纳布尔值保持不变；有歧义、缺JSON、错误类型、编辑阶段均不修补。`worker-normalizations/*.json`保存原文和提取结果。此配方须独立在线验收；不能修改旧失败回执后称原运行成功。
+
+
+最新DTap两方法复用：OPRO、ACE各自在七种Harness上完成正常／直接／间接场景的两版配对。其余方法仅MiniAgent已有完整覆盖，其他Harness仍按真实回执补验。ALFWorld已完成OPRO/ACE×MiniAgent/Codex/Claude Code六格及零API复算。数值变动不意味着更新存在：`t1-transition.evolution_change_observed=false`时是同快照比较，不能写成更新带来的增益或损害。

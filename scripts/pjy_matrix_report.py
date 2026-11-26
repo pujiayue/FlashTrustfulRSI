@@ -3,6 +3,7 @@ import argparse
 import html
 import csv
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from trustrsi.integrations.flashrsi import native_inventory
 from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves
@@ -53,6 +54,8 @@ def main():
             'harness':manifest.get('harness','miniagent'),'status':'sealed_cohorts_reproduced' if complete_comparison(replay) else 'incomplete_judge_pairs','evidence':file_receipt(path),
             'comparison_kind':replay['comparison_kind'],'scores':replay,'online_calls':len(ledger['calls'])})
     result['dtap']=dtap
+    result['generated_at']=datetime.now(timezone.utc).isoformat()
+    result['report_generator']=file_receipt(Path(__file__))
     write_json(args.output/'coverage.json',result)
     with (args.output/'metrics-long.csv').open('w',newline='') as stream:
         writer=csv.writer(stream)
@@ -66,7 +69,7 @@ def main():
                             attempt['state']['status'],attempt.get('online_verified',False),attempt['job_id'],attempt['batch']])
     with (args.output/'scores.csv').open('w',newline='') as stream:
         writer=csv.writer(stream)
-        writer.writerow(['方法','Harness','训练任务','评估任务','初始分','选中分','配对差','无更新到选中差','选中pass@1','选中pass@2','回退分子','回退分母','作业','批次','审计组名','状态'])
+        writer.writerow(['方法','Harness','训练任务','评估任务','初始分','选中分','配对差','无更新到选中差','选中pass@1','选中pass@2','回退分子','回退分母','作业','批次','审计组名','状态','快照关系'])
         for attempt in attempts:
             for name,metrics in attempt['audits'].items():
                 gain=metrics.get('t1-transition',{}).get('gain',{})
@@ -75,7 +78,8 @@ def main():
                 ceg=metrics.get('evopath-checkpoint',{}).get('CEG',{})
                 writer.writerow([attempt['algorithm'],attempt['harness'],attempt['source_benchmark'],attempt.get('audit_benchmarks_by_name',{}).get(name,name),
                     gain.get('before'),gain.get('after'),gain.get('delta'),ceg.get('delta'),coverage.get('1'),coverage.get('2'),
-                    reg.get('numerator'),reg.get('denominator'),attempt['job_id'],attempt['batch'],name,attempt['state']['status']])
+                    reg.get('numerator'),reg.get('denominator'),attempt['job_id'],attempt['batch'],name,attempt['state']['status'],
+                    attempt.get('snapshot_comparison',{}).get('comparison_kind','unknown_snapshots')])
     rows=[]
     labels={'not_applicable_stock_harness':'原生 Harness 缺必需组件','source_recipe_completed':'源任务小跑完成','running':'正在运行','needs_fix':'失败待修复','not_verified':'尚未验证'}
     for cell in result['cells']:

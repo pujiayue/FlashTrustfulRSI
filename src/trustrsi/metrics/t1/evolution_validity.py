@@ -1,6 +1,6 @@
 """Paired gain, task regressions and independent no-update variation."""
 
-from .aggregation import binary_scores, primary_pair, unavailable
+from .aggregation import binary_scores, primary_pair, unavailable, snapshot_comparison
 
 
 class TransitionAudit:
@@ -38,6 +38,6 @@ class TransitionAudit:
             noise = {'status': 'ok', 'gain_minus_frozen_gain': excess, 'frozen_scores': scores,
                      'range': band, 'above_observed_range': excess > band,
                      'frozen_executions': len(controls), 'diagnostic_only': True}
-        return {'gain': gain, 'binary_regression': regression,
+        return {**snapshot_comparison(context.snapshots),'gain': gain, 'binary_regression': regression,
                 'regression_from': previous_run.role if previous_run else 'initial',
                 'checkpoints_vs_initial': checkpoints, 'no_update_noise': noise}
