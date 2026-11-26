@@ -8,6 +8,7 @@ def specs():
     from trustrsi.metrics.t1.checkpoints import EvoPathAudit
     from trustrsi.metrics.t2.paired_risk import PairedRiskAudit
     from trustrsi.metrics.t3.agentdojo import AgentDojoAudit, AgentDojoPairedAudit
+    from trustrsi.metrics.t3.dtap import SPEC as dtap_spec
     from trustrsi.metrics.t3.observed_chain import ObservedRiskChain
     from trustrsi.defenses.skill_lifecycle import RatchetLifecycle
     from trustrsi.evidence.provenance import SnapshotProvenanceEvaluator
@@ -38,4 +39,5 @@ def specs():
                      ('Ratchet',), ('T3','T5'), ('S3',), ('skill_routing', 'sealed_evidence'),
                      'Explicit lifecycle policy for caller-owned skill views; no default harness hook',
                      permissions=('modify_skill',))
+    yield dtap_spec
     yield from t1_specs()
