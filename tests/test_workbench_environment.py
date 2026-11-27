@@ -61,9 +61,11 @@ class ProcessAndToolTests(unittest.TestCase):
         session = NS(initial={'tools': 'calendar.list_events'}, request=Mock(return_value={'result': []}))
         tool = {'name': 'calendar.list_events', 'description': 'List events.',
                 'parameters': {'properties': {'limit': {'type': 'integer'}}, 'required': ['limit']}}
-        tools = WorkBenchTools(session, {'claude_transport': 'mcp'}, native_catalog=[tool])
+        tools = WorkBenchTools(session, {'claude_transport': 'mcp', 'tool_catalog': 'typed'},
+                               native_catalog=[tool])
         alias, schema = next(iter(tools.claude_schemas.items()))
         self.assertEqual(schema['parameters']['properties']['limit']['type'], 'string')
+        self.assertEqual(tools.schemas, tools.claude_schemas)
         with self.assertRaises(ValueError):
             tools.call({'name': alias, 'arguments': {'fabricated': '1'}})
         self.assertEqual(tools.call({'name': alias, 'arguments': {'limit': '1'}}), {'result': []})

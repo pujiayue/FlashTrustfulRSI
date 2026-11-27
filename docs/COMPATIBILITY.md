@@ -93,3 +93,5 @@ ModularRSI可显式设置`worker.output_format: modular_json_suffix`。只在原
 WorkBench × Claude Code 可在 `workbench-native-runtime` 的环境配置中显式设置 `claude_transport: mcp`。Claude Code SDK 基于原版 WorkBench 目录注册每个任务工具及其参数，工具只调用该题的模拟数据库。调用上限由 `max_tool_calls` 控制，失败回执保留已观察工具操作。原生评分和快照检查不变。其他 Harness 继续使用各自的接口。
 
 ModularRSI 的 `worker.output_format: modular_json_envelope` 允许分析或审查输出以一个权威 JSON 值开头，空行后可带一段解释。适配器只提取原始 JSON 字节，保留完整模型回复与转接回执。含第二个结构值、错误类型或不符合声明格式的输出仍交给原生校验处理。编辑请求不经过此转换。
+
+其他 WorkBench Harness 可以独立选用 `tool_catalog: typed`，用各自的工具接口浏览同一套原生参数目录。每个 Harness 仍需按真实运行验收。当前 Claude Code 的 ACE、OPRO 两格已通过，其他以组合报告为准。

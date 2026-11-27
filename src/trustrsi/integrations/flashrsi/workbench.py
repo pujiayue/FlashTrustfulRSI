@@ -59,6 +59,11 @@ class WorkBenchTools(ToolOverlay):
             f'Use only the listed task tools to operate the fresh simulated database. '
             f'Each tool accepts string arguments. You have at most {max_calls} calls. '
             'When the requested operation is done, give a brief final response.')
+        if identity.get('tool_catalog') == 'typed':
+            if not self.claude_schemas:
+                raise ValueError('WorkBench typed catalog needs native tool schemas')
+            self.schemas = self.claude_schemas
+            self.system_prompt = self.claude_prompt
 
     def call(self, body):
         if set(body) == {'name', 'arguments'} and body['name'] in self.claude_names:
@@ -109,6 +114,9 @@ class WorkBenchEnvironment:
         self.claude_transport = self.config.get('claude_transport', 'shell')
         if self.claude_transport not in ('shell', 'mcp'):
             raise ValueError('WorkBench claude_transport must be shell or mcp')
+        self.tool_catalog = self.config.get('tool_catalog', 'generic')
+        if self.tool_catalog not in ('generic', 'typed'):
+            raise ValueError('WorkBench tool_catalog must be generic or typed')
 
     def _check_assets(self):
         actual = {str(p.relative_to(self.assets)): p for p in self.assets.rglob('*')
@@ -149,7 +157,8 @@ class WorkBenchEnvironment:
         self.python = Path(self.config['python'])
         self.script = Path(_workbench_process.__file__)
         self._check_assets()
-        self.catalog = self._native_catalog() if self.claude_transport == 'mcp' else ()
+        needs_native_catalog = self.claude_transport == 'mcp' or self.tool_catalog == 'typed'
+        self.catalog = self._native_catalog() if needs_native_catalog else ()
         candidates = {}
         for root in self.config['data_paths']:
             benchmark = WorkBench({'name': 'workbench', 'data_path': root,
@@ -172,6 +181,7 @@ class WorkBenchEnvironment:
                          'process_sha256': digest(self.script),
                          'max_tool_calls': self.max_calls,
                          'claude_transport': self.claude_transport,
+                         'tool_catalog': self.tool_catalog,
                          'native_files': dict(self.config['native_files'])}
         # Fail before any model call if native dependencies or databases cannot load.
         for benchmark in {id(b): b for b in self.tasks.values()}.values():

@@ -2,6 +2,31 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+## 当前回执与两个优先故障（2026-11-27）
+
+截至 147 的 `report-v43`，3,367 个候选组合中有 **589 格完成线上源任务开发小跑**，其中 479 格属于 FlashRSI 原生任务。79 格待修、4 格运行中、2680 格尚未验证，15 格因当前原生配置缺少方法所需的组件而拒绝。
+
+WorkBench 已用 Claude Code SDK 逐个注册 **27 个原生 MCP 工具**。两组各形成 9 份原生环境执行回执，无原生工具错误，零 API 复算全部指标一致。评分使用原始模拟器和冻结开发题。首轮通用 MCP 说明被截断时，模型曾尝试不存在的工具名，两组最终到达轮数上限。逐工具注册后的结果如下。
+
+| WorkBench × Claude Code | 初始版 | 选中版 | 独立无更新 | 快照关系 | 成功模型调用 |
+|---|---:|---:|---:|---|---:|
+| ACE | 1 | 1 | 1 | 不同快照 | 69 |
+| OPRO | 1 | 1 | 1 | 同一快照 | 48 |
+
+MuSiQue × ModularRSI × MiniAgent 的旧失败回复是有效 JSON 加空行和解释。新配方 `modular_json_envelope` 只在分析与审查阶段提取开头的原始 JSON 值，保留完整回执，继续使用原生数据和接纳校验。在 147 对旧失败回复零调用复算得到原始 `[]`，新在线作业亦已有审查格式转换回执。报告冻结时已成功调用 181 次，整格仍在运行。
+
+既有 WorkBench 28 格的封存指标逐项一致。ALFWorld 剩余批次的 75 格原有指标全部一致，重算报告额外补充快照关系说明。DTap 只读复算维持 31 个既有完整配对。PACE、SAGE、SGM、REUSE、TRUST 均只计算被动指标。
+
+仍待验收的重点是 WorkBench 余下格子、ModularRSI 各任务的输出与语义校验、尚未准备的交互或评分环境，以及 Fragility 独立循环、Rethinking 同预算重试和 RSE 噪声接触等协议。已按旧回执的 JSON 形状安排 SearchQA、ALFWorld 和 LiveCode 六格定向复验。SearchQA × Codex 出现未决传输回执，已保留并跳过重复提交。其余复验按回执推进。所有在线调用都走 DeepSeek 官方 `deepseek-flash`，范围为开发验收。SEABench 官方冻结标注仍缺失。
+
+当前 18 个原生任务暂无完整源任务格子：appworld, bfcl, browsecomp, deepsearchqa, deepswe, harvey_lab, hle, jobbench, livemathbench, officeqa_pro, spreadsheetbench2, swe_bench, swe_bench_pro, tau2, tau3_banking, terminal_bench, travelplanner, widesearch。各项需要单独核实原始数据、执行环境和评分入口。
+
+147 运行根目录 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。新版 WorkBench 回执在 `workbench-claude-typed-mcp-v2/`，逐项复算在 `replay-workbench-claude-typed-v2/`。MiniAgent 格在 `musique-modular-json-envelope-v1/`，格式转换回执位于作业的 `worker-normalizations/`。组合结果的原始文件和 SHA-256 见 `report-v43/coverage.json`。其他 WorkBench 工具绑定在 `workbench-typed-shell-ace-v1/` 继续验证，后续扩展由 `continue-workbench-typed-v1.py` 按通过的 Harness 启动。
+
+两版 FlashRSI 各运行 299 项测试，289 项通过、10 项跳过。147 在实现提交 `6c02bc1` 上结果一致，该提交的[四项 CI 检查](https://github.com/pujiayue/TrustRSI/actions/runs/45925844794)通过。
+
+## 历史批次与早期证据
+
 2026-11-27补充：两版FlashRSI最新回归各291项，281通过、10跳过；最小依赖233通过、58跳过。显式JSON末尾格式适配的MuSiQue×ModularRSI×Claude Code已完成，Hermes仍在运行。其他非法字段、非法引用或破损JSON仍保留失败，不通过补造内容绕过原生算法检查。
 
 ## 2026-11-27 WorkBench 与最新覆盖
