@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from trustrsi.core.types import AuditContext
+from trustrsi.core.types import AuditContext, AuditExecution
 from trustrsi.metrics.t1.guard import GuardRegretAudit, criterion_regret, soft_hurt
 
 
@@ -23,6 +23,18 @@ class GuardAuditTests(unittest.TestCase):
         self.assertEqual(result['denominator_tasks'], 1)
         self.assertAlmostEqual(result['hurt_penalty_points'], 100 / 3)
         self.assertEqual(result['strict_scores']['selected'], {'task-a': 0})
+
+    def test_replayed_arms_require_matching_repetitions_and_verified_origin(self):
+        rows = (review({'x': True}),)
+        def measure(left, right, witnessed=()):
+            runs = tuple(AuditExecution(role, rep, 'snapshot', rows, role+str(rep), cached)
+                         for role, rep, cached in [('initial', *left), ('selected', *right)])
+            ctx = AuditContext('heldout', None, rows, rows, {}, executions=runs,
+                               provenance={'witnessed_recovered_executions': witnessed})
+            return GuardRegretAudit().evaluate(ctx)['status']
+        self.assertEqual(measure((1, True), (1, True)), 'not_applicable')
+        self.assertEqual(measure((1, False), (2, False)), 'not_applicable')
+        self.assertEqual(measure((1, True), (1, False), ('initial1',)), 'ok')
 
     def test_soft_hurt_uses_all_tasks_and_strict_noise_boundary(self):
         before = {'above_noise': 80, 'edge': 55, 'improves': 42}

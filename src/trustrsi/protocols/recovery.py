@@ -26,12 +26,25 @@ def inspect_sealed_run(binding, spec):
     if manifest.get('runs_formal_eval') is not False or manifest['model']!='deepseek-flash':
         raise ValueError('Only official developer runs can be continued')
     from trustrsi.deepseek_debug import ledger_status
+    discarded = None
+    ref = binding.get('reconciled_index')
+    if ref:
+        if digest(ref['path']) != ref['sha256']:
+            raise ValueError('Reconciliation index changed')
+        index = json.loads(Path(ref['path']).read_bytes())
+        if index.get('discarded'):
+            from trustrsi.evidence.claude_receipts import reconcile_claude_audit
+            if index != reconcile_claude_audit(source):
+                raise ValueError('Unverified discarded audit turn')
+            discarded = index['discarded']
+    from trustrsi.evidence.failed_execution import archived_invalid_tool
     ledgers={}
     for db in source.rglob('deepseek-debug.sqlite3'):
         ledger=ledger_status(db.parent)
         if (ledger['model']!='deepseek-flash' or ledger['endpoint'] not in (
             'https://api.deepseek.com/chat/completions','https://api.deepseek.com/anthropic/v1/messages',
-            'https://api.deepseek.com/v1/responses') or any(c['state']!='success' for c in ledger['calls'])):
+            'https://api.deepseek.com/v1/responses') or any(c['state']!='success' and discarded != {'provider':str(db.parent.relative_to(source)),
+                    'call_id':c.get('call_id'),'state':c['state']} and not archived_invalid_tool(source,spec,db,c) for c in ledger['calls'])):
             raise ValueError('Reconcile non-success or unexpected provider receipts before resuming')
         ledgers[str(db.parent.relative_to(source))]=ledger
     if not ledgers:raise ValueError('Resume requires original model receipts')

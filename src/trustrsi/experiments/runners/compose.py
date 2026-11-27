@@ -28,6 +28,8 @@ def _composition_digest():
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
                package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
+               *sorted((package / 'metrics/t1').glob('*.py')),
+               *sorted((package / 'evidence').glob('*.py')),
                *sorted((package / 'integrations/flashrsi/runtime').glob('*.py')))
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 
@@ -150,6 +152,12 @@ async def execute(args):
     upstream = version.checkout
     plan['upstream_commit'] = version.commit
     plan['upstream_checkout'] = str(upstream)
+    first_call = None
+    if spec.get('first_source_call'):
+        if resume_plan or spec.get('invocation_prefix') or spec.get('frozen') or args.action=='evaluate':
+            raise ValueError('First source recovery requires a fresh evolution run')
+        from trustrsi.evidence.first_source_call import FirstSourceCall
+        first_call = FirstSourceCall(spec['first_source_call'],spec,args.image,version.commit)
     prefix = None
     if spec.get('invocation_prefix'):
         if frozen_only or spec.get('cached_audits'):
@@ -223,10 +231,11 @@ async def execute(args):
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
-                    prefix=prefix if role=='source' else None)
+                    prefix=prefix if role=='source' else None, first_call=first_call if role=='source' else None)
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
-                    provider=wire, artifact_dir=directory/'invocations', role=role_slug)
+                    provider=wire, artifact_dir=directory/'invocations', role=role_slug,
+                    prefix=prefix if role=='source' else None)
             harnesses.bind_environment(agent, task_environment)
             return agent
 
@@ -269,15 +278,19 @@ async def execute(args):
                             'llm':{**llm,'llm_max_retries':1}}
                 worker = bind_miniagent(native_adapter.create_agent('miniagent', settings),image=worker_spec['image'],
                          provider=wire,artifact_dir=directory/'invocations',role='worker',prefix=prefix)
-            if output_format!='native':
+            recover_native_json = prefix is not None and spec['algorithm']['name']=='modular_rsi' and output_format=='native'
+            if output_format!='native' or recover_native_json:
                 from trustrsi.integrations.flashrsi.workers import bind_modular_json_suffix
                 worker=bind_modular_json_suffix(worker,directory/'worker-normalizations',
-                                                envelope=output_format=='modular_json_envelope', replay_contract=prefix is not None)
+                                                envelope=output_format=='modular_json_envelope', replay_contract=prefix is not None,
+                                                prefix=prefix if recover_native_json else None)
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
                 target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
+            if first_call is not None and not first_call.used:
+                raise ValueError('Native run did not consume original first source call')
             if prefix is not None:
                 prefix.verify_history(directory/'trust')
         ledgers = {**{('source:'+key):value for key,value in (resume_plan['ledgers'] if resume_plan else {}).items()},
@@ -290,7 +303,7 @@ async def execute(args):
             ledgers['judge'] = judge_provider.summary()
         if simulator_provider:
             ledgers['simulator'] = simulator_provider.summary()
-        if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):
+        if any(row['state']!='success' for key,ledger in ledgers.items() if not key.startswith('source:') for row in ledger['calls']):
             raise ValueError('Incomplete official inference receipts')
         outcome = audit_outcome(result['audits'])
         write_json(directory/'result.json', {**outcome, 'runs_formal_eval': False,

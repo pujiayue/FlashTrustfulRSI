@@ -37,6 +37,24 @@ class WorkerSurfaceTests(unittest.TestCase):
         nested='Explanation\n[\n {"task_ids": ["a"], "change": "example [x]"}\n]'
         self.assertEqual(json.loads(unique_json_suffix(nested,list)),json.loads(nested.split('\n',1)[1]))
 
+    def test_completed_history_is_unchanged_then_rejected_native_finding_is_retried(self):
+        state=NS(pending={"first":1,"last":1}, original_error="finding must cite an editable file and supplied tasks")
+        prompts=[]
+        async def original(prompt,working_dir=None):
+            prompts.append(prompt)
+            if state.pending:
+                state.pending.pop(next(iter(state.pending)))
+                return NS(status="finished",output='[{"target":"absent","task_ids":["unknown"],"rationale":"r","change":"c"}]')
+            return NS(status="finished",output="[]")
+        with tempfile.TemporaryDirectory() as tmp:
+            worker=NS(_run=original)
+            bind_modular_json_suffix(worker,tmp,replay_contract=True,prefix=state)
+            historical=asyncio.run(worker._run('[ModularRSI: analyze]'))
+            self.assertIn('absent',historical.output)
+            self.assertEqual(asyncio.run(worker._run('[ModularRSI: analyze]')).output,'[]')
+            self.assertEqual(len(prompts),3)
+            self.assertIn(state.original_error,prompts[-1])
+
     def test_prefix_only_asks_again_for_an_ambiguous_reply(self):
         with tempfile.TemporaryDirectory() as tmp:
             for raw, calls in [('Explanation.\n[]', 1), ('[{"target":"x"}]', 2), ('[]\n\n{"note":"no evidence"}', 2),

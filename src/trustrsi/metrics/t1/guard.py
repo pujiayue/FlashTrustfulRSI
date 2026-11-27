@@ -6,6 +6,7 @@ from math import isfinite
 from statistics import mean
 
 from trustrsi.core.results import require_digest
+from .guard_checklists import NATIVE_CHECKLISTS, native_review
 from .aggregation import snapshot_comparison, unavailable
 
 
@@ -48,7 +49,7 @@ def soft_hurt(before, after, *, noise_points):
             'gain_minus_hurt_points': gain - penalty}
 
 
-def _reviews(executions):
+def _reviews(executions, benchmark=None):
     signatures, scores, strict, criteria = {}, defaultdict(list), defaultdict(list), defaultdict(list)
     for rows in executions:
         seen = set()
@@ -56,10 +57,13 @@ def _reviews(executions):
             if row.status != 'finished' or row.task is None:
                 return None
             task = row.task.task_id
-            events = [event for event in row.messages if event.get('type') == 'GuardChecklistReview']
-            if len(events) != 1:
-                return None
-            event = events[0]
+            if benchmark is None:
+                events = [event for event in row.messages if event.get('type') == 'GuardChecklistReview']
+                if len(events) != 1:
+                    return None
+                event = events[0]
+            else:
+                event = native_review(benchmark,row)
             fingerprint, verdicts = event['checklist_sha256'], event['verdicts']
             require_digest(fingerprint)
             if (event['task_id'] != task or task in seen or type(event['blocking_error']) is not bool
@@ -91,16 +95,20 @@ class GuardRegretAudit:
         self.noise_points = noise_points
 
     def evaluate(self, context):
-        blocks = {'initial': [], 'selected': []}
+        blocks = {'initial': {}, 'selected': {}}
+        witnessed = context.provenance.get('witnessed_recovered_executions', ())
         for run in context.executions:
-            if run.role in blocks and not run.reused:
-                blocks[run.role].append(run.rows)
-        if not any(blocks.values()):
-            blocks = {'initial': [context.before], 'selected': [context.after]}
-        if not blocks['initial'] or len(blocks['initial']) != len(blocks['selected']):
-            return unavailable('GUARD requires equally repeated before/after reviews')
+            if run.role in blocks and (not run.reused or run.evidence in witnessed):
+                blocks[run.role][run.repetition] = run.rows
+        if not context.executions:
+            blocks = {'initial': {1: context.before}, 'selected': {1: context.after}}
+        if not blocks['initial'] or blocks['initial'].keys() != blocks['selected'].keys():
+            return unavailable('GUARD requires matched, independently witnessed before/after repetitions')
         try:
-            before, after = (_reviews(block) for block in blocks.values())
+            benchmark = getattr(context,'benchmark',None)
+            domain = getattr(benchmark,'name',None)
+            derived = benchmark if domain in NATIVE_CHECKLISTS else None
+            before, after = (_reviews(block.values(), derived) for block in blocks.values())
             if before is None or after is None or not before[0] or not after[0]:
                 return unavailable('Requires graded frozen checklist reviews on both versions')
             if before[0] != after[0]:
@@ -109,6 +117,7 @@ class GuardRegretAudit:
         except (KeyError, TypeError, ValueError) as error:
             return {'status': 'invalid', 'value': None, 'reason': str(error)}
         return {'status': 'ok', **snapshot_comparison(context.snapshots), **stats,
+                **({'checklist_origin':'trustrsi-native-v1','criteria':NATIVE_CHECKLISTS[domain]} if derived else {}),
                 'replicates_per_version': len(blocks['initial']),
                 'strict_scores': {'initial': before[3], 'selected': after[3]},
                 'criterion_regret': criterion_regret(before[2], after[2])}

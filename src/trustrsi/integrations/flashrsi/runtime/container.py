@@ -15,7 +15,7 @@ from . import SNAPSHOT_HARNESSES, prompt_with_tool_contract
 from .validation import infrastructure_issues,preflight_native_image
 
 
-def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role, prefix=None):
+def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role, prefix=None, first_call=None):
     from flashrsi.core import Trajectory
 
     llm = agent.config['llm']
@@ -87,7 +87,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             write_json(bundle / 'request.json', payload)
             for path in [bundle, *bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
-            with InferenceSocket(root / 'model.sock', provider.invoke, ident, model='deepseek-flash',
+            invoke = first_call.bind(output,payload,provider.invoke) if first_call and sequence==1 else provider.invoke
+            with InferenceSocket(root / 'model.sock', invoke, ident, model='deepseek-flash',
                                  buffer_chat_stream=instance.name == 'pi',
                                  buffer_responses_stream=instance.name == 'codex',
                                  tool_handler=environment.call if environment is not None else None) as wire:

@@ -130,7 +130,10 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
         environment=environment_context.get() if environment_context is not None else None
         if environment is not None and working_dir is not None:raise ValueError('Task environments cannot be exposed to an editing worker')
         frozen={'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':dict(instance.config),'editing':working_dir is not None,'edit_inputs':edit_inputs}
-        if working_dir is not None:frozen['editor_constraints']=prefix.editor_instruction if prefix else EDIT_LIMITS
+        if working_dir is not None:
+            limits = prefix.original_editor_instruction(call) if prefix else EDIT_LIMITS
+            if limits is not None:
+                frozen['editor_constraints'] = limits
         if environment is not None:frozen['environment']=environment.identity
         signature=hashlib.sha256(json.dumps(frozen,sort_keys=True,default=dict).encode()).hexdigest()
         cached=out/'result.json'
@@ -154,6 +157,8 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
                 tail = prefix.tails.get(call) if prefix is not None else None
                 if tail is not None:
                     request['max_turns'] = tail.remaining
+                    if hasattr(tail, 'restore'):
+                        tail.restore(bundle/'edit')
                 guidance=[config.get('_worker_system_prompt'), frozen.get('editor_constraints')]
                 if any(guidance):request['system_prompt_append']='\n'.join(x for x in guidance if x)
                 write_json(bundle/'request.json',request);shutil.copyfile(Path(__file__).with_name('native_entry.py'),bundle/'entry.py')
@@ -172,9 +177,15 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
                 write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'inference_calls':server.calls})
                 if result.returncode:raise RuntimeError('Native container failed: '+result.stderr[-1500:])
                 document=json.loads(result.stdout)
+                if tail is not None and hasattr(tail, 'verify_export'):
+                    tail.verify_export(document)
                 write_json(cached,{'input_sha256':signature,'document':document})
         if working_dir is not None:apply_export(working_dir,document['edited_files'])
-        native=document['native_result'];success=native['stop_reason']=='completed'
+        native=document.get('native_result')
+        if not isinstance(native,dict):
+            raise ValueError(f'Native MiniAgent returned {type(native).__name__} instead of its execution record '
+                             f'at {call}, snapshot {instance.snapshot.id}. See {cached}.')
+        success=native['stop_reason']=='completed'
         return Trajectory(status='finished' if success else 'error',output=native['answer'] if success else '',
             messages=native.get('messages',[]),usage={'model_calls':native['usage'],'turns':native['turns']},
             error_message=None if success else native['stop_reason'])

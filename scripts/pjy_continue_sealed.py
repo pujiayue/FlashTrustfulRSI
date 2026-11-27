@@ -20,16 +20,33 @@ def main():
     parser.add_argument('--root',type=Path,required=True)
     parser.add_argument('--job-id',required=True)
     parser.add_argument('--execute',action='store_true')
-    parser.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
+    evidence=parser.add_mutually_exclusive_group()
+    evidence.add_argument('--reconcile-claude',action='store_true',help='Verify partial single-task AIME or BBEH Claude Code receipts with the native judge')
+    evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
+    parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
     args=parser.parse_args();source=args.source_run.resolve()
     spec=json.loads((source/'manifest.json').read_text())
     def bind_manifest(directory):
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
 
+    index_record=None
+    if args.reconcile_claude:
+        from trustrsi.evidence.claude_receipts import reconcile_claude_audit
+        index_record=reconcile_claude_audit(source)
+        if args.first_tool_cpu_seconds is not None or args.interrupted_continuation:
+            parser.error('--reconcile-claude applies after native selection')
+        args.root.mkdir(parents=True,exist_ok=False)
+        args.reconciled_index=args.root/'reconciled-executions.json'
+        write_json(args.reconciled_index,index_record)
     complete_audits=[]
-    if (source/'trust/selection.json').exists():
+    if args.first_tool_cpu_seconds is not None:
+        if args.reconciled_index or args.interrupted_continuation:
+            parser.error('First tool recovery cannot be combined with other recovery options')
+        spec['first_source_call'] = bind_manifest(source)
+        spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
+    elif (source/'trust/selection.json').exists():
         if args.interrupted_continuation:
             parser.error('--interrupted-continuation applies before native selection')
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
@@ -44,7 +61,8 @@ def main():
         spec['invocation_prefix']=bind_manifest(source)
         if args.interrupted_continuation:
             spec['invocation_prefix']['extension']=bind_manifest(args.interrupted_continuation.resolve())
-    args.root.mkdir(parents=True,exist_ok=False)
+    if index_record is None:
+        args.root.mkdir(parents=True,exist_ok=False)
     config=args.root/'recipe.json';write_json(config,spec)
     job={'job_id':args.job_id,'algorithm':spec['algorithm']['name'],'harness':spec['harness'],
          'source_benchmark':spec['source']['name'],'audit_benchmarks':[a['benchmark']['name'] for a in spec['audits']],

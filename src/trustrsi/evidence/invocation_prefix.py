@@ -19,15 +19,6 @@ def signature(payload):
 class InvocationPrefix:
     """Reuse stateless, successful executions in their original role and order."""
 
-    # The original source profile predates two extra editor hints. File export
-    # limits and checkout checks are still enforced by the active sandbox.
-    editor_instruction = (
-        "Use only the tools declared in this call. If edit_file is absent, use read_file and write_file when declared. "
-        "Submit compact source changes. A changed file must fit in 512 KiB and all changes together in 2 MiB. "
-        "Check file sizes and the diff before finishing. If a replacement accidentally repeats a block, "
-        "restore the file from /workspace/edit and apply the intended edit once."
-    )
-
     def __init__(self, binding, recipe, image, upstream):
         from trustrsi.deepseek_debug import ledger_status
 
@@ -68,11 +59,16 @@ class InvocationPrefix:
         ):
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
-        if old["algorithm"]["name"] != "modular_rsi" or old["harness"] not in (
-            "pi",
-            "hermes",
-            "openclaw",
-            "opencode",
+        final_only = (old["algorithm"]["name"], old["harness"]) == ("adas", "miniagent")
+        if not final_only and (
+            old["algorithm"]["name"] != "modular_rsi"
+            or old["harness"]
+            not in (
+                "pi",
+                "hermes",
+                "openclaw",
+                "opencode",
+            )
         ):
             raise ValueError("Unsupported invocation prefix for this native recipe")
         ledger = ledger_status(self.source / "provider-chat")
@@ -84,6 +80,7 @@ class InvocationPrefix:
         ):
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
+        self.original_error = state.get("error", "")
         self.pending = {}
         self.used = set()
         grouped = Counter()
@@ -111,8 +108,25 @@ class InvocationPrefix:
         self.restored_turns = set()
         self.history = self.source
         self.image, self.upstream = image, upstream
+        if final_only:
+            from .final_answer import EditorFinalAnswer
+            terminal = f"worker-{grouped['worker']:06d}"
+            count = sum(
+                c["call_id"].startswith(terminal + "-") for c in ledger["calls"]
+            )
+            self.tails[terminal] = EditorFinalAnswer(self.source, terminal, count)
         if binding.get("extension"):
             extend_prefix(self, binding["extension"], recipe)
+
+    def original_editor_instruction(self, name):
+        if name not in self.pending:
+            from trustrsi.legacy.native_entry import EDIT_LIMITS
+            return EDIT_LIMITS
+        origin = self.extra.get(name, self.source)
+        path = origin / "invocations" / name / "input.json"
+        if digest(path) != self.pending[name]["input.json"]:
+            raise ValueError("Editor input changed")
+        return json.loads(path.read_bytes()).get("editor_constraints")
 
     def verify_history(self, trust):
         """The original events must form an exact prefix of the new native history."""
@@ -171,7 +185,7 @@ class InvocationPrefix:
             },
         }
         aliases = {}
-        if output.name in self.extra and payload.get("editing"):
+        if payload.get("editing") and source_input["prompt"] != payload["prompt"]:
             aliases = reference_aliases(source_input["prompt"], payload["prompt"])
             source_input["prompt"] = relocate(source_input["prompt"], aliases)
             source_input["edit_inputs"] = {

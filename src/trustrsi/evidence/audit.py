@@ -62,11 +62,31 @@ def verified_executions(directory, audit, benchmark, *, manifest=None):
     return manifest, snapshots, executions, unfinished
 
 
-def load_audit_context(directory, audit, benchmark):
+def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
     """Return a scoring context only when every saved execution is complete."""
     manifest,snapshots,executions,unfinished=verified_executions(directory,audit,benchmark)
     if unfinished:
         raise ValueError('Saved audit is incomplete or native scores did not reproduce')
+    manifest = {k: v for k, v in manifest.items() if k != "witnessed_recovered_executions"}
+    if recovery_binding and recovery_binding.get("reconciled_index"):
+        source = Path(recovery_binding["directory"]).resolve()
+        if digest(source / "manifest.json") != recovery_binding["manifest_sha256"]:
+            raise ValueError("Recovery source manifest changed")
+        audits = json.loads((source / "manifest.json").read_bytes())["audits"]
+        recovered = load_reconciled_manifests(recovery_binding, source, [a["name"] for a in audits])
+        original = {r["evidence"]: r for r in recovered.get(audit, {}).get("executions", ())}
+        verified = []
+        for run in executions:
+            if not run.reused or run.evidence not in original:
+                continue
+            record = original[run.evidence]
+            if (record.get("reused", False) or record["role"] != run.role or record["repetition"] != run.repetition
+                    or record["snapshot_id"] != run.snapshot_id
+                    or record["sha256"] != digest(Path(directory) / run.evidence)
+                    or record["sha256"] != digest(source / "trust" / run.evidence)):
+                raise ValueError("Recovered audit differs from the witnessed source execution")
+            verified.append(run.evidence)
+        manifest = dict(manifest, witnessed_recovered_executions=tuple(verified))
     primary={entry.role: entry.rows for entry in executions if entry.repetition==1}
     if not {'initial', 'selected'} <= primary.keys():
         raise ValueError('Saved audit needs an initial and selected execution')

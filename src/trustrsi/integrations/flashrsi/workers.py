@@ -72,7 +72,7 @@ def _has_native_fields(text, expected):
     return set(value) == {'accept','reason'}
 
 
-def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False):
+def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False, prefix=None):
     original=worker._run;sequence=0;directory=Path(directory)
 
     async def run(instance,prompt,working_dir=None):
@@ -88,21 +88,31 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contra
                 sent += ('Escape quotation marks, backslashes and newlines within string values, including quoted code. '
                          'The decoded evidence must still match the source. ')
             sent += 'The JSON is the sole authoritative payload.'
+        restoring = prefix is not None and bool(prefix.pending)
         result=await original(sent,working_dir)
-        if result.status!='finished':return result
+        if result.status!='finished' or (prefix is not None and prefix.pending):return result
         output=(modular_json_envelope(result.output,expected) if envelope
                 else unique_json_suffix(result.output,expected))
         if replay_contract:
             output = unique_json_suffix(output, expected)
-            if not _has_native_fields(output, expected):
+            reason = 'Ambiguous JSON or missing required fields'
+            native_error = {
+                list:'finding must cite an editable file and supplied tasks',
+                dict:'ModularRSI review requires boolean accept and non-empty reason',
+            }[expected]
+            rejected = restoring and prefix.original_error == native_error
+            if rejected or not _has_native_fields(output, expected):
+                if rejected:
+                    reason = native_error
                 sequence += 1
                 required = ('target, task_ids, rationale, change for every finding' if expected is list
                             else 'accept and reason for the review')
                 write_json(directory/f'{sequence:06d}-retry.json', {
-                    'marker':marker,'original_output':result.output,'reason':'Ambiguous JSON or missing required fields',
+                    'marker':marker,'original_output':result.output,'reason':reason,
                     'action':'Request a fresh answer for this native step'})
                 retry = await original(
-                    sent + '\nReturn exactly one JSON value with all required fields: ' + required
+                    sent + '\nThe previous response was rejected: ' + reason
+                    + '. Return exactly one JSON value with all required fields: ' + required
                     + '. No commentary, extra note object or code fences.', working_dir)
 
                 # Native schema and semantic checks still apply to the fresh answer.
