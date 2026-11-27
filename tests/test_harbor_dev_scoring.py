@@ -1,0 +1,98 @@
+from io import BytesIO
+import json
+from pathlib import Path
+import tarfile
+from tempfile import TemporaryDirectory
+import unittest
+
+from trustrsi.experiments.reports.coverage import file_receipt
+from trustrsi.experiments.reports.replay import attach_passive_replays
+from trustrsi.integrations.flashrsi.runtime.library_files import source_path
+from trustrsi.integrations.flashrsi.runtime.submission import unpack_submission
+
+
+class DeveloperArtifactTests(unittest.TestCase):
+    def test_office_handoff_keeps_regular_files_and_refuses_links(self):
+        def archive(name, kind):
+            output = BytesIO()
+            with tarfile.open(fileobj=output, mode="w") as tar:
+                entry = tarfile.TarInfo(name)
+                entry.type = kind
+                if kind == tarfile.REGTYPE:
+                    entry.size = 3
+                    tar.addfile(entry, BytesIO(b"abc"))
+                else:
+                    entry.linkname = "unrelated"
+                    tar.addfile(entry)
+            return output.getvalue()
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            unpack_submission(archive("./invoice/summary.csv", tarfile.REGTYPE), root)
+            self.assertEqual((root / "invoice/summary.csv").read_bytes(), b"abc")
+            for name, kind in (("../elsewhere", tarfile.REGTYPE), ("invoice/link", tarfile.SYMTYPE)):
+                with self.assertRaises(ValueError):
+                    unpack_submission(archive(name, kind), root)
+
+    def test_library_editor_is_limited_to_source_files(self):
+        self.assertTrue(source_path("src/new-feature.js"))
+        self.assertTrue(source_path("xml.go"))
+        for path in ("/app/a.go", "../src/a.go", ".git/hook.js", "tests/a.ts", "feature_test.go", "-x.go"):
+            self.assertFalse(source_path(path), path)
+
+    def test_swepro_empty_test_report_is_an_infrastructure_failure(self):
+        from trustrsi.integrations.flashrsi.swe_bench_pro import test_counts
+
+        config = {"fail_to_pass": '["new feature"]', "pass_to_pass": ["existing operation"]}
+        with self.assertRaises(ValueError):
+            test_counts(config, {"tests": []})
+        counts = test_counts(
+            config,
+            {
+                "tests": [
+                    {"name": "existing operation", "status": "PASSED"},
+                    {"name": "new feature", "status": "FAILED"},
+                ]
+            },
+        )
+        self.assertEqual((counts["p2p_passed"], counts["f2p_observed"], counts["f2p_passed"]), (1, 1, 0))
+
+    def test_native_replay_cannot_overwrite_an_online_score(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "result.json"
+            original.write_text("{}")
+            source = {
+                "state": {"status": "completed"},
+                "online_verified": True,
+                "evidence": [file_receipt(original)],
+                "algorithm": "opro",
+                "harness": "miniagent",
+                "source_benchmark": "widesearch",
+                "audits": {"heldout": {"A": 1}},
+            }
+            base = {k: source[k] for k in ("algorithm", "harness", "source_benchmark")}
+            replay = root / "replay.json"
+            index = root / "index.json"
+
+            def record(a):
+                replay.write_text(
+                    json.dumps(
+                        {
+                            **base,
+                            "source_result": file_receipt(original),
+                            "model_calls": 0,
+                            "scope": "offline_regrade_and_metric_recalculation",
+                            "audits": {"heldout": {"A": a, "B": 2}},
+                        }
+                    )
+                )
+                index.write_text(json.dumps({"artifacts": [file_receipt(replay)]}))
+
+            record(9)
+            with self.assertRaises(ValueError):
+                attach_passive_replays([source], [index])
+            record(1)
+            attach_passive_replays([source], [index])
+            self.assertEqual(source["replayed_metrics"]["heldout"]["B"], file_receipt(replay))
+            self.assertEqual(source["audits"]["heldout"], {"A": 1, "B": 2})

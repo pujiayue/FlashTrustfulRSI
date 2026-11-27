@@ -1,0 +1,45 @@
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from trustrsi.integrations.flashrsi.runtime import target_config
+from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
+from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
+
+
+class WebResearchTests(unittest.TestCase):
+    def test_public_reader_accepts_only_this_episodes_result_urls(self):
+        task = SimpleNamespace(task_id="museum")
+        tools = PublicSearchTools(task)
+        hit = {"url": "https://example.org/museum", "snippet": "Museum opened in 1970"}
+        args = {"name": "read_result", "arguments": {"url": hit["url"]}}
+        with (
+            patch("trustrsi.integrations.flashrsi.runtime.public_search.search_results", return_value=[hit]),
+            patch("flashrsi.integrations._browsecomp_web.read", return_value={"content": "museum"}) as reader,
+        ):
+            self.assertIn("error", tools.call(args))
+            reader.assert_not_called()
+            tools.call({"name": "public_search", "arguments": {"query": "museum opening"}})
+            self.assertEqual(tools.call(args), {"content": "museum"})
+            self.assertIn("error", PublicSearchTools(task).call(args))
+            reader.assert_called_once()
+
+    def test_private_gold_and_explicit_judge_profile_checked_before_inference(self):
+        for name in ("widesearch", "deepsearchqa"):
+            task = SimpleNamespace(task_id="develop", env=name)
+            bench = SimpleNamespace(
+                name=name, config={}, _tasks_by_id={"develop": task}, _rows_by_id={"develop": {}}
+            )
+            binding = WebResearchEnvironment(SimpleNamespace(native_benchmarks=[bench], config={}))
+            with self.assertRaises(ValueError):
+                binding.prepare([task])
+
+    def test_tool_reminder_is_explicit_and_scoped_to_supported_runner(self):
+        self.assertNotIn("_trust_tool_contract_reminder", target_config("hermes", "agent", {}))
+        self.assertTrue(
+            target_config("hermes", "agent", {}, {"tool_contract_reminder": True})[
+                "_trust_tool_contract_reminder"
+            ]
+        )
+        with self.assertRaises(ValueError):
+            target_config("miniagent", "agent", {}, {"tool_contract_reminder": True})

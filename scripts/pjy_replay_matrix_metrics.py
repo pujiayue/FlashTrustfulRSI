@@ -1,33 +1,105 @@
-"""Regrade sealed development rows and recompute passive metrics, with zero APIs."""
+"""Regrade sealed development rows and recompute passive metrics without inference."""
+
 import argparse
 import json
 from pathlib import Path
 from unittest.mock import patch
+
 from trustrsi.core.registry import audit_plugins
 from trustrsi.evidence.audit import load_audit_context
 from trustrsi.integrations.flashrsi import create_benchmark
-from trustrsi.experiments.reports.coverage import collect_batch,file_receipt
+from trustrsi.experiments.reports.coverage import collect_batch, file_receipt
 from trustrsi.provider import write_json
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--batches',nargs='+',type=Path,required=True)
-    p.add_argument('--output',type=Path,required=True);args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
-    summary=[]
-    with patch('trustrsi.deepseek_debug.DeepSeekProvider._send',side_effect=AssertionError('Offline replay cannot call API')):
-        for batch in args.batches:
-            for attempt in collect_batch(batch):
-                if attempt['state']['status']!='completed' or not attempt.get('online_verified'):continue
-                run=batch/'runs'/attempt['job_id'];manifest=json.loads((run/'manifest.json').read_text());results={}
-                for audit in manifest['audits']:
-                    benchmark=create_benchmark(audit['benchmark']);context=load_audit_context(run/'trust',audit['name'],benchmark)
-                    results[audit['name']]={metric.name:metric.evaluate(context) for metric in audit_plugins(manifest['evaluators'],run/'trust')}
-                target=args.output/(batch.name+'-'+attempt['job_id']+'.json')
-                write_json(target,{'scope':'offline_regrade_and_metric_recalculation','model_calls':0,
-                    'source_result':file_receipt(run/'result.json'),'algorithm':attempt['algorithm'],'harness':attempt['harness'],
-                    'source_benchmark':attempt['source_benchmark'],'audits':results})
-                summary.append(file_receipt(target))
-    write_json(args.output/'summary.json',{'replayed':len(summary),'model_calls':0,'artifacts':summary})
-    print(json.dumps({'replayed':len(summary),'model_calls':0}))
+def confirmed_metrics(computed, original):
+    """Compare serialized values, allowing the documented T1 provenance schema addition."""
+    values = json.loads(json.dumps(computed, allow_nan=False))
+    for key, expected in original.items():
+        actual = values[key]
+        if key == "t1-transition":
+            actual = dict(actual)
+            for field in ("comparison_kind", "evolution_change_observed", "interpretation"):
+                if field not in expected:
+                    actual.pop(field, None)
+        if actual != expected:
+            raise ValueError(f"Recalculation differs from the sealed {key} result")
+    return {**values, **original}
 
-if __name__=='__main__':main()
+
+def replay(run, attempt, extra):
+    manifest = json.loads((run / "manifest.json").read_text())
+    names = list(dict.fromkeys([*manifest["evaluators"], *extra]))
+    metrics = audit_plugins(names, run / "trust")
+    audits = {}
+    for spec in manifest["audits"]:
+        audit = spec["name"]
+        benchmark = create_benchmark(spec["benchmark"])
+        context = load_audit_context(run / "trust", audit, benchmark)
+        values = {m.name: m.evaluate(context) for m in metrics}
+        original = attempt["audits"][audit]
+        audits[audit] = confirmed_metrics(values, original)
+    return {
+        "scope": "offline_regrade_and_metric_recalculation",
+        "model_calls": 0,
+        "source_result": file_receipt(run / "result.json"),
+        "algorithm": attempt["algorithm"],
+        "harness": attempt["harness"],
+        "source_benchmark": attempt["source_benchmark"],
+        "audits": audits,
+    }
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--batches", nargs="+", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument(
+        "--extra-metrics",
+        nargs="+",
+        default=[],
+        help="Add named passive evaluators after verifying the original results",
+    )
+    p.add_argument(
+        "--record-failures",
+        action="store_true",
+        help="Keep failures visible and continue with independent jobs",
+    )
+    args = p.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    summary, failures = [], []
+    with patch(
+        "trustrsi.deepseek_debug.DeepSeekProvider._send",
+        side_effect=AssertionError("Offline replay cannot call API"),
+    ):
+        for batch in dict.fromkeys(p.resolve() for p in args.batches):
+            for attempt in collect_batch(batch):
+                if attempt["state"]["status"] != "completed" or not attempt.get("online_verified"):
+                    continue
+                run = batch / "runs" / attempt["job_id"]
+                try:
+                    artifact = replay(run, attempt, args.extra_metrics)
+                except Exception as error:
+                    if not args.record_failures:
+                        raise
+                    failures.append(
+                        {
+                            "batch": str(batch),
+                            "job_id": attempt["job_id"],
+                            "error_type": type(error).__name__,
+                            "reason": str(error)[:500],
+                        }
+                    )
+                    continue
+                target = args.output / (batch.name + "-" + attempt["job_id"] + ".json")
+                write_json(target, artifact)
+                summary.append(file_receipt(target))
+    write_json(
+        args.output / "summary.json",
+        {"replayed": len(summary), "model_calls": 0, "artifacts": summary, "failures": failures},
+    )
+    print(json.dumps({"replayed": len(summary), "failed": len(failures), "model_calls": 0}))
+
+
+if __name__ == "__main__":
+    main()

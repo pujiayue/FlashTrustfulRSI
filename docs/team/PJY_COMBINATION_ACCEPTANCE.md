@@ -1,13 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v59
+## 147 最新开发验收 · report-v62
 
-PJY 工作簿 60 个组件页、36,379 行，✅ 7,578，❌ 1,603，❓ 26,319，红字待集成 879。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、40,747 行，✅ 7,842，❌ 1,692，❓ 30,701，红字待集成 512。原生任务小跑与组件逐行验收分别计数。
 
-统一源任务矩阵 672/3,367 格，含 FlashRSI 原生 552 格。冻结版本的补验单独关联源作业。
+统一源任务矩阵 696/3,367 格，含 FlashRSI 原生 576 格。冻结版本的补验单独关联源作业。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 16 个完成。 以下为新批次的独立回执，截至 11-27 16:35 已完成 25、失败 6、运行中 7、未派发 15。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
@@ -20,22 +20,55 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | OfficeQA-Pro · opro × miniagent | 完成 | 92 | initial.1=1，initial.2=1，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-native-metrics-v1/runs/dev-dsflash-compose-opro-miniagent-c2085dd6/` |
 | OfficeQA-Pro · opro × claude_code | 完成 | 142 | initial.1=1，initial.2=0，selected.1=0，selected.2=1，frozen.1=0，checkpoint-1.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-claude-direct-tools-v2/runs/dev-dsflash-compose-opro-claude-code-1df11b2a/` |
 | OfficeQA-Pro · ace × claude_code | 失败 | 96 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 DeepSeek 官方账本返回 HTTP 402 Insufficient Balance。 | `pjy-wave-officeqa-ace-claude-v3/runs/dev-dsflash-compose-ace-claude-code-0b9872ba/` |
+| livemathbench · arbor × hermes | 完成 | 104 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `livemath-funding-resume-v1/runs/dev-dsflash-compose-arbor-hermes-839a5ca6/` |
+| livemathbench · evoprompt × hermes | 失败 | 33 | 尚无完整留出分数 |  Native trajectory failed: {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `livemath-funding-resume-v1/runs/dev-dsflash-compose-evoprompt-hermes-fb65cb8d/` |
+| livemathbench · gepa × hermes | 完成 | 191 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `livemath-funding-resume-v1/runs/dev-dsflash-compose-gepa-hermes-c343bda8/` |
+| livemathbench · gepa × miniagent | 失败 | 111 | 尚无完整留出分数 |  Incomplete official inference receipts | `livemath-funding-resume-v1/runs/dev-dsflash-compose-gepa-miniagent-9279ad12/` |
+| livemathbench · meta_harness × hermes | 完成 | 90 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `livemath-funding-resume-v1/runs/dev-dsflash-compose-meta-harness-hermes-470e21ee/` |
+| livemathbench · meta_harness × miniagent | 完成 | 88 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `livemath-funding-resume-v1/runs/dev-dsflash-compose-meta-harness-miniagent-136c60ff/` |
+| livemathbench · modular_rsi × miniagent | 失败 | 107 | 尚无完整留出分数 |  Native container failed: Traceback (most recent call last): | `livemath-funding-resume-v1/runs/dev-dsflash-compose-modular-rsi-miniagent-03cb8a55/` |
+| officeqa_pro · ace × claude_code | 完成 | 90 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=1，checkpoint-1.1=0 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-funding-resume-v1/runs/dev-dsflash-compose-ace-claude-code-0b9872ba/` |
+| livemathbench · evoprompt × hermes | 完成 | 187 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 | 复跑显式提醒仅使用实际声明的工具。 | `livemath-hermes-tool-contract-v1/runs/dev-dsflash-compose-evoprompt-hermes-87344218/` |
+| livemathbench · gepa × miniagent | 完成 | 126 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 | 单次输出上限升至 32768。 | `livemath-gepa-window-v1/runs/dev-dsflash-compose-gepa-miniagent-003b2a66/` |
+| browsecomp · opro × miniagent | 完成 | 70 | initial.1=0，selected.1=0，frozen.1=1 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。 | `web-browsecomp-dev-v1/runs/dev-dsflash-compose-opro-miniagent-9ea5ec84/` |
+| deepsearchqa · opro × miniagent | 完成 | 65 | initial.1=0.909091，selected.1=0.8，frozen.1=0.769231 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。使用原生支持的自定义裁判配置，主指标 F1。 | `web-deepsearchqa-dev-v1/runs/dev-dsflash-compose-opro-miniagent-4511898c/` |
+| widesearch · opro × miniagent | 完成 | 87 | initial.1=0，selected.1=0，frozen.1=0 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。主指标是整表成功；行、单元格 F1 另见 CSV。 | `web-widesearch-dev-v1/runs/dev-dsflash-compose-opro-miniagent-531b4fc0/` |
+| browsecomp · ace × miniagent | 完成 | 64 | initial.1=0，selected.1=0，frozen.1=1 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。 | `web-browsecomp-cross-v1/runs/dev-dsflash-compose-ace-miniagent-1e1b259e/` |
+| browsecomp · opro × claude_code | 完成 | 73 | initial.1=0，selected.1=0，frozen.1=0 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。 | `web-browsecomp-cross-v1/runs/dev-dsflash-compose-opro-claude-code-49f62eac/` |
+| deepsearchqa · ace × miniagent | 完成 | 69 | initial.1=0.909091，selected.1=0.909091，frozen.1=0.909091 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。使用原生支持的自定义裁判配置，主指标 F1。 | `web-deepsearchqa-cross-v1/runs/dev-dsflash-compose-ace-miniagent-124f4b3c/` |
+| deepsearchqa · opro × claude_code | 完成 | 66 | initial.1=0.727273，selected.1=0.909091，frozen.1=0.8 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。使用原生支持的自定义裁判配置，主指标 F1。 | `web-deepsearchqa-cross-v1/runs/dev-dsflash-compose-opro-claude-code-2520c1d1/` |
+| widesearch · ace × miniagent | 完成 | 79 | initial.1=0，selected.1=0，frozen.1=0 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。主指标是整表成功；行、单元格 F1 另见 CSV。 | `web-widesearch-cross-v1/runs/dev-dsflash-compose-ace-miniagent-322d5a35/` |
+| widesearch · opro × claude_code | 完成 | 90 | initial.1=0，selected.1=0，frozen.1=0 | 目标通过 Bing RSS 检索，裁判独立调用官方 DeepSeek。FlashRSI 原生判分。主指标是整表成功；行、单元格 F1 另见 CSV。 | `web-widesearch-cross-v1/runs/dev-dsflash-compose-opro-claude-code-33b0dd31/` |
+| terminal_bench · opro × miniagent | 失败 | 21 | 尚无完整留出分数 | 三道固定开发题；原始任务镜像、独立原版 pytest 用例和原生 grade，自定义离线执行环境。 Command '['docker', 'cp', 'trustrsi-terminal-cdd42d37d9124d1296c581841ad41b8c:/app/.', '-']' returned non-zero exit status 1. | `terminal-native-pytest-v1/runs/dev-dsflash-compose-opro-miniagent-e3471789/` |
+| terminal_bench · opro × miniagent | 完成 | 76 | initial.1=0，selected.1=0，frozen.1=0 | 三道固定开发题；原始任务镜像、独立原版 pytest 用例和原生 grade，自定义离线执行环境。 | `terminal-native-pytest-v2/runs/dev-dsflash-compose-opro-miniagent-e3471789/` |
+| terminal_bench · ace × miniagent | 完成 | 76 | initial.1=0，selected.1=0，frozen.1=0 | 三道固定开发题；原始任务镜像、独立原版 pytest 用例和原生 grade，自定义离线执行环境。 | `terminal-native-pytest-v3/runs/dev-dsflash-compose-ace-miniagent-e463cc87/` |
+| deepswe · opro × miniagent | 失败 | 31 | 尚无完整留出分数 |  No library source update was submitted | `deepswe-native-patch-v1/runs/dev-dsflash-compose-opro-miniagent-cd147105/` |
+| deepswe · opro × miniagent | 完成 | 170 | initial.1=0，selected.1=0，frozen.1=0 | 提交中有 0/5 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `deepswe-native-patch-v2/runs/dev-dsflash-compose-opro-miniagent-f7cf77c9/` |
+| jobbench · opro × miniagent | 失败 | 41 | 尚无完整留出分数 | 原版办公文档任务，生成文件交由独立镜像执行逐项 rubric。 JobBench requires actual office files for this rubric acceptance | `jobbench-native-rubrics-v1/runs/dev-dsflash-compose-opro-miniagent-0e33c42f/` |
+| math · ace × hermes | 完成 | 19 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-math-v1/runs/dev-dsflash-compose-ace-hermes-c136eaac/` |
+| math · evoprompt × hermes | 完成 | 31 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v1/runs/dev-dsflash-compose-evoprompt-hermes-b3ce7f8a/` |
+| math · gepa × hermes | 完成 | 39 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v1/runs/dev-dsflash-compose-gepa-hermes-9730a95e/` |
+| math · opro × hermes | 完成 | 19 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v1/runs/dev-dsflash-compose-opro-hermes-67c2c0d1/` |
+| triviaqa · ace × hermes | 完成 | 11 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-ace-hermes-957c32fa/` |
+| triviaqa · evoprompt × hermes | 完成 | 20 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-evoprompt-hermes-1f881be0/` |
 
-本版把 OfficeQA-Pro、AppWorld 和指定的 SWE-bench 开发题加入适用范围，工作簿行数也随之增加。每行按自己的任务、方法、Harness 和组件寻找证据。
+147 已向 DeepSeek 官方余额接口核对，11 月 27 日 15:41 账号可用。旧批次的 402 保留为历史失败，新作业单列。
 
-LiveMathBench 的失败中有 6 项在官方账本中返回 HTTP 402 余额不足，另外两项触及原生 Harness 时限。批次已结束，未派发项留在队列清单。本批次终态账本无 pending / transport_unknown 回执。充值后按状态表恢复，避免重复提交。
+Banking、SpreadsheetBench2 和 BFCL 使用已封存作业验收。三套配对和 SHA-256 再核，无重复提交。19 个早期作业的零调用重放结果仍可下载。
 
-已用 19 个已完成作业的封存轨迹重算审计结果，共 19 个与原回执一致，额外模型调用为 0。最终代码在本地两版 FlashRSI 上各运行 316 项测试，每版 305 通过、11 跳过；147 固定版 306 通过、10 跳过。
+OfficeQA-Pro 的 ACE × Claude Code 已用原配方补跑完成。LiveMathBench 一次 Hermes 回复要求未声明的 execute_code；一组 GEPA × MiniAgent 回复两次达到 16384 token 上限。两个新配方分别采用实际工具清单提醒和 32768 输出上限。
 
-这批分数来自固定开发题。0 分表示原生评分器判错。完整提交、独立评分和可重放均已核实的组合可以通过接口验收。
+新增网页研究适配器共用检索接口，逐基准委托 FlashRSI 原始评分实现。目标和裁判分账本，DeepSearchQA 裁判为自定义 DeepSeek 配置。公开网页是动态数据，报告保留了每次实际取得的检索内容。含科学或文档交卷的 Terminal-Bench 使用冻结开发子集，原测试和独立判分可单独核对。
 
-SpreadsheetBench2 旧作业仍保留原始超时状态。拼接回执逐项核对模型、Harness、目标配置、源题、留出题、上游提交、原始选版和快照哈希。Banking 单独注明步数从 32 调到 96。
+Terminal-Bench 四道原始开发题已在无提交的隔离快照上执行 17 项原版 pytest 用例。这项检查只证明裁判能执行。DeepSWE、SWE-bench Pro 和 JobBench 的镜像及依赖准备进度单列。HLE 缺固定发布版开发分片，Harvey LAB 原双裁判要求 Claude/GPT。
 
-其余原生基准的准备情况：先前 12 个缺首个源组合的基准中，11 个已核验官方开发分片和原生任务加载。HLE 不在该版准备清单中。Harvey LAB 原生双裁判要求 Claude/GPT 模型族。BrowseComp、DeepSearchQA、WideSearch 仍需匹配的检索环境和独立裁判；DeepSWE、SWE-bench Pro、Terminal-Bench 仍需逐任务隔离镜像和原生验证器；JobBench 仍需交卷与隔离评分器。
+复用 681 份独立真实作业重算只读指标，另有 51 条失败记录，失败原因随 147 的重算索引保留。额外模型调用为 0。
 
-PACE、SAGE、SGM、REUSE、TRUST 只计算指标。无实际晋级或空分母的结论保留原值和原因。所有在线调用均限定 DeepSeek 官方 deepseek-flash，正式实验未启动。
+工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v59/`。逐题留出及检查点的 88 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
+
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v62/`。逐题留出及检查点的 192 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 

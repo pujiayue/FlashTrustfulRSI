@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from trustrsi.integrations.flashrsi import native_inventory
-from trustrsi.integrations.flashrsi.runtime import CONTEXT_HARNESSES
+from trustrsi.integrations.flashrsi.runtime import CONTEXT_HARNESSES, SNAPSHOT_HARNESSES
 from trustrsi.legacy.searchqa_deepseek_dev import DEV_OVERRIDES
 from trustrsi.integrations.flashrsi.runtime.recipes import modular_files
 from trustrsi.legacy.searchqa_formal import TEXT_METHODS
@@ -36,6 +36,7 @@ def main():
     p.add_argument('--target-timeout',type=int,default=600)
     p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
     p.add_argument('--codex-container-sandbox',action='store_true',help='Use native Codex shell inside the existing isolated Docker boundary')
+    p.add_argument('--tool-contract-reminder',action='store_true',help='Record an explicit live tool-schema reminder on snapshot harness targets')
     formats=p.add_mutually_exclusive_group()
     formats.add_argument('--modular-json-suffix',action='store_true',help='Explicitly preserve a sole trailing ModularRSI JSON response, with raw output receipt')
     formats.add_argument('--modular-json-envelope',action='store_true',help='Use one authoritative leading ModularRSI JSON value with optional plain rationale')
@@ -74,6 +75,8 @@ def main():
             if args.pairs and f'{method}:{harness}' not in args.pairs:continue
             spec=copy.deepcopy(base);spec['harness']=harness
             spec['target']={'timeout':args.target_timeout}
+            if args.tool_contract_reminder and harness in SNAPSHOT_HARNESSES:
+                spec['target']['tool_contract_reminder']=True
             if harness!='codex':spec['target']['max_turns']=args.target_turns
             elif args.codex_reasoning_effort is not None:spec['target']['reasoning_effort']=args.codex_reasoning_effort
             if harness=='codex' and args.codex_container_sandbox:spec['target']['container_sandbox']=True

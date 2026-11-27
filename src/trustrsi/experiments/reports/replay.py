@@ -1,0 +1,39 @@
+"""Attach explicitly requested passive replay receipts to a read-only coverage view."""
+
+from pathlib import Path
+from .coverage import file_receipt, read
+
+
+def attach_passive_replays(attempts, indexes):
+    sources = {
+        Path(a["evidence"][0]["path"]).resolve(): a
+        for a in attempts
+        if a["state"]["status"] == "completed" and a.get("online_verified") and a["evidence"]
+    }
+    for index in indexes:
+        for ref in read(index)["artifacts"]:
+            if file_receipt(ref["path"]) != ref:
+                raise ValueError("Passive replay artifact changed")
+            replay = read(ref["path"])
+            if (
+                replay.get("scope") != "offline_regrade_and_metric_recalculation"
+                or replay.get("model_calls") != 0
+            ):
+                raise ValueError("Expected a passive, zero-inference replay receipt")
+            source = replay["source_result"]
+            attempt = sources.get(Path(source["path"]).resolve())
+            if attempt is None or attempt["evidence"][0]["sha256"] != source["sha256"]:
+                raise ValueError("Passive replay does not match a completed online source")
+            if any(attempt[k] != replay[k] for k in ("algorithm", "harness", "source_benchmark")):
+                raise ValueError("Passive replay is for a different source combination")
+            if set(replay["audits"]) != set(attempt["audits"]):
+                raise ValueError("Audit role mismatch in passive replay")
+            for audit, values in replay["audits"].items():
+                original = attempt["audits"][audit]
+                if any(k in original and v != original[k] for k, v in values.items()):
+                    raise ValueError("Conflicting sealed metric results")
+                if not original.keys() <= values.keys():
+                    raise ValueError("Original metrics missing from replay")
+                for key in values.keys() - original.keys():
+                    original[key] = values[key]
+                    attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref

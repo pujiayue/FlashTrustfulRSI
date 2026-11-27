@@ -7,6 +7,13 @@ import asyncio, base64, contextlib, hashlib, json, os, shutil, sys
 from pathlib import Path
 
 
+EDIT_LIMITS = (
+    'Submit compact source changes. A changed file must fit in 512 KiB and all changes together in 2 MiB. '
+    'Check file sizes and the diff before finishing. If a replacement accidentally repeats a block, '
+    'restore the file from /workspace/edit and apply the intended edit once.'
+)
+
+
 def export_files(root, original_root=None):
     files={};size=0;changed=0
     for path in sorted(root.rglob('*')):
@@ -22,7 +29,8 @@ def export_files(root, original_root=None):
             changed+=1
             if changed>1000:raise ValueError('Candidate changes exceed file count limit')
             size+=len(data)
-            if len(data)>512*1024 or size>2*1024*1024:raise ValueError('Candidate changes exceed limits')
+            if len(data)>512*1024 or size>2*1024*1024:
+                raise ValueError(f'Candidate changes exceed limits at {relative}: file={len(data)}, total={size}')
             files[str(relative)]={'data':base64.b64encode(data).decode(),'mode':path.stat().st_mode&0o777}
         if len(files)>10000:raise ValueError('Candidate export exceeds file count limit')
     return files

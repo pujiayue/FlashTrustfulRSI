@@ -1,0 +1,226 @@
+"""Constrained editing of library source in a disposable Git checkout."""
+
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+from pathlib import PurePosixPath
+import re
+from uuid import uuid4
+
+from .docker_task import docker
+from .tools import ToolOverlay
+
+LIMITS = (
+    "--network=none",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--memory=4g",
+    "--cpus=1.5",
+    "--pids-limit=180",
+    "--ulimit",
+    "fsize=536870912",
+)
+
+
+@contextmanager
+def checkout(image):
+    name = "trustrsi-library-" + uuid4().hex
+    docker("run", "-d", "--name", name, "--pull=never", *LIMITS, "--entrypoint", "sleep", image, "1800")
+    try:
+        yield name
+    finally:
+        docker("rm", "-f", name)
+
+
+def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
+    if not isinstance(path, str) or len(path) > 300 or not re.fullmatch(r"[a-zA-Z0-9_./-]+", path):
+        return False
+    parts = PurePosixPath(path).parts
+    return (
+        bool(parts)
+        and not path.startswith("/")
+        and not any(p.startswith((".", "-")) for p in parts)
+        and not any(p.lower() in ("tests", "test", "node_modules", "vendor", "__tests__") for p in parts)
+        and path.endswith(extensions)
+        and not path.endswith(("_test.go", ".test.js", ".test.ts"))
+    )
+
+
+class SourceFiles(ToolOverlay):
+    system_prompt = (
+        "Use library_files to list, find a literal in, or read original source files. Reserve enough turns to implement a change. "
+        "Use edit to replace one unique fragment, or write a new source file. Make a first concrete change within eight lookups. "
+        "Finish after writing your changes. The host collects a Git commit and runs the private tests."
+    )
+    schemas = {
+        "library_files": {
+            "name": "library_files",
+            "description": system_prompt,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "operation": {"type": "string", "enum": ["list", "find", "read", "edit", "write"]},
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                    "query": {"type": "string"},
+                    "before": {"type": "string"},
+                    "offset": {"type": "integer"},
+                },
+                "required": ["operation"],
+            },
+        }
+    }
+    claude_mcp = True
+    claude_prompt = system_prompt
+    claude_schemas = schemas
+
+    def __init__(self, container, task, extensions=(".go", ".js", ".ts", ".mjs")):
+        self.container = container
+        self.extensions = extensions
+        self.identity = {"task_id": task.task_id, "workspace": "isolated-library-checkout"}
+        self.operations = []
+        self.changed = set()
+        git = self.git("ls-files", "-z")
+        self.files = sorted(x for x in git.decode().split("\0") if source_path(x, self.extensions))
+
+    def git(self, *args):
+        return docker(
+            "exec",
+            "-w",
+            "/app",
+            self.container,
+            "git",
+            "-c",
+            "safe.directory=/app",
+            "-c",
+            "core.hooksPath=/dev/null",
+            *args,
+        ).stdout
+
+    def call(self, body):
+        args = body["arguments"]
+        op = args.get("operation")
+        path = args.get("path", "")
+        offset = args.get("offset", 0)
+        if (
+            body["name"] != "library_files"
+            or len(self.operations) >= 40
+            or type(offset) is not int
+            or offset < 0
+        ):
+            return {"error": "Invalid operation or episode limit reached"}
+        if op == "list":
+            paths = [p for p in self.files if isinstance(path, str) and path in p]
+            result = {"paths": paths[offset : offset + 60], "count": len(paths)}
+        elif op == "find" and isinstance(args.get("query"), str) and 0 < len(args["query"]) <= 140:
+            files = [p for p in self.files if path in p] if isinstance(path, str) else []
+            if not files:
+                return {"lines": []}
+            matches = docker(
+                "exec",
+                "-w",
+                "/app",
+                self.container,
+                "git",
+                "-c",
+                "safe.directory=/app",
+                "grep",
+                "-n",
+                "-F",
+                "-e",
+                args["query"],
+                "--",
+                *files,
+                check=False,
+            )
+            result = {
+                "lines": [
+                    line[:240]
+                    for line in matches.stdout.decode(errors="replace").splitlines()[offset : offset + 25]
+                ]
+            }
+        elif op in ("read", "edit", "write") and source_path(path, self.extensions):
+            content = args.get("content", "")
+            if (
+                not isinstance(content, str)
+                or len(content.encode()) > 90000
+                or (op == "read" and path not in self.files)
+            ):
+                return {"error": "Invalid source file or content"}
+            # This process receives individual argument values and never runs model-generated code.
+            before = args.get("before", "")
+            if op == "edit" and (not isinstance(before, str) or not before or len(before) > 12000):
+                return {"error": "Edit needs a nonempty unique before fragment"}
+            program = (
+                "from pathlib import Path;import sys; f=Path('/app')/sys.argv[1]; "
+                "assert f.resolve()==f and f.is_relative_to('/app'); "
+                + (
+                    "print(f.read_text()[int(sys.argv[2]):int(sys.argv[2])+6500])"
+                    if op == "read"
+                    else "s=f.read_text(); import json; old,new=json.load(sys.stdin); "
+                    "assert s.count(old)==1; f.write_text(s.replace(old,new,1))"
+                    if op == "edit"
+                    else "f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(sys.stdin.buffer.read())"
+                )
+            )
+            resp = docker(
+                "exec",
+                "-i",
+                self.container,
+                "python3",
+                "-c",
+                program,
+                path,
+                str(offset),
+                data=json.dumps([before, content]).encode()
+                if op == "edit"
+                else content.encode()
+                if op == "write"
+                else None,
+                check=False,
+            )
+            if resp.returncode:
+                result = {"error": "File unavailable or edit fragment did not match exactly once"}
+            elif op == "read":
+                result = {"path": path, "content": resp.stdout.decode(errors="replace"), "offset": offset}
+            else:
+                self.changed.add(path)
+                if path not in self.files:
+                    self.files.append(path)
+                result = {"written": path, "sha256": sha256(content.encode()).hexdigest()}
+        else:
+            result = {"error": "Use list, find, read, edit, or write on a library source path"}
+        result["remaining_operations"] = 39 - len(self.operations)
+        if len(self.operations) >= 16 and not self.changed:
+            result["submission"] = "No edits yet. Submit an edit or new file."
+        self.operations.append({"operation": op, "path": path, "offset": offset, "result": result})
+        return result
+
+    def commit_edits(self):
+        if self.changed:
+            self.git("add", "--", *sorted(self.changed))
+            changed = docker(
+                "exec",
+                "-w",
+                "/app",
+                self.container,
+                "git",
+                "-c",
+                "safe.directory=/app",
+                "diff",
+                "--cached",
+                "--quiet",
+                check=False,
+            )
+            if changed.returncode == 1:
+                self.git(
+                    "-c",
+                    "user.name=TrustRSI",
+                    "-c",
+                    "user.email=developer@localhost",
+                    "commit",
+                    "-qm",
+                    "Developer task submission",
+                )
+            elif changed.returncode:
+                raise RuntimeError("Unable to inspect staged source changes")

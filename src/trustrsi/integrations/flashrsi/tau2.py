@@ -1,23 +1,19 @@
 """Run native τ text tasks with separate simulator, judge and Target transports."""
 
 from collections import Counter
-from contextlib import contextmanager
 from hashlib import sha256
-from hmac import compare_digest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 import json
 import os
 from pathlib import Path
-import secrets
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
 
 from trustrsi.core.plugins import PluginSpec
 from trustrsi.core.applicability import IncompatibleConfiguration
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi.runtime.tools import ToolOverlay, run_with_tools
+from trustrsi.integrations.flashrsi.runtime.role_relay import role_relay
 from trustrsi.provider import write_json
 
 
@@ -58,65 +54,6 @@ def scenario_identity(task):
 
 def _scenario_key(row):
     return sha256(json.dumps(row['user_scenario'], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-@contextmanager
-def _role_relay(providers, episode):
-    """The native child receives loopback credentials scoped to this episode."""
-    keys = {role: secrets.token_urlsafe(32) for role in providers}
-    successful = Counter()
-    attempts = Counter()
-    failures = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_):
-            pass
-
-        def do_POST(self):
-            role = self.path.split('/')[1]
-            if (role not in keys or self.path != f'/{role}/v1/chat/completions'
-                    or not compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + keys[role])):
-                self.send_error(403)
-                return
-            try:
-                length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 2 * 1024 * 1024:
-                    raise ValueError('Invalid chat request size')
-                body = json.loads(self.rfile.read(length))
-                if body.get('model') != 'deepseek-flash' or body.get('stream', False):
-                    raise ValueError('τ² roles require non-streaming deepseek-flash')
-                provider = providers[role]
-                arguments = {key: body[key] for key in ('model', 'messages', 'temperature', 'tools',
-                             'tool_choice', 'response_format') if key in body}
-                requested = body.get('max_tokens', body.get('max_completion_tokens')) or 2048
-                arguments['max_tokens'] = min(requested, provider.budget.per_call_output)
-                attempts[role] += 1
-                response = provider.invoke('chat', arguments, f'tau2-{episode}-{role}-{attempts[role]}')
-                if response['choices'][0]['finish_reason'] not in ('stop', 'tool_calls'):
-                    raise ValueError('Incomplete τ² model reply')
-                result = json.dumps(response).encode()
-                successful[role] += 1
-            except Exception as exc:
-                failures.append({'role': role, 'error_type': type(exc).__name__})
-                self.send_error(502, 'τ² inference failed')
-                return
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(result)))
-            self.end_headers()
-            self.wfile.write(result)
-
-    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
-        thread.start()
-        try:
-            yield ({role: {'model_name': 'deepseek-flash', 'api_key': key,
-                           'base_url': f'http://127.0.0.1:{server.server_port}/{role}/v1',
-                           'temperature': 0, 'num_retries': 0} for role, key in keys.items()},
-                   successful, failures)
-        finally:
-            server.shutdown()
-            thread.join()
 
 
 class TauTextTurn(ToolOverlay):
@@ -201,7 +138,7 @@ class TauTextEnvironment:
         with TemporaryDirectory(prefix='tau2-', dir=self.directory) as tmp:
             request, response = Path(tmp) / 'request.json', Path(tmp) / 'response.json'
             providers = {'simulator': host_simulator, 'judge': host_judge}
-            with _role_relay(providers, self.sequence) as (roles, calls, failures):
+            with role_relay(providers, f'tau2-{self.sequence}') as (roles, calls, failures):
                 write_json(request, {'config': {'max_steps': self.max_steps}, 'task_id': task.task_id,
                                      'domain': task.env, 'metadata': dict(task.metadata),
                                      'simulator': roles['simulator'],

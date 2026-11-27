@@ -142,5 +142,6 @@ def component_measurements(attempts):
                     'execution_verified':execution,'measurement_status':('execution_not_verified' if not execution else
                         'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
                     'undefined_status_paths':missing,'issues':issues,
+                    'passive_replay':attempt.get('replayed_metrics',{}).get(audit,{}).get(component),
                     'scope':'Only the named metric/report on this frozen recipe; not the whole paper protocol'})
     return rows

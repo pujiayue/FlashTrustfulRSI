@@ -24,6 +24,11 @@ def target_config(name, seed, llm, runtime=None):
     if name == 'pi':
         config['llm'].update(provider_name='deepseek', model_api='openai-completions')
     runtime = dict(runtime or {})
+    reminder = runtime.pop('tool_contract_reminder', False)
+    if type(reminder) is not bool or (reminder and name not in SNAPSHOT_HARNESSES):
+        raise ValueError('Tool contract reminder requires a native snapshot harness')
+    if reminder:
+        config['_trust_tool_contract_reminder'] = True
     container_sandbox=runtime.pop('container_sandbox',False)
     if type(container_sandbox) is not bool or container_sandbox and name!='codex':
         raise ValueError('container_sandbox is an explicit Codex Docker-runtime option')

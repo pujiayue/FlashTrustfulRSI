@@ -42,6 +42,11 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         environment=context.get() if context is not None else None
         original_prompt=prompt
         if environment is not None:prompt=environment.task_prompt(prompt)
+        if instance.config.get('_trust_tool_contract_reminder'):
+            prompt = ('For this session only call tools explicitly listed in the live tool schema. '
+                      'For arithmetic use terminal when listed. Use a short timeout for searches or numerical scripts; '
+                      'if a calculation times out, continue reasoning from what you have. '
+                      'Tool examples in the general manual may be unavailable.\n\n' + prompt)
         payload = {'prompt': prompt, 'snapshot_id': instance.snapshot.id, 'config': dict(instance.config),
                    'adapter': f'{type(instance).__module__}.{type(instance).__name__}'}
         if instance.config.get('_trust_container_sandbox'):
@@ -49,8 +54,10 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
                 'read_only_root':True,'cap_drop':'ALL','no_new_privileges':True,
                 'workspace':'read_only_disposable_bundle','writable':'container_tmpfs',
                 'native_sandbox_setting':instance.config['sandbox']}
+        if prompt != original_prompt:
+            payload['original_prompt'] = original_prompt
         if environment is not None:
-            payload.update(environment=environment.identity,original_prompt=original_prompt)
+            payload['environment'] = environment.identity
         write_json(output / 'input.json', payload)
         with tempfile.TemporaryDirectory(prefix='trustrsi-harness-') as tmp:
             root = Path(tmp)

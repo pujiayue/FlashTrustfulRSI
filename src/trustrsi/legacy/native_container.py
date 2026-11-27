@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from .provider import write_json
 from .sandbox import DockerSandbox
+from .native_entry import EDIT_LIMITS
 
 
 class NativeSandbox(DockerSandbox):
@@ -129,6 +130,7 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
         environment=environment_context.get() if environment_context is not None else None
         if environment is not None and working_dir is not None:raise ValueError('Task environments cannot be exposed to an editing worker')
         frozen={'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':dict(instance.config),'editing':working_dir is not None,'edit_inputs':edit_inputs}
+        if working_dir is not None:frozen['editor_constraints']=EDIT_LIMITS
         if environment is not None:frozen['environment']=environment.identity
         signature=hashlib.sha256(json.dumps(frozen,sort_keys=True,default=dict).encode()).hexdigest()
         cached=out/'result.json'
@@ -147,7 +149,8 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
                 request={'question':prompt,'llm_config':dict(config['llm']),'web_config':dict(config.get('web',{})),
                     'max_turns':config.get('max_turns',10),'editing':working_dir is not None,'debug_llm_io':False}
                 if environment is not None:request['environment_tools_only']=True
-                if config.get('_worker_system_prompt'):request['system_prompt_append']=config['_worker_system_prompt']
+                guidance=[config.get('_worker_system_prompt'), frozen.get('editor_constraints')]
+                if any(guidance):request['system_prompt_append']='\n'.join(x for x in guidance if x)
                 write_json(bundle/'request.json',request);shutil.copyfile(Path(__file__).with_name('native_entry.py'),bundle/'entry.py')
                 for path in [bundle,*bundle.rglob('*')]:
                     original_mode=path.stat().st_mode

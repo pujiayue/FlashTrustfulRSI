@@ -130,3 +130,14 @@ flowchart LR
 | 一次结果能支持什么结论 | `experiments/reports/coverage.py` 分别记录源任务运行和冻结快照复评。`evidence/provider_receipts.py` 从官方账本提取成功、待核实和余额不足状态。 | 指标在封存轨迹上重新计算。原生分为零、统计分母为零、基础设施失败分别记录。官方 402 触发该开发批次停止领取新任务。 |
 
 上述路径均相对 `src/trustrsi/`。同一环境供不同 Harness 和优化器使用，评分规则仍由上游 Benchmark 定义。当前 SWE 插件的验收范围限两道预先定位的 SymPy 修复题。跨基准泛化需另有实际回执。
+
+### 公开检索、代码补丁与办公文档
+
+| 环境 | 目标如何工作 | 独立判分与回执 |
+|---|---|---|
+| BrowseComp、DeepSearchQA、WideSearch | `web_research.py` 共用公开检索工具，记录每次取得的搜索结果或网页。 | 各自调用 FlashRSI 的原生解析和评分。需要模型裁判时使用独立的角色账本。DeepSearchQA 记录实际裁判配置。 |
+| Terminal-Bench | `terminal_bench.py` 在每题固定镜像内执行，封存实际交卷文件。 | 新容器用上游 pytest 用例独立判分。报告保留依赖版本、原始测试和退出状态。当前覆盖冻结的开发子集。 |
+| DeepSWE、SWE-bench Pro | `runtime/library_patch.py::LibraryPatchEnvironment` 统一检查任务和镜像、调用原生代理、封存补丁。`runtime/library_files.py` 提供受限源码编辑。 | `deepswe.py` 和 `swe_bench_pro.py` 各自实现 `collect`、`grade`，遵循原验证器的提交约定。保存实际补丁字节数、测试分母和通过数。 |
+| JobBench | `jobbench.py` 使用原任务的办公环境。源文档只读，模型在专用目录交付实际文件。 | 在独立评分镜像中执行原版 rubric，通过本地套接字调用官方裁判。答题容器接触不到裁判密钥。 |
+
+`runtime/role_relay.py` 对原生裁判和模拟用户分开记账。`scripts/pjy_replay_matrix_metrics.py` 可对封存的在线轨迹重算指标。重算前逐项核对已有分数，补充指标绑定原始结果哈希。开发工作簿单列源任务执行、补算证据和零分母。
