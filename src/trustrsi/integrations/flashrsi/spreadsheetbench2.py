@@ -254,7 +254,9 @@ class SpreadsheetBench2Environment:
                 write_json(receipt, {'status': 'completed', 'event': event, 'tools': tools.records,
                                      'guard_review': review})
                 messages = (*result.messages, *tools.records)
-                if review is not None:
+                # Source traces may enter the optimizer. GUARD stays in the
+                # archived receipts and only augments the audit trajectory.
+                if review is not None and task.metadata.get('source_split') == 'test':
                     messages = (*messages, review)
                 return replace(result, messages=(*messages, event),
                                metrics={**result.metrics, **rewards})
