@@ -21,6 +21,10 @@ class NativeSandbox(DockerSandbox):
         return args[:index]+['--mount',f'type=bind,source={self.model_socket},target=/model.sock,readonly']+args[index:]
 
 
+class InvocationCallLimit(ValueError):
+    """The isolated execution exhausted its own model-call allowance."""
+
+
 class InferenceSocket:
     def __init__(self,path,invoke,request_prefix,max_calls=128,*,model='gpt-5.6-sol',model_aliases=(),tool_handler=None,buffer_chat_stream=False,buffer_responses_stream=False):
         self.path=Path(path);self.invoke=invoke;self.prefix=request_prefix;self.max_calls=max_calls;self.calls=0
@@ -57,7 +61,7 @@ class InferenceSocket:
                         body = {key:value for key,value in body.items() if key not in ('stream','stream_options')}
                         owner.buffered_requests += 1
                     if body.get('model') not in owner.allowed_models or body.get('stream'):raise ValueError('Unsupported model or streaming')
-                    if owner.calls>=owner.max_calls:raise ValueError('Invocation request limit exceeded')
+                    if owner.calls>=owner.max_calls:raise InvocationCallLimit('Invocation request limit exceeded')
                     owner.calls+=1
                     response=owner.invoke(protocols[self.path],body,request_id=f'{owner.prefix}-{owner.calls:04d}')
                     if responses_stream:
@@ -66,7 +70,10 @@ class InferenceSocket:
                         self.send_header('Content-Type','text/event-stream');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
                     data=json.dumps(response).encode();self.send_response(200)
                 except Exception as exc:
-                    owner.errors.append({'error_type':type(exc).__name__,'calls':owner.calls})
+                    failure = {'error_type': type(exc).__name__, 'calls': owner.calls}
+                    if isinstance(exc, InvocationCallLimit):
+                        failure['limit'] = owner.max_calls
+                    owner.errors.append(failure)
                     data=json.dumps({'error':{'message':type(exc).__name__,'type':'ftrsi_inference_error'}}).encode();self.send_response(400)
                 self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
         # A pre-existing socket is never removed or replaced.

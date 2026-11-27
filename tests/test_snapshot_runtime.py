@@ -126,12 +126,16 @@ class CandidateDeltaTests(unittest.TestCase):
             observed.append((protocol,body,request_id));return {'id':'real-response'}
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/'model.sock'
-            with InferenceSocket(path,invoke,'pi',model='deepseek-flash',buffer_chat_stream=True) as server:
+            with InferenceSocket(path,invoke,'pi',max_calls=1,model='deepseek-flash',buffer_chat_stream=True) as server:
                 with httpx.Client(transport=httpx.HTTPTransport(uds=str(path))) as client:
                     result=client.post('http://local/v1/chat/completions',json={'model':'deepseek-flash','stream':True,'stream_options':{'include_usage':True}})
                     self.assertEqual(result.json(),{'id':'real-response'})
                     denied=client.post('http://local/v1/responses',json={'model':'deepseek-flash','stream':True})
                     self.assertEqual(denied.status_code,400)
+                    capped = client.post('http://model/v1/chat/completions', json={'model':'deepseek-flash'})
+                    self.assertEqual(capped.status_code, 400)
+                    self.assertEqual(capped.json()['error']['message'], 'InvocationCallLimit')
+                    self.assertEqual(server.errors[-1], {'error_type':'InvocationCallLimit','calls':1,'limit':1})
                 self.assertEqual(server.buffered_requests,1)
         self.assertEqual(len(observed),1)
         self.assertNotIn('stream',observed[0][1])

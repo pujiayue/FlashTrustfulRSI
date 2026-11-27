@@ -228,12 +228,15 @@ class SpreadsheetBench2Environment:
         with TemporaryDirectory(prefix='trustrsi-sheet-') as temporary:
             working = Path(temporary)
             tools = WorkbookTools(path / 'environment/input.xlsx', working / 'output.xlsx', identity)
-            phase, evidence = 'harness', None
+            phase, evidence, stop_reason = 'harness', None, None
             try:
                 result = await run_with_tools(
                     agent, task.question.split('\n\nSpreadsheetBench2 task environment:', 1)[0], tools)
                 if result.status != 'finished':
-                    raise RuntimeError('Native harness did not finish the workbook episode')
+                    detail = result.error_message or ''
+                    stop_reason = next((cause for cause in ('BudgetExceeded', 'InvocationCallLimit', 'max_turns')
+                                        if cause in detail), 'native_harness_error')
+                    raise RuntimeError(f'Native harness did not finish the workbook episode ({stop_reason})')
                 handoff = 'explicit_tool' if tools.submitted else None
                 if not tools.submitted and tools.edited and self.submit_edits_on_final:
                     tools.submit()
@@ -268,7 +271,7 @@ class SpreadsheetBench2Environment:
                                metrics={**result.metrics, **rewards})
             except Exception as error:
                 write_json(receipt, {'status': 'failed', **identity, 'tools': tools.records,
-                                     'phase': phase, 'submission': evidence,
+                                     'phase': phase, 'submission': evidence, 'harness_stop': stop_reason,
                                      'error_type': type(error).__name__})
                 raise
 
