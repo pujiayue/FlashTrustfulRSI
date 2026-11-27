@@ -87,7 +87,7 @@ class TrustSession:
                     parallel_executions=False):
         """Audit saved native versions with no Worker, Algorithm or new selection."""
         audits=tuple(audits)
-        if self.schedule != AuditSchedule() and cached_pairs is not None:
+        if not self.schedule.single_pass and cached_pairs is not None:
             raise ValueError('Scheduled audits require fresh independent role executions')
         names=[audit.name for audit in audits]
         if (not names or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',name) for name in names) or len(names)!=len(set(names))):

@@ -137,6 +137,8 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 
 高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
 
+单次配对的独立无更新对照中断时，可用 `trustrsi compose inspect-recovery --source-run "$RUN"` 核对 `cached_audits` 与 `remaining_roles`。例如初始版和选中版都已交卷时，计划只列出 `frozen`。恢复会核对题目、原生得分、快照和文件哈希，执行清单用 `reused` 区分原回执与新推理。重复采样和多检查点配方使用上面的逐执行续审入口。
+
 ## Supporting Trustworthy Methods｜可信组件
 
 这里的“工作”可能贡献指标、任务或协议，不一定贡献新的 RSI 优化器。PJY 的五篇门控论文当前**只使用被动指标**；保留原生算法选版规则。

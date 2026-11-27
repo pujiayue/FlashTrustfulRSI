@@ -90,6 +90,26 @@ class NativeCompositionTests(unittest.IsolatedAsyncioTestCase):
             result=await session.audit(Snapshot(),Snapshot(),[AuditSpec('heldout',{})],forbidden,lambda config:Bench(),
                 cached_pairs={('heldout','initial'):(row,),('heldout','selected'):(row,)})
             self.assertEqual(result['audits']['heldout']['native-paired-utility']['em']['delta'],0.)
+            class FreshControl:
+                snapshot = Snapshot()
+                component_rules = {}
+                def update(self, snapshot): self.snapshot = snapshot
+                def set_scope(self, scope): pass
+                async def rollout(self, tasks, snapshot=None):
+                    return (Trajectory(task=tasks[0], output='independent control', metrics={'em':0.}),)
+            constructed = []
+            def fresh(role):
+                constructed.append(role)
+                return FreshControl()
+            folder = Path(tmp)/'single-control'
+            await TrustSession(folder, frozen_control=True).audit(
+                Snapshot(), Snapshot(), [AuditSpec('heldout', {})], fresh, lambda config: Bench(),
+                cached_pairs={('heldout','initial'):(row,), ('heldout','selected'):(row,)})
+            self.assertEqual(constructed, ['heldout-frozen'])
+            import json
+            executions = json.loads((folder/'heldout-executions.json').read_text())['executions']
+            self.assertEqual([(e['role'], e['reused']) for e in executions],
+                             [('initial', True), ('selected', True), ('frozen', False)])
             wrong=Trajectory(task=Task('other','changed question'),output='answer',metrics={'em':1.})
             session=TrustSession(Path(tmp)/'wrong')
             with self.assertRaises(ValueError):

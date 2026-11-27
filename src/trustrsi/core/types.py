@@ -11,6 +11,10 @@ class AuditSchedule:
     frozen_repeats: int = 0
     checkpoint_indices: tuple[int, ...] = ()
 
+    @property
+    def single_pass(self):
+        return self.repeats == 1 and self.frozen_repeats <= 1 and not self.checkpoint_indices
+
     def __post_init__(self):
         if type(self.repeats) is not int or self.repeats < 1:
             raise ValueError('repeats must be a positive integer')

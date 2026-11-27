@@ -71,7 +71,7 @@ def load_spec(path, overrides=()):
     if 'audit_schedule' in spec and spec.get('frozen_control'):
         raise ValueError('Use either audit_schedule or frozen_control')
     schedule = AuditSchedule(**spec.get('audit_schedule', {}))
-    if (spec.get('frozen_control') or schedule != AuditSchedule()) and spec.get('cached_audits'):
+    if not schedule.single_pass and spec.get('cached_audits'):
         raise ValueError('Scheduled audits cannot reuse response-only audit observations')
     if schedule.checkpoint_indices and spec.get('frozen'):
         raise ValueError('Historical checkpoints are observed during native evolve, not inferred from a frozen pair')

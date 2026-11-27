@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 
+from trustrsi.core.types import AuditSchedule
 from .composition import digest
 from .deepseek_debug import ledger_status
 
@@ -54,10 +55,15 @@ def prepare(source):
     if agent.snapshot.id!=seal['snapshots']['initial']['id']:
         raise ValueError('The original native seed root changed')
     spec=copy.deepcopy(manifest);spec['frozen']={'seed_dir':str(seed),**snapshots}
+    schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
+    if not schedule.single_pass:
+        raise ValueError('Repeated or checkpoint audits require separate per-execution receipts')
+    roles = ('initial', 'selected', 'frozen') if schedule.frozen_repeats else ('initial', 'selected')
     cache=[];remaining=[]
     for audit in manifest['audits']:
         bench=runner._BENCHMARKS[audit['benchmark']['name']](audit['benchmark']);tasks=bench.load()['test']
-        for role in ('initial','selected'):
+        for role in roles:
+            snapshot_role = 'initial' if role == 'frozen' else role
             path=trust/f'{audit["name"]}-{role}.json'
             if path.exists():
                 values=json.loads(path.read_text());rows=restore_rows(values,tasks)
@@ -66,7 +72,7 @@ def prepare(source):
                     if [dict(row.metrics) for row in graded]!=[row['metrics'] for row in values]:
                         raise ValueError('Cached native metrics do not match independent regrading')
                     cache.append({'audit':audit['name'],'role':role,'path':str(path),'sha256':digest(path),
-                                  'snapshot_id':seal['snapshots'][role]['id']});continue
+                                  'snapshot_id':seal['snapshots'][snapshot_role]['id']});continue
             remaining.append({'audit':audit['name'],'role':role,'tasks':len(tasks)})
     spec['cached_audits']=cache
     spec['recovery']={'source_run':str(source),'manifest_sha256':digest(source/'manifest.json'),
@@ -83,9 +89,14 @@ def read_cache(spec, audits, benchmark_factory):
     configs={audit.name:audit.benchmark for audit in audits};result={}
     for item in spec.get('cached_audits',[]):
         key=(item['audit'],item['role']);path=Path(item['path'])
-        if key in result or key[0] not in configs or key[1] not in snapshots:
+        snapshot_role = 'initial' if key[1] == 'frozen' else key[1]
+        if key in result or key[0] not in configs or snapshot_role not in snapshots:
             raise ValueError('Invalid or duplicate audit cache binding')
-        if digest(path)!=item['sha256'] or snapshots[key[1]].id!=item['snapshot_id']:
+        if key[1] == 'frozen':
+            source = spec.get('recovery', {}).get('source_run')
+            if not source or path.resolve() != (Path(source)/'trust'/f'{key[0]}-frozen.json').resolve():
+                raise ValueError('Independent control must come from the original frozen execution')
+        if digest(path)!=item['sha256'] or snapshots[snapshot_role].id!=item['snapshot_id']:
             raise ValueError('Audit cache or frozen snapshot binding changed')
         values=json.loads(path.read_text())
         bench=benchmark_factory(configs[key[0]]);tasks=bench.load()['test'];rows=restore_rows(values,tasks)
