@@ -31,8 +31,10 @@ def main():
     p.add_argument('--mini-image',required=True)
     p.add_argument('--claude-image',required=True)
     p.add_argument('--algorithms',nargs='+')
+    p.add_argument('--seed', type=int, help='Explicit native evolution seed for independent complete-loop repeats')
     p.add_argument('--requests',type=int,default=120)
     p.add_argument('--target-turns',type=int,default=8)
+    p.add_argument('--process-cpu-seconds', type=int, help='CPU seconds per process in the native snapshot container')
     p.add_argument('--target-timeout',type=int,default=600)
     p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
     p.add_argument('--codex-container-sandbox',action='store_true',help='Use native Codex shell inside the existing isolated Docker boundary')
@@ -76,6 +78,8 @@ def main():
             if args.pairs and f'{method}:{harness}' not in args.pairs:continue
             spec=copy.deepcopy(base);spec['harness']=harness
             spec['target']={'timeout':args.target_timeout}
+            if args.process_cpu_seconds is not None:
+                spec['target']['process_cpu_seconds']=args.process_cpu_seconds
             if args.claude_scratch_shell and harness=='claude_code':
                 spec['target']['scratch_shell']=True
             if args.tool_contract_reminder and harness in TOOL_REMINDER_HARNESSES:
@@ -88,6 +92,8 @@ def main():
             if method=='modular_rsi':
                 spec['algorithm'].update(modules=modular_files(harness),batch_size=1,validation_samples=1,edit_budget=1)
             if method=='arbor':spec['algorithm']={'name':method,'max_cycles':1,'max_attempts':1}
+            if args.seed is not None:
+                spec['algorithm']['seed']=args.seed
             spec['worker']=({'type':'llm'} if method in TEXT_METHODS else
                 {'type':'miniagent','image':args.mini_image,'max_turns':22,'timeout':1200,'instruction':('Use only the supplied context and declared offline tools. Never invent tool names. '
                  'Do not add web_search or read_url. Prefer one focused change. '

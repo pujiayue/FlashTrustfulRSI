@@ -54,8 +54,9 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
             config['allowed_tools'] = [name for name in config.get('allowed_tools', ()) if name != 'Bash']
             config['disallowed_tools'] = list(dict.fromkeys([*config.get('disallowed_tools', ()), 'Bash']))
         elif environment is not None:
+            scratch = ['Bash', *getattr(environment, 'claude_scratch_tools', ())]
             for key in ('tools','allowed_tools'):
-                config[key]=list(dict.fromkeys([*config.get(key,['Read','Glob','Grep','Skill']),'Bash']))
+                config[key]=list(dict.fromkeys([*config.get(key,['Read','Glob','Grep','Skill']), *scratch]))
         payload = {'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':config,'editing':False}
         if environment is not None:payload['environment']=environment.identity
         if prompt != original_prompt:payload['original_prompt']=original_prompt

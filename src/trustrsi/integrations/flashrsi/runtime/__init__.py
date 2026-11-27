@@ -34,6 +34,11 @@ def target_config(name, seed, llm, runtime=None):
     if name == 'pi':
         config['llm'].update(provider_name='deepseek', model_api='openai-completions')
     runtime = dict(runtime or {})
+    cpu_seconds = runtime.pop('process_cpu_seconds', None)
+    if cpu_seconds is not None:
+        if name not in SNAPSHOT_HARNESSES or type(cpu_seconds) is not int or not 1 <= cpu_seconds <= 3600:
+            raise ValueError('Explicit per-process CPU limit requires a supported snapshot container and 1..3600 seconds')
+        config['_trust_process_cpu_seconds'] = cpu_seconds
     reminder = runtime.pop('tool_contract_reminder', False)
     if type(reminder) is not bool or (reminder and name not in TOOL_REMINDER_HARNESSES):
         raise ValueError('Tool contract reminder requires a supported native harness')

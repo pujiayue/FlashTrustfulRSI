@@ -18,10 +18,13 @@ class SandboxUnavailable(RuntimeError):
 
 
 class DockerSandbox:
-    def __init__(self, executable="docker", host=None, image=None, *, memory_mib=512, tmpfs_mib=64):
+    def __init__(self, executable="docker", host=None, image=None, *, memory_mib=512, tmpfs_mib=64, process_cpu_seconds=None):
         if (type(memory_mib) is not int or not 128<=memory_mib<=8192 or
                 type(tmpfs_mib) is not int or not 16<=tmpfs_mib<=512):
             raise ValueError('Explicit bounded memory and temporary-storage limits required')
+        if process_cpu_seconds is not None and (type(process_cpu_seconds) is not int or not 1 <= process_cpu_seconds <= 3600):
+            raise ValueError('Process CPU time must be an integer from 1 to 3600 seconds')
+        self.process_cpu_seconds = process_cpu_seconds
         self.executable = executable
         self.host = host
         self.image = image
@@ -45,6 +48,8 @@ class DockerSandbox:
             "--security-opt=no-new-privileges:true", "--user=65534:65534",
             f"--tmpfs=/tmp:rw,noexec,nosuid,size={self.tmpfs_mib}m", "--init",
         ]
+        if self.process_cpu_seconds is not None:
+            argv.extend(["--ulimit", f"cpu={self.process_cpu_seconds}:{self.process_cpu_seconds}"])
         if token:
             argv += ["--label=org.trustrsi.invocation=" + token]
         if cidfile:

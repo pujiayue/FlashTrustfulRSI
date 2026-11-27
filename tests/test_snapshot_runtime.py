@@ -9,6 +9,19 @@ from trustrsi.legacy.composition_capabilities import runtime_capabilities
 
 
 class SnapshotRuntimeTests(unittest.TestCase):
+    def test_snapshot_process_cpu_limit_is_explicit_and_applied_by_docker(self):
+        from trustrsi.sandbox import DockerSandbox
+        for value in (0, True, 3601):
+            with self.assertRaises(ValueError):
+                target_config('hermes', '/tmp/seed', {}, {'process_cpu_seconds': value})
+        with self.assertRaises(ValueError):
+            target_config('miniagent', '/tmp/seed', {}, {'process_cpu_seconds': 12})
+        config = target_config('hermes', '/tmp/seed', {}, {'process_cpu_seconds': 12})
+        sandbox = DockerSandbox(image='sha256:'+'a'*64, process_cpu_seconds=config['_trust_process_cpu_seconds'])
+        argv = sandbox.command(['true'], name='ftrsi-test-limit')
+        self.assertEqual(argv[argv.index('--ulimit') + 1], 'cpu=12:12')
+        self.assertNotIn('_trust_process_cpu_seconds', target_config('hermes', '/tmp/seed', {}))
+
     def test_container_sandbox_is_explicit_and_codex_only(self):
         llm={'model_name':'deepseek-flash'}
         self.assertNotIn('sandbox',target_config('codex','/tmp/seed',llm))

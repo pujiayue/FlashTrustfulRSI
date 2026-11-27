@@ -17,7 +17,7 @@ def reply(label, finish='stop'):
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
 class LiveMathBenchRuntimeTests(unittest.IsolatedAsyncioTestCase):
-    def prepare(self, root):
+    def prepare(self, root, **options):
         from flashrsi.benchmarks.livemathbench import LiveMathBench
 
         path = root / 'dev.jsonl'
@@ -25,11 +25,24 @@ class LiveMathBenchRuntimeTests(unittest.IsolatedAsyncioTestCase):
                                     'answer': 'private gold: 12', 'question_type': 'problem-solving'})+'\n')
         benchmark = LiveMathBench({'version': '202505', 'n': 2, 'k': [1, 2], 'data_path': {'test': str(path)}})
         task, = benchmark.load()['test']
-        env = PreparedEnvironments([{'name': 'livemathbench-native-runtime'}],
+        env = PreparedEnvironments([{'name': 'livemathbench-native-runtime', **options}],
             {'heldout': (task,)}, root, native_benchmarks=(benchmark,))
         self.assertTrue(env.uses_host_judge)
         self.assertEqual(env.receipts[0]['preflight']['model_calls'], 0)
         return env, benchmark, task
+
+    async def test_long_judge_output_obeys_both_explicit_limits(self):
+        from flashrsi.core import Trajectory
+
+        with TemporaryDirectory() as tmp:
+            env, _, task = self.prepare(Path(tmp), judge_max_tokens=24576)
+            judge = SimpleNamespace(budget=SimpleNamespace(per_call_output=16384),
+                                    complete=AsyncMock(return_value=reply('yes')))
+            target = SimpleNamespace(snapshot=SimpleNamespace(id='fixture'),
+                                     run=AsyncMock(return_value=Trajectory(status='finished', output='12')))
+            await env.run(target, task, host_judge=judge)
+            self.assertEqual(env.receipts[0]['preflight']['judge_max_tokens'], 24576)
+            self.assertEqual([call.kwargs['max_tokens'] for call in judge.complete.await_args_list], [16384, 16384])
 
     async def test_native_repeated_samples_and_grader_with_separate_reference(self):
         from flashrsi.core import Trajectory

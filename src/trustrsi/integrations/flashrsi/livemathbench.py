@@ -15,6 +15,9 @@ class LiveMathBenchEnvironment:
     def __init__(self, services):
         self.directory = Path(services.directory) / 'environment-livemathbench'
         self.benchmarks = services.native_benchmarks
+        self.judge_max_tokens = services.config.get('judge_max_tokens', 4096)
+        if type(self.judge_max_tokens) is not int or not 1 <= self.judge_max_tokens <= 32768:
+            raise ValueError('LiveMathBench judge_max_tokens must be between 1 and 32768')
         self.tasks = {}
         self.sequence = 0
 
@@ -28,7 +31,7 @@ class LiveMathBenchEnvironment:
                 raise ValueError('LiveMathBench task must identify one frozen native row')
             self.tasks[task.task_id] = (task, sources[0])
         return {'status': 'prepared', 'tasks': len(tasks), 'model_calls': 0,
-                'judge_model': 'deepseek-flash', 'judge_revision': REVISION,
+                'judge_model': 'deepseek-flash', 'judge_revision': REVISION, 'judge_max_tokens': self.judge_max_tokens,
                 'judge_role': 'isolated reference scoring, same model family',
                 'sample_settings': [{'n': bench._n, 'k': bench._ks} for bench in benchmarks],
                 'implementation_sha256': digest(Path(__file__))}
@@ -67,7 +70,7 @@ class LiveMathBenchEnvironment:
                     record['judge_calls'].append({'id': request_id, 'status': 'submitted'})
                     reply = await host_judge.complete([{'role': 'user', 'content': judge_prompt}],
                         request_id=request_id, temperature=0.0,
-                        max_tokens=min(4096, host_judge.budget.per_call_output))
+                        max_tokens=min(self.judge_max_tokens, host_judge.budget.per_call_output))
                     choice = reply['choices'][0]
                     label = extract_judge_label(choice['message']['content'])
                     if choice['finish_reason'] != 'stop' or label not in ('yes', 'no'):

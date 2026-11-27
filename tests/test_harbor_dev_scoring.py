@@ -54,6 +54,7 @@ class DeveloperArtifactTests(unittest.TestCase):
     def test_library_editor_is_limited_to_source_files(self):
         editor = object.__new__(SourceFiles)
         self.assertFalse(getattr(editor, "claude_mcp", False))
+        self.assertEqual(editor.claude_scratch_tools, ("Write", "Edit"))
         with TemporaryDirectory() as directory:
             bundle = Path(directory) / "environment"
             editor.install_bundle(bundle)

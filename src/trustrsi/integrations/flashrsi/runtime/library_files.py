@@ -49,10 +49,11 @@ def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
 
 
 class SourceFiles(ToolOverlay):
+    claude_scratch_tools = ("Write", "Edit")
     system_prompt = (
         "Use library_files to list, find a literal in, or read original source files. Reserve enough turns to implement a change. "
         "Use edit to replace one unique fragment, or write a new source file. Make a first concrete change within eight lookups. "
-        "Finish after writing your changes. The host collects a Git commit and runs the private tests."
+        "Only library_files edit/write submits source. Once it succeeds, finish with a final answer. The host collects a Git commit and runs the private tests."
     )
     schemas = {
         "library_files": {

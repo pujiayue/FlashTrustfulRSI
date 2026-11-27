@@ -77,7 +77,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
                                  buffer_chat_stream=instance.name == 'pi',
                                  buffer_responses_stream=instance.name == 'codex',
                                  tool_handler=environment.call if environment is not None else None) as wire:
-                sandbox = NativeSandbox(image=image, model_socket=wire.path, memory_mib=1024, tmpfs_mib=256)
+                sandbox = NativeSandbox(image=image, model_socket=wire.path, memory_mib=1024, tmpfs_mib=256,
+                                        process_cpu_seconds=instance.config.get('_trust_process_cpu_seconds'))
                 result = sandbox.run_process(['python', '-B', '/workspace/entry.py'],
                     name='ftrsi-snapshot-' + ident, workdir=bundle, timeout=instance.config.get('timeout', 600))
             write_json(output / 'process.json', {'returncode': result.returncode, 'stderr': result.stderr,
