@@ -88,3 +88,25 @@ class EditorFinalAnswerTest(TestCase):
             }
             tail.verify_export(resumed)
             self.assertEqual(resumed["edited_files"], files)
+
+
+class DigestFinalizerTests(TestCase):
+    def test_original_trace_history_is_bound_to_an_answer_only_retry(self):
+        from unittest.mock import Mock
+        from trustrsi.evidence.final_answer import DigestEvidenceCorrection
+        reply=DigestEvidenceCorrection.__new__(DigestEvidenceCorrection)
+        reply.first=[{'role':'system','content':'native worker'},{'role':'user','content':'digest'}]
+        reply.history=[*reply.first,{'role':'tool','content':'observed trace excerpt'}]
+        reply.reason='quote not present in trace'
+        reply.witness={'trace_sha256':'a'*64}
+        import tempfile
+        with tempfile.TemporaryDirectory() as dest:
+            model=Mock()
+            send=reply.bind(model,Path(dest))
+            native={'messages':[*reply.first,{'role':'user','content':'finalize'}], 'tool_choice':'none'}
+            with self.assertRaisesRegex(ValueError,'differs'):
+                send('chat',{**native,'tools':[{'type':'function'}]},'k')
+            model.assert_not_called()
+            send('chat',native,'k')
+            self.assertEqual(model.call_args.args[1]['messages'][:-1],reply.history)
+            self.assertIn(reply.reason,model.call_args.args[1]['messages'][-1]['content'])

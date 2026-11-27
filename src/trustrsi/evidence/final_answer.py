@@ -4,6 +4,7 @@ import base64
 from contextlib import closing
 from hashlib import sha256
 import json
+import re
 import sqlite3
 
 from trustrsi.provider import write_json
@@ -143,3 +144,51 @@ class EditorFinalAnswer(_FinalAnswer):
         ):
             raise ValueError("Finalization must preserve the sealed editor filesystem")
         document["edited_files"] = self.files
+
+
+class DigestEvidenceCorrection:
+    """Ask the native worker to revise its rejected digest using the original read-only evidence."""
+    remaining = 0
+
+    def __init__(self, run, name, reason):
+        from .provider_receipts import settled
+        match = re.fullmatch(r'RRSI digest invalid: digest evidence\[(\d+)\]\.quote must be an exact substring '
+                             r'of one decoded trace value; put field names in where, not in quote', reason)
+        path = run/'invocations'/name
+        original = json.loads((path/'input.json').read_bytes())
+        doc = json.loads((path/'result.json').read_bytes())['document']
+        expected = original['edit_inputs']
+        if not match or not original['prompt'].startswith('[RRSI: digest]') or set(expected or {}) != {'trace.json'}:
+            raise ValueError('Expected a native digest rejection on the original trace')
+        source_file=expected['trace.json']
+        public_mode = 0o755 if source_file['mode'] & 0o111 else 0o644
+        if not source_file['mode'] & 0o200:
+            public_mode &= ~0o222
+        if doc['edited_files'] != {'trace.json':{'mode':public_mode,'unchanged_sha256':source_file['sha256']}}:
+            raise ValueError('Original editor altered the digest evidence')
+        calls = [(q,a) for key,q,a,*_ in settled(run,'chat','https://api.deepseek.com/chat/completions')
+                 if key.startswith(name+'-')]
+        self.first = calls[0][0]['messages']
+        terminal, response = calls[-1]
+        choice = response['choices'][0]
+        answer = choice['message']['content']
+        if (choice['finish_reason'] != 'stop' or choice['message'].get('tool_calls')
+                or answer != doc['native_result']['answer'] or doc['native_result']['stop_reason']!='completed'):
+            raise ValueError('Original worker response differs from the rejected digest')
+        self.history = [*terminal['messages'],{'role':'assistant','content':answer}]
+        self.reason = reason
+        self.witness = {'original':str(path),'original_result_sha256':sha256((path/'result.json').read_bytes()).hexdigest(),
+                        'trace_sha256':expected['trace.json']['sha256'],'prior_calls':len(calls),'reason':reason}
+
+    def bind(self, invoke, out):
+        def revise(protocol, body, request_id=None):
+            msgs=body['messages']
+            if (protocol!='chat' or body.get('tools') or body.get('tool_choice')!='none'
+                    or msgs[:-1]!=self.first or msgs[-1]['role']!='user'):
+                raise ValueError('Native digest finalizer differs from the original worker')
+            feedback = (self.reason+'. Revise the complete original DIGEST using only verbatim evidence visible '
+                        'in your original tool results. Preserve the requested task and lens.')
+            write_json(out/'continued-digest.json',self.witness)
+            return invoke(protocol,{**body,'messages':[*self.history,{'role':'user','content':feedback}]},
+                          request_id=request_id)
+        return revise

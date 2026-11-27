@@ -74,16 +74,22 @@ class InvocationPrefix:
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
         final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
+        if sum(bool(binding.get(key)) for key in ('repair_skill_path','editor_rejection','digest_evidence_rejection')) > 1:
+            raise ValueError('Select one terminal worker correction')
         self.path_feedback = None
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
                       and old['algorithm']['name']=='skillopt' and old['worker']['type']=='llm')
         if binding.get('repair_skill_path') and not skill_path:
             raise ValueError('Unsupported skill path recovery recipe')
+        digest_repair = binding.get('digest_evidence_rejection')
+        if digest_repair and (old['algorithm']['name']!='rrsi' or old['harness']!='pi'
+                              or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
+            raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')
         if editor_repair and (old['harness']!='miniagent' or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
-        if not (final_only or skill_path or editor_repair) and (
+        if not (final_only or skill_path or editor_repair or digest_repair) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -159,6 +165,11 @@ class InvocationPrefix:
             self.tails[editor_repair]=EditorTail(self.source, editor_repair,
                                                 json.loads((last/'input.json').read_bytes()),
                                                 json.loads((last/'result.json').read_bytes())['document'], states)
+        elif digest_repair:
+            from .final_answer import DigestEvidenceCorrection
+            if digest_repair != f"worker-{grouped['worker']:06d}":
+                raise ValueError('Only the terminal rejected RRSI digest may continue')
+            self.tails[digest_repair]=DigestEvidenceCorrection(self.source,digest_repair,self.original_error)
         elif final_only:
             from .final_answer import AnalysisFinalAnswer, EditorFinalAnswer
             terminal = f"worker-{grouped['worker']:06d}"
