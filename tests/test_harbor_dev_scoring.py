@@ -55,7 +55,7 @@ class DeveloperArtifactTests(unittest.TestCase):
         editor = object.__new__(SourceFiles)
         from trustrsi.legacy.claude_container import task_tool_config
         self.assertTrue(editor.claude_mcp)
-        self.assertEqual(editor.claude_schemas, editor.schemas)
+        self.assertEqual(set(editor.claude_schemas), {"library_files", "operation"})
         config = {"tools": ["Read"], "allowed_tools": ["Read"]}
         options = task_tool_config(config, editor, True)
         self.assertEqual(options["allowed_tools"], ["Read"])
@@ -71,6 +71,8 @@ class DeveloperArtifactTests(unittest.TestCase):
         self.assertTrue(source_path("xml.go"))
         editor.operations = [None] * 36
         editor.changed = {"xml.go"}
+        self.assertEqual(editor.call({"name": "operation", "arguments": {}})["remaining_operations"], 4)
+        self.assertIn("error", editor.call({"name": "operation", "arguments": {"operation": "edit"}}))
         lookup = {"name": "library_files", "arguments": {"operation": "list"}}
         self.assertEqual(editor.call(lookup)["remaining_operations"], 4)
         self.assertEqual(len(editor.operations), 36)

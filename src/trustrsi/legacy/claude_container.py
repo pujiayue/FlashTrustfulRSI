@@ -82,6 +82,8 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
                 environment.install_bundle(bundle/'environment')
             request = {'prompt':prompt, 'config':config}
             if native_tools:request['task_tool_schemas'] = environment.claude_schemas
+            if native_tools and getattr(environment, 'claude_denied_tools', ()):
+                request['denied_task_tools'] = list(environment.claude_denied_tools)
             write_json(bundle/'request.json',request)
             for path in [bundle,*bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode&0o111 else 0o644)

@@ -51,6 +51,7 @@ def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
 class SourceFiles(ToolOverlay):
     claude_mcp = True
     claude_scratch_tools = ()
+    claude_denied_tools = ("Bash",)
     operation_limit = 40
     reserved_edits = 4
     system_prompt = (
@@ -77,13 +78,20 @@ class SourceFiles(ToolOverlay):
         }
     }
 
-    claude_schemas = schemas
+    claude_schemas = {
+        **schemas,
+        "operation": {
+            "name": "operation",
+            "description": "Show the remaining file-operation budget and edited paths. Use library_files for file access.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    }
     claude_prompt = ("Use mcp__trustrsi_task__library_files directly for original library files. "
                      'For example, call mcp__trustrsi_task__library_files with {"operation":"list"}. '
-                     "Keep this tool name for every operation. Each edit returns its receipt immediately. "
+                     "Make one file operation at a time and read its receipt before your next operation. "
                      "Complete the task in the foreground and return your final answer after submission; "
                      "the independent test result is collected after your turn ends. "
-                     "All task reads and edits use this single MCP tool. There are 40 operations per episode, "
+                     "Use this MCP file tool for every lookup and change. Shell commands are denied. There are 40 operations per episode, "
                      "with the last four reserved for edits. Waiting never resets this limit. " + system_prompt)
 
     def __init__(self, container, task, extensions=(".go", ".js", ".ts", ".mjs")):
@@ -111,12 +119,15 @@ class SourceFiles(ToolOverlay):
 
     def call(self, body):
         args = body["arguments"]
+        remaining = self.operation_limit - len(self.operations)
+        if body["name"] == "operation" and args == {}:
+            return {"remaining_operations": remaining, "edited_paths": sorted(self.changed),
+                    "file_tool": "library_files", "operations": ["list", "find", "read", "edit", "write"]}
         op = args.get("operation")
         path = args.get("path", "")
         offset = args.get("offset", 0)
         if body["name"] != "library_files" or type(offset) is not int or offset < 0:
             return {"error": "Use library_files with a nonnegative integer offset"}
-        remaining = self.operation_limit - len(self.operations)
         if remaining <= 0:
             return {"error": "The episode is complete. Finish now. Waiting cannot restore tool calls.",
                     "remaining_operations": 0, "edited_paths": sorted(self.changed)}

@@ -63,8 +63,10 @@ def task_tool_call(name, args):
 
 
 @contextlib.contextmanager
-def sdk_task_tools(schemas):
+def sdk_task_tools(schemas, denied_tools=()):
     """Bind task-local MCP tools to the native SDK client without editing its snapshot."""
+    if denied_tools and (not schemas or list(denied_tools) != ["Bash"]):
+        raise ValueError("A Bash denial hook requires a task MCP workspace")
     if not schemas:
         yield
         return
@@ -90,6 +92,15 @@ def sdk_task_tools(schemas):
             raise ValueError('Task MCP server name collides with the native snapshot')
         options = replace(options, mcp_servers={**existing, name: server},
                           allowed_tools=[*options.allowed_tools, *(f'mcp__{name}__{k}' for k in schemas)])
+        if denied_tools:
+            async def deny_shell(_input, _tool_id, _context):
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                        "permissionDecisionReason": "Shell access is disabled. Use mcp__trustrsi_task__library_files."}}
+            # The SDK can return a normal tool denial to the model. It never launches the command.
+            hooks = dict(options.hooks or {})
+            hooks["PreToolUse"] = [sdk.HookMatcher(matcher="Bash", hooks=[deny_shell]), *hooks.get("PreToolUse", [])]
+            options = replace(options, hooks=hooks, tools=[*options.tools, "Bash"],
+                              disallowed_tools=[t for t in options.disallowed_tools if t != "Bash"])
         return original(options, *args, **kwargs)
 
     sdk.ClaudeSDKClient = client
@@ -112,7 +123,7 @@ async def main():
         from flashrsi._records import _trajectory_record
         config = {**request['config'],'source_dir':'/tmp/harness'}
         config['llm'] = {**config['llm'],'base_url':f'http://127.0.0.1:{relay.server_port}'}
-        with contextlib.redirect_stdout(sys.stderr), sdk_task_tools(request.get('task_tool_schemas')):
+        with contextlib.redirect_stdout(sys.stderr), sdk_task_tools(request.get('task_tool_schemas'), request.get('denied_task_tools', ())):
             agent = ClaudeCode(config)
             materialized = {name:hashlib.sha256(entry.content).hexdigest() for name,entry in agent.snapshot.files.items()}
             result = await agent.run(request['prompt'])
