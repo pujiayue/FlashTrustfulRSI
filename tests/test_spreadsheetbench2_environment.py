@@ -23,6 +23,9 @@ class WorkbookSubmissionTests(unittest.TestCase):
             scan = call('workbook_scan_errors')
             self.assertEqual(scan['total_original_errors'], 1)
             self.assertEqual(scan['original_errors'][0]['cell'], 'A1')
+            for _ in range(WorkbookTools.MAX_OPERATIONS - len(tools.records) - 1):
+                last_read = call('workbook_sheets')
+            self.assertEqual(last_read['remaining_read_or_edit_operations'], 1)
             edit = call('workbook_edit', sheet='Sheet', edits=[{'cell': 'A1', 'value': '=B1'}])
             self.assertEqual(edit['written'], ['A1'])
             self.assertTrue(call('workbook_submit')['submitted'])

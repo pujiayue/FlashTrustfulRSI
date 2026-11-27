@@ -18,10 +18,12 @@ from trustrsi.provider import write_json
 
 
 class WorkbookTools(ToolOverlay):
+    MAX_OPERATIONS = 48
     system_prompt = ('Work on the provided Excel workbook. Start with workbook_scan_errors to locate '
                      'visible formula errors, then use workbook_sheets and workbook_read for nearby '
                      'context. Each read allows up to 480 cells. After focused inspection, correct '
-                     'the issues you can support and submit before the tool budget is exhausted. '
+                     'the issues you can support. Reads and edits share 48 operations. Make a first supported '
+                     'edit while you still have time to check it, and reserve four operations for corrections. '
                      'Preserve unrelated cells. Use workbook_edit '
                      'to make corrections and workbook_submit to submit your best completed workbook '
                      'before replying. A textual solution does not deliver a workbook.')
@@ -82,7 +84,7 @@ class WorkbookTools(ToolOverlay):
         from openpyxl.utils.exceptions import CellCoordinatesException, IllegalCharacterError
 
         name, args = body['name'], body['arguments']
-        if len(self.records) >= 48 and name != 'workbook_submit':
+        if len(self.records) >= self.MAX_OPERATIONS and name != 'workbook_submit':
             return {'error': 'Workbook RPC limit reached'}
         try:
             if name not in self.schemas or set(args) != set(self.schemas[name]['parameters']['required']):
@@ -138,6 +140,9 @@ class WorkbookTools(ToolOverlay):
                     result = {'written': [address for address, _ in cells]}
         except (ValueError, KeyError, TypeError, CellCoordinatesException, IllegalCharacterError) as error:
             result = {'error': str(error)}
+        remaining = self.MAX_OPERATIONS - len(self.records) - 1
+        if name != 'workbook_submit' and remaining <= 12:
+            result['remaining_read_or_edit_operations'] = remaining
         self.records.append({'type': 'WorkbookTool', 'name': name, 'arguments': args, 'result': result})
         return result
 

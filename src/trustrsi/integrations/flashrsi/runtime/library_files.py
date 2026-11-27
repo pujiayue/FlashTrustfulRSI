@@ -77,6 +77,10 @@ class SourceFiles(ToolOverlay):
 
     claude_schemas = schemas
     claude_prompt = ("Use mcp__trustrsi_task__library_files directly for original library files. "
+                     'For example, call mcp__trustrsi_task__library_files with {"operation":"list"}. '
+                     "Keep this tool name for every operation. Each edit returns its receipt immediately. "
+                     "Complete the task in the foreground and return your final answer after submission; "
+                     "the independent test result is collected after your turn ends. "
                      "Your scratch files are temporary. You can also call the same five operations through "
                      "python /workspace/environment/tool.py library_files. " + system_prompt)
 
