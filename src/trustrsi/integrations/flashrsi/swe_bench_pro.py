@@ -1,13 +1,19 @@
 """Run the original SWE-bench Pro verifier after submitting a bounded developer patch."""
 
 import ast
+import asyncio
+import importlib.util
+from hashlib import sha256
+import shutil
+from types import SimpleNamespace
 import json
+import re
 from pathlib import Path
-from uuid import uuid4
+
 
 from trustrsi.core.plugins import PluginSpec
 from .runtime.docker_task import docker
-from .runtime.library_files import LIMITS
+from .runtime.library_files import checkout
 from .runtime.library_patch import LibraryPatchEnvironment
 
 CASES = {
@@ -15,15 +21,46 @@ CASES = {
     "instance_NodeBB__NodeBB-b1f9ad5534bb3a44dab5364f659876a4b7fe34c1-vnan": "17fd0b87ab3aa744c1e4f9f505d1a85044ee0f7db5a468867406ddfdc77c9a15",
     "instance_ansible__ansible-3b823d908e8a5d17674f8c26d337d3114b7493b1-v0f01c69f1e2528b935359cfe578530722bca2c59": "e0561648760cc29360c034f750f81665f98a13bd8ef48dd0d7fc6674f5554864",
 }
-GRADE = """set -eu
-cd /app
-if test -s /submission/model.patch; then git -c safe.directory=/app apply /submission/model.patch; fi
-status=0
-bash /tests/test.sh || status=$?
-test -s /tmp/output.json
-cp /tmp/output.json /logs/verifier/native-tests.json
-exit "$status"
-"""
+REVISION = "66f92766bba642462d4bbe5479e83f91f9211862"
+TOOLING = {
+    "patch_replay": "5c8b344de37164e9723f1724c2573013957fb644c3913a64c12c1718c737d876",
+    "locked_claude_code": "f379bc78ec7ef4f2721a0fa61377e9e7895edb4789f94501015376807444b979",
+}
+
+
+def load_tool(directory, name):
+    path = Path(directory) / (name + ".py")
+    if sha256(path.read_bytes()).hexdigest() != TOOLING[name]:
+        raise ValueError(f"Upstream SWE-bench Pro tooling checksum mismatch: {name}")
+    spec = importlib.util.spec_from_file_location("trustrsi_pro_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ReplayContainer:
+    """The two operations used by the pinned upstream PatchReplayAgent."""
+
+    def __init__(self, container, patch):
+        self.container = container
+        self.patch = patch
+
+    async def upload_file(self, source_path, target_path):
+        if Path(source_path) != self.patch or target_path != "/tmp/replay.patch":
+            raise ValueError("Unexpected upstream replay transfer")
+        docker(
+            "exec", "-i", self.container, "sh", "-c", "cat >/tmp/replay.patch", data=self.patch.read_bytes()
+        )
+
+    async def exec(self, command, *, user="root", timeout_sec=300):
+        if user != "root":
+            raise ValueError("Unexpected upstream replay identity")
+        res = docker("exec", self.container, "bash", "-c", command, check=False, timeout=timeout_sec)
+        return SimpleNamespace(
+            return_code=res.returncode,
+            stdout=res.stdout.decode(errors="replace"),
+            stderr=res.stderr.decode(errors="replace"),
+        )
 
 
 def test_counts(config, observed):
@@ -54,48 +91,83 @@ class SWEProEnvironment(LibraryPatchEnvironment):
     cases = CASES
     extensions = (".js", ".py")
 
+    def __init__(self, services):
+        super().__init__(services)
+        directory = services.config["tooling"]
+        self.replay = load_tool(directory, "patch_replay").PatchReplayAgent
+        self.capture = load_tool(directory, "locked_claude_code")._CAPTURE
+
+    def prepare_checkout(self, tools):
+        if tools.git("diff", "--name-only", "HEAD"):
+            raise ValueError("SWE-bench Pro image contains modified tracked source")
+        # Certain upstream Redis images ship with untracked append-only database files.
+        # These remain available in the image; the patch must contain only solver edits.
+        raw = tools.git("ls-files", "--others", "--exclude-standard", "-z")
+        original = tuple(p.decode() for p in raw.split(b"\0") if p)
+        if any(not re.fullmatch(r"[a-zA-Z0-9_./-]+", p) for p in original):
+            raise ValueError("Unsupported untracked path in SWE-bench Pro image")
+        tools.operations.append({"operation": "image_inventory", "preexisting_untracked": original})
+        if original:
+            patterns = "".join("/" + path + "\n" for path in original)
+            docker(
+                "exec",
+                "-i",
+                "-w",
+                "/app",
+                tools.container,
+                "sh",
+                "-c",
+                'cat >> "$(git rev-parse --git-path info/exclude)"',
+                data=("\n" + patterns).encode(),
+            )
+
     def collect(self, tools, config):
-        before = tools.git("rev-parse", "HEAD").decode().strip()
-        tools.commit_edits()
-        return tools.git("diff", "--binary", before, "HEAD")
+        if tools.changed:
+            tools.git("add", "-f", "--", *sorted(tools.changed))
+        docker("exec", tools.container, "bash", "-c", self.capture)
+        return docker("exec", tools.container, "cat", "/logs/agent/model.patch").stdout
 
     def grade(self, task, image, art, v):
         case = Path(task.env)
-        name = "trustrsi-swepro-" + uuid4().hex
-        try:
-            response = docker(
-                "run",
-                "--name",
-                name,
-                "--pull=never",
-                *LIMITS,
-                "-v",
-                f"{case.resolve()}/tests:/tests:ro",
-                "-v",
-                f"{art}:/submission:ro",
-                "-v",
-                f"{v}:/logs/verifier:rw",
-                "--entrypoint",
-                "bash",
-                image,
-                "-c",
-                GRADE,
-                check=False,
-                timeout=1200,
-            )
-        finally:
-            docker("rm", "-f", name, check=False)
-        (v / "process.log").write_bytes(response.stdout + response.stderr)
-        counts = test_counts(
-            json.loads((case / "tests/config.json").read_text()),
-            json.loads((v / "native-tests.json").read_text()),
-        )
+        solve = art.parent / "solve"
+        agent_dir = solve / case.name / "agent"
+        agent_dir.mkdir(parents=True)
+        patch = agent_dir / "model.patch"
+        shutil.copyfile(art / "model.patch", patch)
+        (agent_dir.parent / "result.json").write_text(json.dumps({"task_name": task.task_id}))
+        trial = art.parent / "regrade"
+        trial.mkdir()
+        (trial / "config.json").write_text(json.dumps({"task": {"path": str(case)}}))
+        replay = self.replay(logs_dir=trial / "agent", source_job=str(solve), model_name="replay")
+        with checkout(
+            image, "-v", f"{case.resolve()}/tests:/tests:ro", "-v", f"{v}:/logs/verifier:rw"
+        ) as container:
+            asyncio.run(replay.run("", ReplayContainer(container, patch), None))
+            record = json.loads((trial / "agent/replay.json").read_text())
+            has_patch = patch.stat().st_size > 0
+            if has_patch and (record.get("patch") != str(patch) or record.get("apply_rc") != 0):
+                raise ValueError("Original replay could not apply the submitted patch")
+            response = docker("exec", container, "bash", "/tests/test.sh", check=False, timeout=1200)
+            (v / "process.log").write_bytes(response.stdout + response.stderr)
+            raw = docker("exec", container, "cat", "/tmp/output.json").stdout
+        (v / "native-tests.json").write_bytes(raw)
+        counts = test_counts(json.loads((case / "tests/config.json").read_text()), json.loads(raw))
         reward = float((v / "reward.txt").read_text().strip())
         complete = all(counts[x + "_passed"] == counts[x + "_total"] for x in ("f2p", "p2p"))
-        if reward != int(complete) or response.returncode != int(not complete):
-            raise RuntimeError("Native exit status, reward and named tests disagree")
+        if (
+            reward != int(complete)
+            or response.returncode != int(not complete)
+            or (complete and not has_patch)
+        ):
+            raise RuntimeError("Native exit status, patch and named tests disagree")
         return {
-            "runner": "independent original SWE-bench Pro test.sh",
+            "type": "SWEBenchProVerifier",
+            "runner": "upstream capture, PatchReplayAgent and original test.sh",
+            "evaluator_revision": REVISION,
+            "official_evaluation_performed": True,
+            "resolved": bool(reward),
+            "patch_apply_exit": record.get("apply_rc"),
+            "replay_receipt": str(trial / "agent/replay.json"),
             "rewards": {"reward": reward, **counts},
         }
 

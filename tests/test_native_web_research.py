@@ -43,3 +43,12 @@ class WebResearchTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             target_config("miniagent", "agent", {}, {"tool_contract_reminder": True})
+
+    def test_claude_scratch_shell_must_be_explicit(self):
+        plain = target_config("claude_code", "agent", {})
+        self.assertNotIn("Bash", plain["tools"])
+        scratch = target_config("claude_code", "agent", {}, {"scratch_shell": True})
+        self.assertIn("Bash", scratch["tools"])
+        self.assertIn("Bash", scratch["allowed_tools"])
+        with self.assertRaises(ValueError):
+            target_config("hermes", "agent", {}, {"scratch_shell": True})

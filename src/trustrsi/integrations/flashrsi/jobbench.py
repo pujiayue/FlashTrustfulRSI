@@ -14,7 +14,7 @@ from trustrsi.core.plugins import PluginSpec
 from trustrsi.legacy import claude_entry
 from trustrsi.legacy.native_container import InferenceSocket
 from .runtime.docker_task import docker
-from .runtime.submission import WorkspaceShell, unpack_submission
+from .runtime.submission import WorkspaceShell, sealed_archive, unpack_submission
 from .runtime.tools import run_with_tools
 
 
@@ -36,7 +36,7 @@ LIMITS = (
     "/tmp:rw,nosuid,size=200m",
 )
 INSTRUCTIONS = (
-    "Use task_shell to read /workspace/task_folder/TASK_INSTRUCTIONS.txt and its reference files. "
+    "Use the task_shell tool for every command. The advertised shell alias uses the same document workspace and command budget. Read /workspace/task_folder/TASK_INSTRUCTIONS.txt and its reference files. "
     "Use normal office and Python tools inside the task container. Put your requested deliverables "
     "in /workspace/output. Save a first draft in that directory early, then improve it in place. Use /tmp for scratch work. Check the final filenames and sizes before finishing."
 )
@@ -78,7 +78,7 @@ def office_workspace(image):
         docker("rm", "-f", name)
 
 
-def judge_submission(provider, episode, image, submission, logs):
+def judge_submission(provider, episode, image, submission, logs, has_output):
     with TemporaryDirectory(prefix="pjy-judge-") as t:
         root = Path(t)
         (root / "relay.py").write_bytes(Path(claude_entry.__file__).read_bytes())
@@ -137,7 +137,12 @@ def judge_submission(provider, episode, image, submission, logs):
                 )
             verification = json.loads((logs / "verification.json").read_text())
             rewards = json.loads((logs / "reward.json").read_text())
-            if verification["status"] != "ok" or not (0 <= rewards["reward"] <= 1) or relay.calls == 0:
+            if (
+                verification["status"] != "ok"
+                or not (0 <= rewards["reward"] <= 1)
+                or (has_output and relay.calls == 0)
+                or (not has_output and rewards["reward"] != 0)
+            ):
                 raise RuntimeError("Missing independent model rubric judgment for the submitted files")
             return rewards, relay.calls
 
@@ -184,12 +189,17 @@ class JobBenchEnvironment:
             raise ValueError("JobBench task changed")
         with office_workspace(images["environment"]) as c:
             tools = WorkspaceShell(
-                c, task, instructions=INSTRUCTIONS, label="jobbench-offline-workspace", max_commands=64
+                c,
+                task,
+                instructions=INSTRUCTIONS,
+                label="jobbench-offline-workspace",
+                max_commands=64,
+                submitted_directory="/workspace/output",
             )
             row = await run_with_tools(agent, task.question, tools)
             if row.status != "finished":
                 raise ValueError("JobBench target did not finish")
-            raw = docker("exec", c, "/bin/tar", "-C", "/workspace/output", "-cf", "-", ".").stdout
+            raw = sealed_archive(c, "/workspace/output")
         out = (self.root / uuid4().hex).resolve()
         submission = out / "submitted"
         logs = out / "judge"
@@ -197,10 +207,15 @@ class JobBenchEnvironment:
         logs.mkdir()
         (out / "submission.tar").write_bytes(raw)
         unpack_submission(raw, submission)
-        if not any(f.is_file() for f in submission.rglob("*")):
-            raise ValueError("JobBench requires actual office files for this rubric acceptance")
+        file_count = sum(f.is_file() and f.stat().st_size > 0 for f in submission.rglob("*"))
         rewards, calls = await asyncio.to_thread(
-            judge_submission, host_judge, f"jobbench-{next(self.sequence)}", images["tests"], submission, logs
+            judge_submission,
+            host_judge,
+            f"jobbench-{next(self.sequence)}",
+            images["tests"],
+            submission,
+            logs,
+            bool(file_count),
         )
         event = {
             "type": "HarborVerifier",
@@ -209,6 +224,7 @@ class JobBenchEnvironment:
             "task_checksum": task.metadata["task_checksum"],
             "snapshot_id": agent.snapshot.id,
             "judge_calls": calls,
+            "submitted_files": file_count,
             "judge_model": "deepseek-flash",
             "judge": {"model_name": "deepseek-flash"},
             "rewards": rewards,

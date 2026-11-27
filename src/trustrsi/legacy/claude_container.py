@@ -17,6 +17,7 @@ from .provider import write_json
 
 def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
     from flashrsi.core import Trajectory
+    from trustrsi.integrations.flashrsi.runtime import prompt_with_tool_contract
 
     if (agent.config['llm']['model_name']!='deepseek-flash' or agent.config['llm']['api_key']!='no-secret'
             or agent.config['llm']['base_url']!='http://model-gateway'
@@ -39,9 +40,14 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
         native_tools = bool(environment is not None and getattr(environment, 'claude_mcp', False))
         original_prompt=prompt
         if native_tools:
+            if instance.config.get('_trust_tool_contract_reminder'):
+                keys=', '.join('mcp__trustrsi_task__'+name for name in environment.claude_schemas)
+                prompt=('Use the task MCP tools for this workspace: '+keys+
+                        '. Only these operate the task files. Finish after submitting the requested change.\n\n'+prompt)
             prompt = environment.claude_prompt + '\n\nUser task:\n' + prompt
         elif environment is not None:
             prompt = environment.task_prompt(prompt)
+        prompt=prompt_with_tool_contract(prompt, instance.config)
         config=dict(instance.config)
         if native_tools:
             config['tools'] = [name for name in config.get('tools', ()) if name != 'Bash']
@@ -51,7 +57,8 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
             for key in ('tools','allowed_tools'):
                 config[key]=list(dict.fromkeys([*config.get(key,['Read','Glob','Grep','Skill']),'Bash']))
         payload = {'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':config,'editing':False}
-        if environment is not None:payload.update(environment=environment.identity,original_prompt=original_prompt)
+        if environment is not None:payload['environment']=environment.identity
+        if prompt != original_prompt:payload['original_prompt']=original_prompt
         if native_tools:payload['task_tool_schemas'] = environment.claude_schemas
         write_json(output/'input.json',payload)
         with tempfile.TemporaryDirectory(prefix='ftrsi-claude-') as tmp:

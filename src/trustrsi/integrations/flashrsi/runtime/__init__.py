@@ -4,6 +4,16 @@ CHAT_HARNESSES = frozenset({'opencode', 'openclaw', 'hermes', 'pi'})
 SNAPSHOT_HARNESSES = CHAT_HARNESSES | {'codex'}
 CONTEXT_HARNESSES = SNAPSHOT_HARNESSES | {'miniagent', 'claude_code'}
 
+TOOL_REMINDER_HARNESSES = SNAPSHOT_HARNESSES | {'claude_code'}
+
+
+def prompt_with_tool_contract(prompt, config):
+    if not config.get('_trust_tool_contract_reminder'):
+        return prompt
+    return ('Only use tools explicitly declared for this session. Some examples in the general manual '
+            'are unavailable. If no calculation tool is declared, reason directly. When using a terminal, '
+            'give searches or numerical scripts a short timeout and continue from observed results.\n\n' + prompt)
+
 
 def target_config(name, seed, llm, runtime=None):
     """Native configuration only; never replace the upstream reasoning loop."""
@@ -25,10 +35,16 @@ def target_config(name, seed, llm, runtime=None):
         config['llm'].update(provider_name='deepseek', model_api='openai-completions')
     runtime = dict(runtime or {})
     reminder = runtime.pop('tool_contract_reminder', False)
-    if type(reminder) is not bool or (reminder and name not in SNAPSHOT_HARNESSES):
-        raise ValueError('Tool contract reminder requires a native snapshot harness')
+    if type(reminder) is not bool or (reminder and name not in TOOL_REMINDER_HARNESSES):
+        raise ValueError('Tool contract reminder requires a supported native harness')
     if reminder:
         config['_trust_tool_contract_reminder'] = True
+    scratch_shell=runtime.pop('scratch_shell',False)
+    if type(scratch_shell) is not bool or (scratch_shell and name!='claude_code'):
+        raise ValueError('The scratch shell option requires an isolated Claude Code target')
+    if scratch_shell:
+        for key in ('tools','allowed_tools'):
+            config[key].append('Bash')
     container_sandbox=runtime.pop('container_sandbox',False)
     if type(container_sandbox) is not bool or container_sandbox and name!='codex':
         raise ValueError('container_sandbox is an explicit Codex Docker-runtime option')

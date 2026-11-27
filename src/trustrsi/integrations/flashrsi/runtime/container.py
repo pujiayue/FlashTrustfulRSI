@@ -11,7 +11,7 @@ import yaml
 
 from trustrsi.legacy.native_container import InferenceSocket, NativeSandbox
 from trustrsi.provider import write_json
-from . import SNAPSHOT_HARNESSES
+from . import SNAPSHOT_HARNESSES, prompt_with_tool_contract
 from .validation import infrastructure_issues,preflight_native_image
 
 
@@ -42,11 +42,7 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         environment=context.get() if context is not None else None
         original_prompt=prompt
         if environment is not None:prompt=environment.task_prompt(prompt)
-        if instance.config.get('_trust_tool_contract_reminder'):
-            prompt = ('For this session only call tools explicitly listed in the live tool schema. '
-                      'For arithmetic use terminal when listed. Use a short timeout for searches or numerical scripts; '
-                      'if a calculation times out, continue reasoning from what you have. '
-                      'Tool examples in the general manual may be unavailable.\n\n' + prompt)
+        prompt=prompt_with_tool_contract(prompt, instance.config)
         payload = {'prompt': prompt, 'snapshot_id': instance.snapshot.id, 'config': dict(instance.config),
                    'adapter': f'{type(instance).__module__}.{type(instance).__name__}'}
         if instance.config.get('_trust_container_sandbox'):

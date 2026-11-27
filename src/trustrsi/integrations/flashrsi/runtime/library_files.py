@@ -23,9 +23,11 @@ LIMITS = (
 
 
 @contextmanager
-def checkout(image):
+def checkout(image, *mounts):
     name = "trustrsi-library-" + uuid4().hex
-    docker("run", "-d", "--name", name, "--pull=never", *LIMITS, "--entrypoint", "sleep", image, "1800")
+    docker(
+        "run", "-d", "--name", name, "--pull=never", *LIMITS, *mounts, "--entrypoint", "sleep", image, "1800"
+    )
     try:
         yield name
     finally:

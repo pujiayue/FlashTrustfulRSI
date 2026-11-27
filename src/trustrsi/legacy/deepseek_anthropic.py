@@ -44,7 +44,9 @@ class DeepSeekAnthropicProvider(DeepSeekProvider):
         allowed={tool['name'] for tool in body.get('tools',[])}
         for block in response['content']:
             if block['type']=='tool_use' and block['name'] not in allowed:
-                raise ValueError('Provider returned an undeclared Messages tool')
+                name=block['name']
+                label=name if re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', name) else '<invalid name>'
+                raise ValueError(f'Provider returned an undeclared Messages tool: {label}')
 
     def _validate(self,response):
         validate_message(response)

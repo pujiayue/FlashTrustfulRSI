@@ -34,6 +34,23 @@ class DeveloperArtifactTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     unpack_submission(archive(name, kind), root)
 
+    def test_shell_aliases_share_the_same_command_budget(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from trustrsi.integrations.flashrsi.runtime.submission import WorkspaceShell
+
+        runner = WorkspaceShell("private-task", SimpleNamespace(task_id="dev"), max_commands=1)
+        with patch(
+            "trustrsi.integrations.flashrsi.runtime.submission.docker",
+            return_value=SimpleNamespace(returncode=0, stdout=b"answer"),
+        ) as execute:
+            first = runner.call({"name": "shell", "arguments": {"command": "pwd"}})
+            second = runner.call({"name": "task_shell", "arguments": {"command": "pwd"}})
+        self.assertEqual(first["remaining_commands"], 0)
+        self.assertIn("error", second)
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(runner.records[0]["tool"], "shell")
+
     def test_library_editor_is_limited_to_source_files(self):
         self.assertTrue(source_path("src/new-feature.js"))
         self.assertTrue(source_path("xml.go"))

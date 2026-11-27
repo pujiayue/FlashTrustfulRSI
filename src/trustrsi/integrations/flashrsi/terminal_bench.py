@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from trustrsi.core.plugins import PluginSpec
 from .runtime.docker_task import docker
-from .runtime.submission import WorkspaceShell, unpack_submission
+from .runtime.submission import WorkspaceShell, sealed_archive, unpack_submission
 from .runtime.tools import run_with_tools
 
 
@@ -186,12 +186,7 @@ class TerminalBenchEnvironment:
             row = await run_with_tools(agent, task.question, tools)
             if row.status != "finished" or not tools.records:
                 raise RuntimeError("No completed Terminal-Bench submission")
-            # Rootless Docker cannot use docker cp on this read-only root + tmpfs layout.
-            # Once the native loop returns, reject background writers before exporting.
-            processes = docker("top", container, "-eo", "pid,comm").stdout.decode().splitlines()[1:]
-            if [line.split(None, 1)[-1] for line in processes] != ["sleep"]:
-                raise RuntimeError("Terminal-Bench submission still has live task processes")
-            raw = docker("exec", container, "/bin/tar", "-C", "/app", "-cf", "-", ".").stdout
+            raw = sealed_archive(container, "/app")
             submission = Path(temp) / "submitted"
             submission.mkdir()
             unpack_submission(raw, submission)

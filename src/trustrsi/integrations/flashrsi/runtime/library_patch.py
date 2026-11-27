@@ -1,6 +1,7 @@
 """Freeze a Harbor library task, seal its submitted patch and independently score it."""
 
 from abc import ABC, abstractmethod
+import asyncio
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -54,6 +55,7 @@ class LibraryPatchEnvironment(ABC):
             raise ValueError("Frozen library task changed")
         with checkout(image) as c:
             tools = SourceFiles(c, task, self.extensions)
+            self.prepare_checkout(tools)
             row = await run_with_tools(agent, task.question, tools)
             if row.status != "finished":
                 raise ValueError("Library task target did not finish")
@@ -66,7 +68,7 @@ class LibraryPatchEnvironment(ABC):
         art.mkdir(parents=True)
         v.mkdir()
         (art / "model.patch").write_bytes(patch)
-        detail = self.grade(task, image, art, v)
+        detail = await asyncio.to_thread(self.grade, task, image, art, v)
         event = {
             "type": "HarborVerifier",
             **detail,
@@ -80,6 +82,9 @@ class LibraryPatchEnvironment(ABC):
             "operations": tools.operations,
         }
         return replace(row, messages=(*row.messages, event))
+
+    def prepare_checkout(self, tools):
+        """Allow the benchmark to record its clean starting workspace."""
 
     @abstractmethod
     def collect(self, tools, config):

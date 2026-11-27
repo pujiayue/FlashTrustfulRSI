@@ -18,7 +18,7 @@ from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.provider import write_json
 
 
-def freeze(tasks, base, output, name, dependencies=None, image_manifest=None):
+def freeze(tasks, base, output, name, dependencies=None, image_manifest=None, tooling=None):
     from harbor.models.task.task import Task as HarborTask
 
     output = output.resolve()
@@ -34,6 +34,10 @@ def freeze(tasks, base, output, name, dependencies=None, image_manifest=None):
             (DEEPSWE, "deepswe-native-patch") if name == "deepswe" else (SWE_PRO, "swepro-native-patch")
         )
         environment = {"name": plugin}
+        if name == "swe_bench_pro":
+            if tooling is None:
+                raise ValueError("Supply the pinned v2/tooling directory")
+            environment["tooling"] = str(tooling.resolve())
         options = {}
     else:
         if image_manifest is None:
@@ -116,6 +120,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--dependencies", type=Path)
     parser.add_argument("--image-manifest", type=Path)
+    parser.add_argument("--tooling", type=Path)
     for arg in ("tasks", "base", "output"):
         parser.add_argument("--" + arg, required=True, type=Path)
     print(freeze(**vars(parser.parse_args())))
