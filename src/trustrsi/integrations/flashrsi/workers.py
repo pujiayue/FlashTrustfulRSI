@@ -67,7 +67,8 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False):
         sent = prompt
         if envelope:
             sent += ('\n\nOutput exactly one JSON value. Put any explanation inside the schema only. '
-                     'The JSON is the sole authoritative payload.')
+                     'Escape quotation marks, backslashes and newlines within string values, including quoted code. '
+                     'The decoded evidence must still match the source. The JSON is the sole authoritative payload.')
         result=await original(sent,working_dir)
         if result.status!='finished':return result
         output=(modular_json_envelope(result.output,expected) if envelope

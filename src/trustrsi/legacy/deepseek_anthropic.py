@@ -95,7 +95,7 @@ _READ_PAGE_NOTICE = re.compile(
 
 
 _CHANGED_HEADER = re.compile(
-    r"Note: (/tmp/flashrsi-claude-code-[\w-]+/work/[\w./-]+) changed on disk since you last read it\. "
+    r"Note: (/tmp/[\w./-]+) changed on disk since you last read it\. "
     r"That's usually deliberate, so take it as the current state rather than reverting it; "
     r"if the change looks wrong, say so rather than undoing it yourself — otherwise no need to call it out\. "
     r"Here are the relevant changes \(shown with line numbers\):\n\d+\t"

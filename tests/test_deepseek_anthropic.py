@@ -43,6 +43,8 @@ class AnthropicTransportTests(unittest.TestCase):
         result = normalize_native_messages({'messages':rows})
         self.assertEqual(result['system'], [])
         self.assertEqual(result['messages'][-1]['content'][0]['content'], 'written\n\n'+text)
+        scratch = json.loads(json.dumps(rows).replace(path, '/tmp/workdir/example.go'))
+        self.assertIn('changed on disk', normalize_native_messages({'messages':scratch})['messages'][-1]['content'][0]['content'])
         for other in ('/tmp/other.go', path.replace('example.go','unobserved.go')):
             with self.assertRaisesRegex(ValueError,'late native system'):
                 normalize_native_messages({'messages':rows[:-1]+[{'role':'system','content':text.replace(path,other)}]})
