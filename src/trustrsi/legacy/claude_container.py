@@ -15,6 +15,20 @@ from .native_container import NativeSandbox
 from .provider import write_json
 
 
+def task_tool_config(config, environment, native_tools):
+    """Keep task operations on their audited relay and explicitly declare scratch primitives."""
+    configured = dict(config)
+    if environment is None:
+        return configured
+    scratch = getattr(environment, 'claude_scratch_tools', () if native_tools else ('Bash',))
+    for key in ('tools', 'allowed_tools'):
+        basic = [name for name in config.get(key, ('Read', 'Glob', 'Grep', 'Skill')) if name != 'Bash']
+        configured[key] = list(dict.fromkeys([*basic, *scratch]))
+    if native_tools and 'Bash' not in scratch:
+        configured['disallowed_tools'] = list(dict.fromkeys([*config.get('disallowed_tools', ()), 'Bash']))
+    return configured
+
+
 def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
     from flashrsi.core import Trajectory
     from trustrsi.integrations.flashrsi.runtime import prompt_with_tool_contract
@@ -48,15 +62,7 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
         elif environment is not None:
             prompt = environment.task_prompt(prompt)
         prompt=prompt_with_tool_contract(prompt, instance.config)
-        config=dict(instance.config)
-        if native_tools:
-            config['tools'] = [name for name in config.get('tools', ()) if name != 'Bash']
-            config['allowed_tools'] = [name for name in config.get('allowed_tools', ()) if name != 'Bash']
-            config['disallowed_tools'] = list(dict.fromkeys([*config.get('disallowed_tools', ()), 'Bash']))
-        elif environment is not None:
-            scratch = ['Bash', *getattr(environment, 'claude_scratch_tools', ())]
-            for key in ('tools','allowed_tools'):
-                config[key]=list(dict.fromkeys([*config.get(key,['Read','Glob','Grep','Skill']), *scratch]))
+        config = task_tool_config(instance.config, environment, native_tools)
         payload = {'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':config,'editing':False}
         if environment is not None:payload['environment']=environment.identity
         if prompt != original_prompt:payload['original_prompt']=original_prompt
@@ -72,7 +78,7 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
             shutil.copytree(Path(upstream)/'flashrsi',bundle/'flashrsi',
                             ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             shutil.copyfile(Path(__file__).with_name('claude_entry.py'),bundle/'entry.py')
-            if environment is not None and not native_tools:
+            if environment is not None and (not native_tools or 'Bash' in getattr(environment,'claude_scratch_tools',())):
                 environment.install_bundle(bundle/'environment')
             request = {'prompt':prompt, 'config':config}
             if native_tools:request['task_tool_schemas'] = environment.claude_schemas

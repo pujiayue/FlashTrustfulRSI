@@ -49,7 +49,8 @@ def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
 
 
 class SourceFiles(ToolOverlay):
-    claude_scratch_tools = ("Write", "Edit")
+    claude_mcp = True
+    claude_scratch_tools = ("Bash", "Write", "Edit")
     system_prompt = (
         "Use library_files to list, find a literal in, or read original source files. Reserve enough turns to implement a change. "
         "Use edit to replace one unique fragment, or write a new source file. Make a first concrete change within eight lookups. "
@@ -73,6 +74,11 @@ class SourceFiles(ToolOverlay):
             },
         }
     }
+
+    claude_schemas = schemas
+    claude_prompt = ("Use mcp__trustrsi_task__library_files directly for original library files. "
+                     "Your scratch files are temporary. You can also call the same five operations through "
+                     "python /workspace/environment/tool.py library_files. " + system_prompt)
 
     def __init__(self, container, task, extensions=(".go", ".js", ".ts", ".mjs")):
         self.container = container

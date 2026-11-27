@@ -53,8 +53,14 @@ class DeveloperArtifactTests(unittest.TestCase):
 
     def test_library_editor_is_limited_to_source_files(self):
         editor = object.__new__(SourceFiles)
-        self.assertFalse(getattr(editor, "claude_mcp", False))
-        self.assertEqual(editor.claude_scratch_tools, ("Write", "Edit"))
+        from trustrsi.legacy.claude_container import task_tool_config
+        self.assertTrue(editor.claude_mcp)
+        self.assertEqual(editor.claude_schemas, editor.schemas)
+        config = {"tools": ["Read"], "allowed_tools": ["Read"]}
+        options = task_tool_config(config, editor, True)
+        self.assertEqual(options["allowed_tools"], ["Read", "Bash", "Write", "Edit"])
+        self.assertEqual(config["allowed_tools"], ["Read"])
+        self.assertIn("Bash", task_tool_config(config, object(), True)["disallowed_tools"])
         with TemporaryDirectory() as directory:
             bundle = Path(directory) / "environment"
             editor.install_bundle(bundle)
