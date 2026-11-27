@@ -43,6 +43,8 @@ def native_preflight(spec,benchmark,budget,worker_spec):
          'max_tokens':budget.per_call_output}
     with tempfile.TemporaryDirectory(prefix='ftrsi-compose-preflight-') as temp:
         seed=harnesses.create_seed(spec['harness'],Path(temp)/'seed')
+        if spec.get('controlled_instruction') and not spec.get('frozen') and not spec.get('resume_from'):
+            harnesses.append_instruction(spec['harness'], seed, spec['controlled_instruction'])
         target=native_adapter.create_agent(spec['harness'], target_config(spec['harness'], seed, llm, spec.get('target')))
         async def preflight_only(*args):raise RuntimeError('Preflight never executes tasks')
         harnesses.bind_environment(target, preflight_only)
@@ -127,8 +129,11 @@ async def execute(args):
     worker_spec = ({'type':'none'} if frozen_only else spec.get('worker',
                     {'type':'llm' if spec['algorithm']['name'] in TEXT_METHODS else 'miniagent'}))
     if (worker_spec.get('type') not in (('none',) if frozen_only else ('llm','miniagent')) or
-            worker_spec.keys()-{'type','image','max_turns','timeout','instruction','output_format'}):
+            worker_spec.keys()-{'type','image','max_turns','timeout','instruction','output_format','skill_path_guidance'}):
         raise ValueError('Development workers must be native LLM or isolated MiniAgent')
+    guidance=worker_spec.get('skill_path_guidance',False)
+    if type(guidance) is not bool or (guidance and (worker_spec['type']!='llm' or spec['algorithm']['name']!='skillopt')):
+        raise ValueError('Skill path guidance requires a native SkillOpt text worker')
     output_format=worker_spec.get('output_format','native')
     if (output_format not in ('native', 'modular_json_suffix', 'modular_json_envelope')
             or (output_format != 'native' and spec['algorithm']['name'] != 'modular_rsi')):
@@ -221,9 +226,7 @@ async def execute(args):
         seed = (native_adapter.snapshots.materialize_seed(resume_plan['snapshots']['initial'],directory/'seed') if resume_plan
                 else Path(frozen['seed_dir']) if frozen else harnesses.create_seed(spec['harness'], directory/'seed'))
         if spec.get('controlled_instruction') and not frozen and not resume_plan:
-            instruction = 'CLAUDE.md' if spec['harness']=='claude_code' else 'prompts/system.md'
-            with (seed/instruction).open('a') as stream:
-                stream.write('\n'+spec['controlled_instruction']+'\n')
+            harnesses.append_instruction(spec['harness'], seed, spec['controlled_instruction'])
         cash = CashScope(directory/'accounting', args.job_id, cap_units, create=True)
         jobs = [args.job_id+'-chat', args.job_id+'-messages', args.job_id+'-responses']
         if environments.uses_host_judge:
@@ -242,7 +245,10 @@ async def execute(args):
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
         responses_provider = (DeepSeekResponsesProvider(directory/'provider-responses',args.job_id+'-responses',
                               budget,timeout=180,cash_scope=cash) if spec['harness']=='codex' else None)
-        wire = SearchQAFlashTransport(codex_prefix.worker_transport(provider) if codex_prefix else provider)
+        worker_provider = codex_prefix.worker_transport(provider) if codex_prefix else provider
+        if getattr(prefix,'path_feedback',None):
+            worker_provider = prefix.path_feedback.transport(provider)
+        wire = SearchQAFlashTransport(worker_provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
 
@@ -292,10 +298,15 @@ async def execute(args):
             result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
                                          cached_pairs=cached or None, source_tasks=source_rows if frozen_source else None)
         else:
+            source_target=target('source')
             if worker_spec['type']=='llm':
+                instruction=worker_spec.get('instruction','')
+                if guidance:
+                    patterns = ', '.join(source_target.component_rules['skill'])
+                    instruction += f' Use the exact writable skill path patterns from this harness: {patterns}. Keep these paths when merging edits.'
                 worker = bind_llm(harnesses.text_worker(
                     {'name': 'llm', 'type': 'llm', 'timeout': 180, 'max_retries': 0, 'llm': llm}),
-                    wire, instruction=worker_spec.get('instruction', ''))
+                    wire, instruction=instruction)
             else:
                 worker_seed = harnesses.create_seed('miniagent', directory/'worker-seed')
                 if worker_spec.get('instruction'):
@@ -316,7 +327,7 @@ async def execute(args):
                                                 prefix=prefix if recover_native_json else None)
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
-                target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
+                target=source_target, worker=worker, benchmark=benchmark(spec['source']),
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
             if first_call is not None and not first_call.used:

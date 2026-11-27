@@ -6,10 +6,11 @@ from dataclasses import replace
 import sqlite3
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 
 from trustrsi.evidence.provenance import digest
-from .editor_tail import extend_prefix, reference_aliases, relocate
+from .editor_tail import EditorTail, extend_prefix, reference_aliases, relocate
 from trustrsi.provider import write_json
 
 
@@ -73,7 +74,16 @@ class InvocationPrefix:
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
         final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
-        if not final_only and (
+        self.path_feedback = None
+        skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
+                      and old['algorithm']['name']=='skillopt' and old['worker']['type']=='llm')
+        if binding.get('repair_skill_path') and not skill_path:
+            raise ValueError('Unsupported skill path recovery recipe')
+        editor_repair = binding.get('editor_rejection')
+        if editor_repair and (old['harness']!='miniagent' or old['worker']['type']!='miniagent'
+                              or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
+            raise ValueError('Expected a rejected native MiniAgent editor invocation')
+        if not (final_only or skill_path or editor_repair) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -89,10 +99,22 @@ class InvocationPrefix:
             ledger["model"] != "deepseek-flash"
             or ledger["endpoint"] != "https://api.deepseek.com/chat/completions"
             or not ledger["calls"]
-            or any(c["state"] != "success" for c in ledger["calls"])
+            or any(c["state"] != "success" and not (editor_repair and c["state"] == "invalid_response"
+                   and c["call_id"].rsplit("-",1)[0] == editor_repair) for c in ledger["calls"])
         ):
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
+        if editor_repair or skill_path:
+            self.usage = dict(requests=len(ledger['calls']), input_tokens=ledger['accounted_input'],
+                              output_tokens=ledger['accounted_output'])
+            self.spent = settled_spend(self.source, self.usage['requests'])
+        if skill_path:
+            from .worker_path import SkillPathFeedback
+            from trustrsi.integrations.flashrsi import native_adapter
+            native_snapshot = native_adapter.snapshots.load_verified(self.source/'trust/initial.json')
+            self.path_feedback = SkillPathFeedback(self.source, state.get('error',''), native_snapshot.component_rules['skill'])
+            if calls.pop('text-worker', 0) == 0:
+                raise ValueError('Missing settled text worker calls')
         self.original_error = state.get("error", "")
         self.pending = {}
         self.used = set()
@@ -130,7 +152,15 @@ class InvocationPrefix:
         self.restored_turns = set()
         self.history = self.source
         self.image, self.upstream = image, upstream
-        if final_only:
+        if editor_repair:
+            if editor_repair != f"worker-{grouped['worker']:06d}":
+                raise ValueError('Only the terminal rejected editor may continue')
+            last=self.source/'invocations'/editor_repair
+            states=[row['state'] for row in ledger['calls'] if row['call_id'].rsplit('-',1)[0]==editor_repair]
+            self.tails[editor_repair]=EditorTail(self.source, editor_repair,
+                                                json.loads((last/'input.json').read_bytes()),
+                                                json.loads((last/'result.json').read_bytes())['document'], states)
+        elif final_only:
             from .final_answer import AnalysisFinalAnswer, EditorFinalAnswer
             terminal = f"worker-{grouped['worker']:06d}"
             count = sum(
@@ -146,7 +176,7 @@ class InvocationPrefix:
                     attempt = binding["failed_final_attempt"]
                     prior = Path(attempt["directory"]).resolve()
                     plan = json.loads((prior/"manifest.json").read_bytes())
-                    expected = {k:v for k,v in binding.items() if k != "failed_final_attempt"}
+                    expected = {k:v for k,v in binding.items() if k not in ("failed_final_attempt", "extension")}
                     if (digest(prior/"manifest.json") != attempt["manifest_sha256"]
                             or plan.get("invocation_prefix") != expected or plan["runs_formal_eval"]
                             or json.loads((prior/"status.json").read_bytes())["status"] != "failed"
@@ -181,7 +211,7 @@ class InvocationPrefix:
 
     def verify_history(self, trust):
         """The original events must form an exact prefix of the new native history."""
-        if self.pending:
+        if self.pending or (getattr(self,'path_feedback',None) and not self.path_feedback.corrected):
             raise ValueError("Unconsumed source execution receipts")
         original = self.history / "trust/events.json"
         received = json.loads(original.read_bytes())

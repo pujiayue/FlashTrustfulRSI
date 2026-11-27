@@ -1,13 +1,12 @@
 """Resume stateless Codex source work with a separately witnessed native terminal trajectory."""
 from collections import Counter
-from contextlib import closing
 from hashlib import sha256
 import json
 from pathlib import Path
-import sqlite3
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
 from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled
 
 
 def read(path):
@@ -17,22 +16,6 @@ def read(path):
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
-
-
-def settled(run, transport, endpoint):
-    ledger = run / ('provider-' + transport) / 'deepseek-debug.sqlite3'
-    with closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True)) as db:
-        setting = json.loads(db.execute('select value from settings').fetchone()[0])
-        require(setting['endpoint'] == endpoint, 'Unexpected original DeepSeek endpoint')
-        for key, state, checksum, request, response, inp, out in db.execute(
-            'select call_id,status,request_hash,request,response,input_reported,output_reported from calls order by call_id'
-        ):
-            require(state == 'success' and sha256((endpoint + '\0' + request).encode()).hexdigest() == checksum,
-                    'Unsettled or changed original provider call')
-            q, a = json.loads(request), json.loads(response)
-            require(q['model'] == a['model'] == 'deepseek-flash' and min(inp, out) >= 0,
-                    'Missing original model or usage')
-            yield key, q, a, inp, out, checksum
 
 
 class CodexSourcePrefix(InvocationPrefix):

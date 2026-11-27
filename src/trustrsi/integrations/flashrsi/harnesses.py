@@ -36,6 +36,15 @@ class HarnessAdapter:
             raise IncompatibleConfiguration('harness', ['Bind an execution environment for ' + ', '.join(environments)])
 
     @staticmethod
+    def append_instruction(harness, seed, text):
+        """Append a development control to the native harness instruction resource."""
+        files = {'miniagent':'prompts/system.md', 'claude_code':'CLAUDE.md',
+                 'codex':'AGENTS.md', 'pi':'AGENTS.md', 'opencode':'AGENTS.md',
+                 'hermes':'SOUL.md', 'openclaw':'SOUL.md'}
+        with (seed/files[harness]).open('a', encoding='utf-8') as stream:
+            stream.write('\n'+text+'\n')
+
+    @staticmethod
     def create_seed(name, path):
         if name not in ('miniagent', 'claude_code'):
             import inspect

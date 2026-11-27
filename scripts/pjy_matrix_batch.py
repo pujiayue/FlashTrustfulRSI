@@ -103,6 +103,7 @@ def main():
                  'Analysis/review may have no checkout; judge the supplied evidence without searching for absent files. '
                  'Put explanations inside the schema fields, never outside the JSON. Editing requests instead require actual file edits.')})
             if method=='skillopt':
+                spec['worker']['skill_path_guidance'] = True
                 spec['worker']['instruction'] = (
                     'Propose edits that preserve the format of the selected skill file. '
                     'Put free-form advice in an editable Markdown skill. For a JSON asset, '

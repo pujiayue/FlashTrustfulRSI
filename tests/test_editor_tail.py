@@ -20,6 +20,30 @@ class EditorTailTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected native"):
             reference_aliases(core + a, core + '{"logic":"../../escape"}')
 
+    def test_editor_rebases_the_partially_applied_file_and_preserves_further_edits(self):
+        from hashlib import sha256
+        from base64 import b64encode
+        tail = EditorTail.__new__(EditorTail)
+        key = 'agent.py'
+        partial = b'first edit'
+        checksum = sha256(partial).hexdigest()
+        tail.edits = {key:checksum}
+        tail.files = {key:{'mode':0o644,'data':b64encode(partial).decode()}}
+        tail.aliases = {}
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp)/key
+            file.write_bytes(b'original')
+            tail.restore(Path(temp))
+            self.assertEqual(file.read_bytes(),partial)
+        doc = {'edited_files':{key:{'mode':0o644,'unchanged_sha256':checksum}}}
+        tail.verify_export(doc)
+        self.assertEqual(doc['edited_files'],tail.files)
+        more={'edited_files':{key:{'mode':0o644,'data':b64encode(b'additional edit').decode()}}}
+        tail.verify_export(more)
+        self.assertNotEqual(more['edited_files'],tail.files)
+        with self.assertRaisesRegex(ValueError,'checkpoint'):
+            tail.verify_export({'edited_files':{key:{'mode':0o644,'unchanged_sha256':'f'*64}}})
+
     def test_real_transcript_is_restored_once_per_request_with_tools_bound(self):
         tail = EditorTail.__new__(EditorTail)
         base = [{"role": "user", "content": "question"}]

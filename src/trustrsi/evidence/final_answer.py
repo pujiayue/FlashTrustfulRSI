@@ -98,6 +98,14 @@ class AnalysisFinalAnswer(_FinalAnswer):
             return encoded
         return witnessed
 
+    def verify_closed(self, path):
+        expected = {**self.receipt, 'mode':'lossless_json_string_encoding', 'new_model_calls':0}
+        native = json.loads((path/'result.json').read_bytes())['document']['native_result']
+        if (json.loads((path/'continued-final.json').read_bytes()) != expected
+                or native['stop_reason'] != 'completed'
+                or json.loads(native['answer']) != json.loads(self.response['choices'][0]['message']['content'])):
+            raise ValueError('Witnessed native finalization differs from its settled reply')
+
     @staticmethod
     def supports(original, native):
         return (original["editing"] is False and original.get("edit_inputs") is None

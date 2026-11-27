@@ -1,5 +1,6 @@
-"""Resume the remaining native editor turns after a rejected tool name and no disk changes."""
+"""Resume the remaining native editor turns after a rejected tool name."""
 
+import base64
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ def relocate(text, aliases):
 
 
 class EditorTail:
-    def __init__(self, run, name, original, document, calls):
+    def __init__(self, run, name, original, document, calls, *, sealed_checkout=False):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -66,14 +67,19 @@ class EditorTail:
         ):
             raise ValueError("Editor interruption has unresolved or unrelated requests")
         files = document["edited_files"]
-        if files.keys() != original["edit_inputs"].keys() or any(
-            v.get("unchanged_sha256") != original["edit_inputs"][k]["sha256"]
-            or v.get("mode") != original["edit_inputs"][k]["mode"]
-            for k, v in files.items()
-        ):
-            raise ValueError(
-                "Editor changed disk before interruption; restore its filesystem checkpoint first"
-            )
+        inputs = original['edit_inputs']
+        if files.keys() != inputs.keys():
+            raise ValueError('Editor checkpoint changed file membership')
+        self.files = files
+        self.edits = {}
+        for key, row in files.items():
+            unchanged = row.get('unchanged_sha256')
+            if row['mode'] != inputs[key]['mode'] or (unchanged is not None and unchanged != inputs[key]['sha256']):
+                raise ValueError('Editor checkpoint differs from source permissions or input')
+            if unchanged is None:
+                if not sealed_checkout or not inputs[key]['mode'] & 0o200:
+                    raise ValueError('Changed editor file requires a sealed writable checkpoint')
+                self.edits[key] = sha256(base64.b64decode(row['data'], validate=True)).hexdigest()
         self.first = json.loads(rows[0][2])
         self.request = json.loads(last[2])
         rejected = json.loads(last[3])["choices"][0]["message"].get("tool_calls", [])
@@ -89,10 +95,25 @@ class EditorTail:
             "interrupted_call": last[0],
             "prior_successful_calls": self.prior_turns,
             "last_request_sha256": sha256(last[2].encode()).hexdigest(),
-            "unchanged_files": len(files),
+            "unchanged_files": len(files)-len(self.edits),
+            "restored_file_hashes": self.edits,
             "remaining_native_turns": self.remaining,
         }
         self.aliases = {}
+
+    def restore(self, checkout):
+        if self.edits:
+            from trustrsi.legacy.native_container import apply_export
+            apply_export(checkout,{relocate(k,self.aliases):v for k,v in self.files.items()})
+
+    def verify_export(self, document):
+        for name, checksum in self.edits.items():
+            key = relocate(name,self.aliases)
+            row = document['edited_files'].get(key)
+            if row and 'unchanged_sha256' in row:
+                if row['unchanged_sha256'] != checksum:
+                    raise ValueError('Resumed editor changed its initial checkpoint')
+                document['edited_files'][key] = {'data':self.files[name]['data'],'mode':row['mode']}
 
     def bind(self, invoke, out):
         prefix = [
@@ -191,7 +212,18 @@ def extend_prefix(prefix, extension, recipe):
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
     inherited = set()
+    original_names = set(prefix.pending)
     for p in sorted((run / "invocations").iterdir()):
+        if (p/'continued-final.json').exists():
+            tail=prefix.tails.get(p.name)
+            if p.name in calls or not hasattr(tail,'verify_closed'):
+                raise ValueError('Unexpected intermediate final-answer witness')
+            tail.verify_closed(p)
+            del prefix.tails[p.name]
+            inherited.add(p.name)
+            prefix.extra[p.name]=run
+            prefix.pending[p.name]={name:digest(p/name) for name in ('input.json','result.json','process.json')}
+            continue
         reuse = p / "reused.json"
         if reuse.exists():
             witness = json.loads(reuse.read_bytes())
@@ -219,6 +251,7 @@ def extend_prefix(prefix, extension, recipe):
                 json.loads((p / "input.json").read_bytes()),
                 json.loads((p / "result.json").read_bytes())["document"],
                 states,
+                sealed_checkout=extension.get('editor_result_sha256')==digest(p/'result.json'),
             )
         prefix.extra[p.name] = run
         prefix.pending[p.name] = {
@@ -226,8 +259,15 @@ def extend_prefix(prefix, extension, recipe):
         }
     if (
         calls
-        or len(inherited) != len(prefix.pending) - len(prefix.extra)
+        or inherited != original_names
         or len(prefix.tails) != 1
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")
+    if hasattr(prefix, 'usage'):
+        from .invocation_prefix import settled_spend
+        n=len(ledger['calls'])
+        prefix.usage['requests']+=n
+        prefix.usage['input_tokens']+=ledger['accounted_input']
+        prefix.usage['output_tokens']+=ledger['accounted_output']
+        prefix.spent+=settled_spend(run,n)
     prefix.history = run

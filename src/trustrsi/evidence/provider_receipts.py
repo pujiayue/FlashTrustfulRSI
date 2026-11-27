@@ -1,6 +1,7 @@
 """Read-only operational evidence from official DeepSeek development ledgers."""
 
 from contextlib import closing
+from hashlib import sha256
 import json
 import sqlite3
 from urllib.parse import urlsplit
@@ -30,3 +31,21 @@ def official_provider_counts(run):
             ).fetchone())
         ledgers.append({'path': str(path), 'endpoint': identity['endpoint'], 'counts': counts, 'insufficient_balance': billing_blocked})
     return ledgers
+
+def settled(run, transport, endpoint):
+    """Yield original ordered requests and responses after checking provider identity and settlement."""
+    path = run/('provider-'+transport)/'deepseek-debug.sqlite3'
+    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        db.execute('BEGIN')
+        settings = json.loads(db.execute('select value from settings').fetchone()[0])
+        if settings['endpoint'] != endpoint:
+            raise ValueError('Unexpected original DeepSeek endpoint')
+        rows = db.execute('select call_id,status,request_hash,request,response,input_reported,output_reported '
+                          'from calls order by call_id')
+        for name, state, checksum, question, answer, input_tokens, output_tokens in rows:
+            if state != 'success' or sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:
+                raise ValueError('Unsettled or changed original provider call')
+            request, response = json.loads(question), json.loads(answer)
+            if request['model'] != 'deepseek-flash' or response['model'] != request['model'] or min(input_tokens,output_tokens)<0:
+                raise ValueError('Missing original model or usage')
+            yield name, request, response, input_tokens, output_tokens, checksum

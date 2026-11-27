@@ -124,3 +124,9 @@ ModularRSI 的 `worker.output_format: modular_json_envelope` 允许分析或审�
 `trustrsi compose plan` 会核对原算法、Harness、模型、镜像、训练文件、任务 ID 和选中快照。新题在加载时还要通过规范化题面去重。通过后才能在 `compose evaluate` 中计算要求独立留出的指标。追加留出调用单列，源任务完成数保持原值。若旧版在追加题上仍全错，SAGE 的条件退步率继续记录为空。
 
 AHE returns the last candidate it explicitly kept. The read-only TRUST and REUSE metrics accept its final `keep` when the completed native run returns the audited candidate, the audited parent matches, and the original decision receipt agrees. Intermediate branch admissions do not establish this relationship. A zero denominator stays undefined.
+
+For an interrupted SkillOpt × Pi run, the optional `invocation_prefix.repair_skill_path` recovery can replay original source executions and text-worker reflections, then give the original rejected merge and Pi's actual writable skill path to the same model. The native algorithm applies, scores and selects the resulting proposal. Previous calls count against the development budget.
+
+A sealed native MiniAgent editor interruption can be resumed after the provider rejects an undeclared tool. The continuation restores the transcript up to that rejection. A previously edited file can be restored only in a hash-pinned intermediate checkout with matching writable paths and permissions. The rejected tool is never executed.
+
+New SkillOpt development matrix recipes set `worker.skill_path_guidance: true`. Every native text-worker prompt, including patch consolidation, receives the target snapshot's own skill path patterns. For existing frozen recipes, this flag remains opt-in.

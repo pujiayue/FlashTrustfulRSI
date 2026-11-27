@@ -65,6 +65,17 @@ class SnapshotRuntimeTests(unittest.TestCase):
             self.assertEqual(plan['native_preflight']['model_requests'],0)
             self.assertEqual(plan['runtime_capabilities']['status'],'supported_by_bounded_runtime')
 
+    @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
+    def test_controlled_instruction_is_in_the_selected_native_snapshot(self):
+        from trustrsi.integrations.flashrsi import native_adapter
+        with tempfile.TemporaryDirectory() as temp:
+            for harness in (*sorted(CHAT_HARNESSES),'codex','miniagent','claude_code'):
+                seed=native_adapter.harnesses.create_seed(harness,Path(temp)/harness)
+                native_adapter.harnesses.append_instruction(harness,seed,'audit control marker')
+                snapshot=native_adapter.create_agent(harness,target_config(harness,seed,{})).snapshot
+                matches=[f for f in snapshot.files.values() if b'audit control marker' in f.content]
+                self.assertEqual(len(matches),1,harness)
+
     def test_adding_harness_does_not_claim_environment_tasks_supported(self):
         from types import SimpleNamespace
         for name in CHAT_HARNESSES:
