@@ -1,6 +1,7 @@
 """Observe native events and resolve accepted checkpoints without selecting them."""
 
 from contextlib import contextmanager
+import json
 import re
 from types import MethodType
 
@@ -39,6 +40,25 @@ class EventAdapter:
         finally:
             algorithm._record = original
             algorithm._run_dir = previous_directory
+
+    @staticmethod
+    def final_decisions(directory, events, parent, selected):
+        """AHE returns its last kept checkout directly. Other native runs use promote."""
+        decisions = [event for event in events if event.get('decision')]
+        promotions = [event for event in decisions if event['decision'].get('kind') == 'promote']
+        if promotions or not decisions:
+            return promotions
+        last = decisions[-1]
+        transition = last['decision']
+        if transition.get('kind') != 'keep' or transition.get('accepted') is not True:
+            return []
+        path = directory/'native-run.json'
+        if not path.is_file():
+            return []
+        run = json.loads(path.read_bytes())
+        if run.get('algorithm') == 'ahe' and (run.get('initial'), run.get('selected')) == (parent, selected):
+            return [last]
+        return []
 
     @staticmethod
     def commit_policy(events):

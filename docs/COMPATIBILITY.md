@@ -116,3 +116,11 @@ ModularRSI 的 `worker.output_format: modular_json_envelope` 允许分析或审�
 有些失败样例的证据本身就含有工具标记。MiniAgent 可能把分析报告里引用的标记当成待清理文本，导致一整条有效 JSON 被丢弃。只读分析或审查请求在禁用工具的最终回复阶段遇到这种情况时，适配器确认整条回复都符合对应 JSON 结构，只改变字符串的转义写法。JSON 解码后，证据引文、任务 ID 和建议逐字相同。原始官方回复留在账本，回执另存交付文本摘要。编辑请求和实际工具调用使用各自的原生流程。
 
 如果这个错误中断了已经结算的执行，恢复时从原回复取回 JSON，在原 MiniAgent 的最终交卷入口再读一次。读取既有回复不会新增模型调用；完成原生选版和各臂独立留出后，才计作完整组合通过。
+
+### 已训练版本追加开发留出题
+
+可以保留原算法的选版，只对新开发题执行初始版、选中版和独立无更新版。在冻结配方的 `frozen.source_run` 中填写原生作业的 `directory`，以及原 `manifest.json`、`result.json`、`trust/selection.json` 的 `manifest_sha256`、`result_sha256`、`selection_sha256`。同时绑定 `seed_dir` 和原始两版快照的文件与摘要。
+
+`trustrsi compose plan` 会核对原算法、Harness、模型、镜像、训练文件、任务 ID 和选中快照。新题在加载时还要通过规范化题面去重。通过后才能在 `compose evaluate` 中计算要求独立留出的指标。追加留出调用单列，源任务完成数保持原值。若旧版在追加题上仍全错，SAGE 的条件退步率继续记录为空。
+
+AHE returns the last candidate it explicitly kept. The read-only TRUST and REUSE metrics accept its final `keep` when the completed native run returns the audited candidate, the audited parent matches, and the original decision receipt agrees. Intermediate branch admissions do not establish this relationship. A zero denominator stays undefined.

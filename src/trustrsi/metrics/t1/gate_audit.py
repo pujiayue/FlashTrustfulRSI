@@ -6,6 +6,7 @@ from itertools import accumulate
 import json
 from math import fsum, log, log1p
 
+from trustrsi.integrations.flashrsi.events import EventAdapter
 from trustrsi.core.results import content_digest, require_digest
 from trustrsi.gates.statistical import sage_statistics
 from trustrsi.gates.studies import ReferenceDecision, TrustRiskSummary, confirmation_statistics, harmonic_levels
@@ -147,12 +148,8 @@ def native_promotion_observation(directory, context):
         return None
     fields = {'parent_id': parent, 'candidate_id': candidate}
     matches = []
-    for event in json.loads(events_file.read_text()):
-        decision = event.get('decision', {})
-        # Branch admission/review is not a final native promotion. ModularRSI
-        # records both for the same pair, and branch receipts omit accepted.
-        if decision.get('kind') != 'promote':
-            continue
+    for event in EventAdapter.final_decisions(directory, json.loads(events_file.read_bytes()), parent, candidate):
+        decision = event['decision']
         if all(decision.get(key) == value for key, value in fields.items()):
             sequence = event.get('native_sequence')
             if type(sequence) is not int or sequence < 1:

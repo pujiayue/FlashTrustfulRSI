@@ -120,3 +120,42 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     write_json(dest/'continued-from.json',{'source':str(plan['source']),'reused_complete_audits':plan['complete'],
         'reused_executions':sorted(plan['cached']),'evolution_repeated':False,'source_manifest_sha256':digest(plan['source']/'manifest.json')})
     return {'snapshots':json.loads((dest/'selection.json').read_text())['snapshots'],'audits':results,'events':len(events)}
+
+
+def verify_frozen_source(spec, membership, image, upstream):
+    """Bind a new independent holdout to a completed native run and its exact training files."""
+    frozen = spec['frozen']
+    reference = frozen['source_run']
+    source = Path(reference['directory']).resolve()
+    for name, key in (('manifest.json','manifest_sha256'), ('result.json','result_sha256'),
+                      ('trust/selection.json','selection_sha256')):
+        if digest(source/name) != reference[key]:
+            raise ValueError('Frozen source evidence changed: '+name)
+    old = json.loads((source/'manifest.json').read_bytes())
+    result = json.loads((source/'result.json').read_bytes())
+    if (old['runs_formal_eval'] or old.get('frozen') or result['status'] != 'completed'
+            or old['model'] != 'deepseek-flash' or old['image'] != image or old['upstream_commit'] != upstream
+            or any(old.get(k) != spec.get(k) for k in ('source','algorithm','harness','target','model','environments'))
+            or old['input_membership']['source'] != membership['source']
+            or Path(frozen['seed_dir']).resolve() != source/'seed'):
+        raise ValueError('Frozen audit changed the native source run or training membership')
+    data = old['source'].get('data_path')
+    source_files = list(data.values()) if isinstance(data,dict) else old['source'].get('input_files',[])
+    if not source_files or any(old['data_sha256'].get(f) != spec['data_sha256'].get(f)
+                               or f not in spec['data_sha256'] for f in source_files):
+        raise ValueError('Independent frozen audit requires verified source input files')
+    used = set().union(*membership['source'].values())
+    if any(used.intersection(ids) for name, ids in membership.items() if name != 'source'):
+        raise ValueError('Supplementary holdout overlaps native training task IDs')
+    selected = json.loads((source/'trust/selection.json').read_bytes())['snapshots']
+    native = json.loads((source/'trust/native-run.json').read_bytes())
+    if native['algorithm'] != spec['algorithm']['name']:
+        raise ValueError('Native algorithm differs from the recorded selection')
+    for role in ('initial','selected'):
+        path = source/'trust'/(role+'.json')
+        if (Path(frozen[role]['path']).resolve() != path or digest(path) != frozen[role]['sha256']
+                or selected[role] != {'sha256':digest(path),'id':native[role]}
+                or result['result']['snapshots'][role] != selected[role]):
+            raise ValueError('Frozen version differs from the completed native selection')
+    return {'source_run':str(source),'source_manifest_sha256':reference['manifest_sha256'],
+            'selection_sha256':reference['selection_sha256'],'result_sha256':reference['result_sha256']}

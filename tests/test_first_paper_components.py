@@ -68,6 +68,29 @@ class FirstBatchComponents(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'raw receipt differ'):
             metrics[-1].evaluate(context)
 
+    def test_ahe_keep_requires_the_returned_version_and_original_receipt(self):
+        from trustrsi.metrics.t1.gate_audit import native_promotion_observation
+        directory = self.services.directory
+        native = directory/'native'/'trajectories'
+        native.mkdir(parents=True)
+        parent, child = 'a'*64, 'b'*64
+        def rows(score):
+            return (NS(task=NS(task_id='q'), status='finished', metrics={'score': score}),)
+        ctx = AuditContext('heldout', NS(primary_metric='score'), rows(0), rows(1),
+                           {'initial':{'id':parent}, 'selected':{'id':child}},
+                           provenance={'source_split_checked':True})
+        keep = {'kind':'keep','accepted':True,'parent_id':parent,'candidate_id':child}
+        (directory/'events.json').write_text(json.dumps([{'native_sequence':1,'decision':keep}]))
+        raw = native/'00001-decision.json'
+        raw.write_text(json.dumps(keep))
+        for method, selected, expected in [('ahe',child,True),('ahe',parent,False),('gepa',child,False)]:
+            (directory/'native-run.json').write_text(json.dumps({'algorithm':method,'initial':parent,'selected':selected}))
+            self.assertEqual(native_promotion_observation(directory,ctx) is not None,expected)
+        (directory/'native-run.json').write_text(json.dumps({'algorithm':'ahe','initial':parent,'selected':child}))
+        raw.write_text(json.dumps({**keep,'accepted':False}))
+        with self.assertRaisesRegex(ValueError,'raw receipt differ'):
+            native_promotion_observation(directory,ctx)
+
     def test_pace_threshold_and_missingness(self):
         policy = self.plugin('pace-paired-decision', 'gate')
         verdict = policy.decide(self.review([(0, 1)] * 10))

@@ -104,8 +104,13 @@ async def execute(args):
         membership[audit['name']] = [task.task_id for task in splits['test']]
         capability_pools[audit['name']]=tuple(splits['test'])
     schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
+    frozen_source = None
+    if (spec.get('frozen') or {}).get('source_run'):
+        from trustrsi.protocols.recovery import verify_frozen_source
+        frozen_source = verify_frozen_source(spec, membership, args.image,
+                                             native_adapter.version(require_supported=True).commit)
     validate_session(evaluators, schedule, audit_benchmarks,
-                     independent_holdout=not spec.get('frozen'), algorithm=spec['algorithm']['name'])
+                     independent_holdout=not spec.get('frozen') or frozen_source is not None, algorithm=spec['algorithm']['name'])
     from trustrsi.composition_capabilities import runtime_capabilities
     from trustrsi.integrations.flashrsi.runtime.environments import PreparedEnvironments
     environments=PreparedEnvironments(spec.get('environments',[]),capability_pools,
@@ -151,6 +156,8 @@ async def execute(args):
             'resolved_worker':worker_spec,
             'native_preflight':checked, 'runtime_capabilities':capabilities,
             'execution_scope': 'native harness loops with explicitly prepared task environments; unknown environments fail before inference'}
+    if frozen_source:
+        plan['verified_frozen_source'] = frozen_source
     root = Path(args.root).resolve()
     version = native_adapter.version(require_supported=True)
     upstream = version.checkout
@@ -283,7 +290,7 @@ async def execute(args):
             write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
                         'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
             result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
-                                         cached_pairs=cached or None)
+                                         cached_pairs=cached or None, source_tasks=source_rows if frozen_source else None)
         else:
             if worker_spec['type']=='llm':
                 worker = bind_llm(harnesses.text_worker(
