@@ -153,6 +153,7 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 | Auditing the Product | `t1-claim-evidence` | 主张是否有版本、任务、轨迹、预算证据 | 报告组件；不输出虚构的可信总分 |
 | RSE-Bench | `rse-natural-noise-study` | 干净与四类自然噪声的对照、免疫差/适应差 | 学习确实接触变化后的记录；分组同起点同留出 |
 | PACE | `t1-pace-evidence` | log-e、阈值和越过位置 | 独立二元配对，仅回顾、不控制提交 |
+| GUARD | `guard-regret-audit` | 检查项遵守率、退步优先级、Soft-HURT 惩罚 | 同题同检查表的冻结轨迹，保留原生分 |
 | SAGE | `t1-sage-regression` | 胜负平、回归分母和单侧 p 值 | 独立二元配对 |
 | SGM | `t1-sgm-confirmation-bound` | 有界差的确认下界和 α | 被动统计；不启用跨轮风险分配 |
 | REUSE | `t1-reuse-false-promotions` | 真实晋级中独立审计没有改善的比例 | 实际晋级回执与相同候选的独立审计 |
@@ -213,6 +214,8 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 | 交互 | `tau2`, `tau3_banking`, `alfworld` | 可重置的会话/模拟环境和原生成功判定 |
 
 原生任务的开发配方在 `scripts/pjy_freeze_*.py`。BFCL 的 Claude Code 可用 `bfcl-native-runtime` 的 `claude_transport: mcp`，由运行时注册三个任务工具并保留原生调用上限。TravelPlanner 的 `travelplanner-native-runtime` 使用冻结的 `database_path` 与 `database_checksum`，目标完成行程后由独立的 DeepSeek Flash 会话转换格式，再交给 FlashRSI 原生约束判分。完整配方、分数与限制见 [PJY 组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
+
+SpreadsheetBench2 的开发配方需要 `pip install -e '.[spreadsheet]'` 和预先构建的 LibreOffice/UNO 判分容器。当前工作簿运行时提供 Debugging 的单元格值及公式编辑，交卷文件与原生分均保存。GUARD 的 [检查表输入和分母](docs/team/PJY_GUARD.md) 可用于配置只读审计。
 
 TrustRSI 新增的可信任务适配独立于上述原生注册表：
 

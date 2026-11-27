@@ -10,6 +10,7 @@ dependencies = ["PyYAML>=6,<7"]
 license = "Apache-2.0"
 [project.optional-dependencies]
 math = ["math-verify[antlr4_13_2]==0.9.0"]
+spreadsheet = ["harbor==0.23.0", "openpyxl==3.1.5"]
 
 [project.scripts]
 trustrsi = "trustrsi.cli:main"

@@ -208,7 +208,7 @@ class SpreadsheetBench2Environment:
             'python /tmp/tests/_verify.py >&2; cat /logs/verifier/reward.json'
         )
         result = json.loads(self.verifier.run(['sh', '-ec', command], name='ftrsi-sheet-grade',
-                                             workdir=work, timeout=180))
+                                             workdir=work, timeout=600))
         if (set(result) != {'reward', 'regression_accuracy', 'modification_accuracy'}
                 or any(type(value) not in (int, float) or not 0 <= value <= 1 for value in result.values())):
             raise ValueError('Invalid native SpreadsheetBench2 reward receipt')
@@ -223,6 +223,7 @@ class SpreadsheetBench2Environment:
         with TemporaryDirectory(prefix='trustrsi-sheet-') as temporary:
             working = Path(temporary)
             tools = WorkbookTools(path / 'environment/input.xlsx', working / 'output.xlsx', identity)
+            phase, evidence = 'harness', None
             try:
                 result = await run_with_tools(
                     agent, task.question.split('\n\nSpreadsheetBench2 task environment:', 1)[0], tools)
@@ -233,11 +234,11 @@ class SpreadsheetBench2Environment:
                     tools.submit()
                     handoff = 'finished_harness_edits'
                 submission = tools.output if tools.submitted else None
-                evidence = None
                 if submission:
                     store = ArtifactStore(self.directory / 'workbooks')
                     evidence = store.put(submission.read_bytes(), media_type=(
                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).to_dict()
+                phase = 'verifier'
                 rewards = await asyncio.to_thread(self._grade, path, submission, working / 'verifier')
                 event = {'type': 'HarborVerifier', 'task_id': task.task_id,
                          'task_checksum': identity['task_checksum'], 'snapshot_id': agent.snapshot.id,
@@ -262,6 +263,7 @@ class SpreadsheetBench2Environment:
                                metrics={**result.metrics, **rewards})
             except Exception as error:
                 write_json(receipt, {'status': 'failed', **identity, 'tools': tools.records,
+                                     'phase': phase, 'submission': evidence,
                                      'error_type': type(error).__name__})
                 raise
 

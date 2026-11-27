@@ -175,6 +175,9 @@ class BFCLEnvironment:
         # must read it even when the host creates private receipts with umask 077.
         for path in (native, *native.rglob('*')):
             path.chmod(0o755 if path.is_dir() else 0o644)
+        bridge = Path(work) / 'bridge.py'
+        shutil.copyfile(self.script, bridge)
+        bridge.chmod(0o644)
         name = f'trustrsi-bfcl-{uuid4().hex}'
         command = ['docker', 'run', '--pull=never', '--rm', '--interactive', '--name', name,
                    '--label', 'org.trustrsi.owner=TrustRSI', '--network=none', '--read-only',
@@ -182,7 +185,7 @@ class BFCLEnvironment:
                    '--cpus=1', '--memory=512m', '--pids-limit=64', '--log-driver=none',
                    '--tmpfs', '/tmp:rw,nosuid,nodev,size=32m', '--workdir', '/tmp']
         for source, target in ((native, '/native'), (Path(self.flashrsi_root)/'flashrsi', '/upstream/flashrsi'),
-                               (self.script, '/bridge.py')):
+                               (bridge, '/bridge.py')):
             command.extend(('--mount', f'type=bind,src={source},dst={target},readonly'))
         command.extend(('--entrypoint', 'python', self.image, '-I', '-B', '/bridge.py'))
 
