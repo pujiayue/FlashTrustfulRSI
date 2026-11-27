@@ -32,7 +32,10 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
     async def execute(role, repetition, snapshot):
         suffix = '' if repetition == 1 else f'-rep{repetition}'
         key = f'{spec.name}-{role}{suffix}'
-        cached = (cached_pairs or {}).get((spec.name, role))
+        cache = cached_pairs or {}
+        cached = cache.get((spec.name, role, repetition))
+        if cached is None and repetition == 1:
+            cached = cache.get((spec.name, role))
         if cached is not None:
             rows = tuple(cached)
             if any(row.status != 'finished' for row in rows):

@@ -3,7 +3,9 @@ import json
 import shutil
 from pathlib import Path
 
-from trustrsi.evidence.audit import load_audit_context
+from trustrsi.evidence.audit import load_audit_context, verified_executions
+from trustrsi.core.types import AuditSchedule
+from .frozen import execution_plan
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi import native_adapter, create_benchmark
 from trustrsi.provider import write_json
@@ -39,15 +41,26 @@ def inspect_sealed_run(binding, spec):
             raise ValueError('Unexpected snapshot role')
         snapshots[role]=native_adapter.snapshots.load_verified(trust/(role+'.json'),checksum=entry['sha256'],snapshot_id=entry['id'])
     if not {'initial','selected'}<=snapshots.keys():raise ValueError('Missing frozen selection')
-    complete=[]
+    complete=[]; cached={}
+    schedule=AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats':int(spec.get('frozen_control',False))}))
+    checkpoints={int(k[11:]):v for k,v in snapshots.items() if k.startswith('checkpoint-')}
+    expected={(role,rep) for role,count,_ in execution_plan(schedule,snapshots['initial'],snapshots['selected'],checkpoints)
+              for rep in range(1,count+1)}
     for audit in spec['audits']:
         name=audit['name']
         if (trust/(name+'-executions.json')).exists():
-            load_audit_context(trust,name,create_benchmark(audit['benchmark']))
-            complete.append(name)
+            _,_,verified,unfinished=verified_executions(trust,name,create_benchmark(audit['benchmark']))
+            observed={(e.role,e.repetition) for e in verified} | unfinished
+            if not {('initial',1),('selected',1)} <= observed or (
+                    (unfinished or 'audit_schedule' in spec) and observed != expected):
+                raise ValueError('Saved execution manifest differs from the sealed audit schedule')
+            if unfinished:
+                cached.update({(name,e.role,e.repetition):e.rows for e in verified})
+            else:
+                complete.append(name)
         elif any(trust.glob(name+'-*.json')):
             raise ValueError('Partial audit unit needs explicit receipt reconciliation: '+name)
-    return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers}
+    return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,'cached':cached}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -74,11 +87,12 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         else:
             from trustrsi.protocols.frozen import run_frozen_audit
             context=await run_frozen_audit(dest,audit,session.schedule,snapshots['initial'],snapshots['selected'],
-                frozen,checkpoints,target_factory,benchmark_factory(audit.benchmark),check_integrity,source_tasks=source_tasks)
+                frozen,checkpoints,target_factory,benchmark_factory(audit.benchmark),check_integrity,
+                cached_pairs=plan['cached'],source_tasks=source_tasks)
             results[audit.name]={item.name:item.evaluate(context) for item in session.evaluators}
             write_json(dest/(audit.name+'-evaluators.json'),results[audit.name])
     check_integrity()
     write_json(dest/'audit.json',results)
     write_json(dest/'continued-from.json',{'source':str(plan['source']),'reused_complete_audits':plan['complete'],
-        'evolution_repeated':False,'source_manifest_sha256':digest(plan['source']/'manifest.json')})
+        'reused_executions':sorted(plan['cached']),'evolution_repeated':False,'source_manifest_sha256':digest(plan['source']/'manifest.json')})
     return {'snapshots':json.loads((dest/'selection.json').read_text())['snapshots'],'audits':results,'events':len(events)}

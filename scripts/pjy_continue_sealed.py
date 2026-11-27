@@ -1,8 +1,7 @@
-"""Continue missing whole audits after a sealed selection, without rerunning RSI.
+"""Continue missing executions after a sealed selection, without rerunning RSI.
 
-Existing audit units and original native promotion receipts are verified and
-copied; their scores are recomputed. Pending calls or partial audit units stop
-before a provider is constructed. Use --execute only after reviewing the plan.
+Completed executions are matched by audit, role and repetition, then regraded.
+Unresolved calls or partial files without a sealed execution manifest stop recovery.
 """
 import argparse
 from hashlib import sha256

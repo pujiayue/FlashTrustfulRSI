@@ -106,7 +106,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         schedule=AuditSchedule(repeats=2,frozen_repeats=1)
         session=TrustSession(directory,evaluators=audit_plugins(['t1-transition'],directory),schedule=schedule)
         original=await session.evolve(algorithm,self.audits,target,create_benchmark)
-        spec={'model':'deepseek-flash','runs_formal_eval':False,
+        spec={'model':'deepseek-flash','runs_formal_eval':False,'audit_schedule':{'repeats':2,'frozen_repeats':1},
               'audits':[{'name':a.name,'benchmark':a.benchmark} for a in self.audits]}
         (source/'manifest.json').write_text(json.dumps(spec));(source/'status.json').write_text('{"status":"failed"}')
         (source/'deepseek-debug.sqlite3').touch()
@@ -123,6 +123,23 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with patch('trustrsi.deepseek_debug.ledger_status',return_value={**ledger,'calls':[{'state':'pending'}]}):
             with self.assertRaisesRegex(ValueError,'Reconcile'):
                 inspect_sealed_run(binding,spec)
+        # An interrupted second sample must not consume the first sample again.
+        receipt=directory/'transfer-executions.json'
+        records=json.loads(receipt.read_text())
+        missing=next(x for x in records['executions'] if (x['role'],x['repetition'])==('selected',2))
+        failed=directory/missing['evidence']
+        rows=json.loads(failed.read_text())
+        for row in rows:row.update(status='error',error_message='Interrupted test fixture')
+        failed.write_text(json.dumps(rows));missing['sha256']=digest(failed);receipt.write_text(json.dumps(records))
+        with patch('trustrsi.deepseek_debug.ledger_status',return_value=ledger):
+            reconciled=inspect_sealed_run(binding,spec)
+        calls=[]
+        def rerun(role):calls.append(role);return target(role)
+        dest=self.root/'recovered-repetition'
+        retry=TrustSession(dest,evaluators=audit_plugins(['t1-transition'],dest),schedule=schedule)
+        await resume_sealed_audits(retry,reconciled,self.audits,rerun,create_benchmark,algorithm.benchmark.train)
+        self.assertEqual(calls,['transfer-selected-rep2'])
+        self.assertEqual(sum(x['reused'] for x in json.loads((dest/receipt.name).read_text())['executions']),4)
         # Simulate a failure between complete audit units, without repeating the first.
         for path in directory.glob('transfer-*.json'):path.unlink()
         with patch('trustrsi.deepseek_debug.ledger_status',return_value=ledger):

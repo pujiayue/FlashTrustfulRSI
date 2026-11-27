@@ -10,8 +10,8 @@ from trustrsi.core.types import AuditContext, AuditExecution
 from trustrsi.integrations.flashrsi import native_adapter
 
 
-def load_audit_context(directory, audit, benchmark):
-    """Verify saved snapshot and trajectory hashes, membership and native scores."""
+def verified_executions(directory, audit, benchmark):
+    """Verify every record's identity and independently regrade completed executions."""
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', audit):
         raise ValueError('Invalid audit name')
     directory = Path(directory)
@@ -28,7 +28,7 @@ def load_audit_context(directory, audit, benchmark):
             path, checksum=record['sha256'], snapshot_id=record['id'],
             error_message='Saved snapshot checksum or identity mismatch',
         )
-    executions, primary, seen = [], {}, set()
+    executions, unfinished, seen = [], set(), set()
     for record in manifest['executions']:
         role, rep = record['role'], record['repetition']
         if role not in {*snapshots, 'frozen'} or type(rep) is not int or rep < 1 or (role, rep) in seen:
@@ -47,14 +47,25 @@ def load_audit_context(directory, audit, benchmark):
             if native_adapter.records.task_record(task) != data.pop('task'):
                 raise ValueError('Saved prompts, labels or task metadata differ from the native benchmark')
             rows.append(native_adapter.records.decode(data, task=task))
+        if any(row.status != 'finished' for row in rows):
+            if any(row.status == 'finished' for row in rows):
+                raise ValueError('Mixed task completion needs per-task reconciliation before retry')
+            unfinished.add((role,rep))
+            continue
         graded = tuple(benchmark.grade(tuple(rows)))
         if tuple(row.task for row in graded) != tasks or any(
-                row.status != 'finished' or row.metrics != native.metrics
-                for row, native in zip(rows, graded, strict=True)):
+                row.metrics != native.metrics for row, native in zip(rows, graded, strict=True)):
             raise ValueError('Saved audit is incomplete or native scores did not reproduce')
-        if rep == 1:
-            primary[role] = graded
         executions.append(AuditExecution(role, rep, snapshot_id, graded, filename, record['reused']))
+    return manifest, snapshots, executions, unfinished
+
+
+def load_audit_context(directory, audit, benchmark):
+    """Return a scoring context only when every saved execution is complete."""
+    manifest,snapshots,executions,unfinished=verified_executions(directory,audit,benchmark)
+    if unfinished:
+        raise ValueError('Saved audit is incomplete or native scores did not reproduce')
+    primary={entry.role: entry.rows for entry in executions if entry.repetition==1}
     if not {'initial', 'selected'} <= primary.keys():
         raise ValueError('Saved audit needs an initial and selected execution')
     controls = {'frozen': primary['frozen']} if 'frozen' in primary else {}
