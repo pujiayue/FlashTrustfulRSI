@@ -87,6 +87,13 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(transfer['transfer_only_completed'],1)
         self.assertEqual(next(c for c in cells if c['benchmark']=='hotpotqa' and c['harness']=='codex')['status'],'not_verified')
 
+    def test_frozen_evaluation_does_not_certify_an_optimizer_run(self):
+        inventory = {'algorithms': ['a'], 'benchmarks': ['b'], 'harnesses': ['h']}
+        evidence = {'algorithm':'a','harness':'h','source_benchmark':'b','audit_benchmarks':['b'],
+                    'state':{'status':'completed'},'online_verified':True,'frozen_evaluation_only':True,
+                    'batch':'x','job_id':'one'}
+        self.assertEqual(grid(inventory, [evidence])[0]['status'], 'not_verified')
+
     def test_completed_flag_without_online_calls_does_not_certify(self):
         inventory={'algorithms':['a'],'benchmarks':['b'],'harnesses':['h']}
         rows=grid(inventory,[{'algorithm':'a','harness':'h','source_benchmark':'b','audit_benchmarks':[],

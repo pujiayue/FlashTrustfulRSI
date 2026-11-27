@@ -1,6 +1,12 @@
 """Use FlashRSI's host-side SWE verifier with a scoped external patch producer."""
 
 from dataclasses import replace
+from difflib import unified_diff
+from textwrap import dedent, indent
+import ast
+import re
+
+from trustrsi.core.plugins import PluginSpec
 
 
 def verifier_revision():
@@ -42,3 +48,90 @@ async def score_patch(pinned, benchmark, task, response, patch, image, *, timeou
     if verdict.status != 'finished':
         raise RuntimeError(verdict.error_message)
     return verdict
+
+
+TASKS = {
+    'train': ('sympy__sympy-12096', 'sympy/core/function.py', 'Function', '_eval_evalf',
+              'sha256:660e7d92998f55c98443175b42fe6e4234ba788b4e1cda753384059edd7cc1b8'),
+    'test': ('sympy__sympy-13647', 'sympy/matrices/common.py', 'MatrixShaping', '_eval_col_insert',
+             'sha256:9d376ecba7f21d31215939c22ab7c14654972eb732021e021a7afe6fdacbb52b'),
+}
+
+
+def get_method(text, owner, method):
+    (cls,) = [item for item in ast.parse(text).body if isinstance(item, ast.ClassDef) and item.name == owner]
+    (fn,) = [item for item in cls.body if isinstance(item, ast.FunctionDef) and item.name == method]
+    if fn.decorator_list:
+        raise ValueError('The scoped repair only supports plain method definitions')
+    return fn
+
+
+def make_patch(text, location, fn, answer):
+    blocks = re.findall(r'^```(?:python)?[ \t]*\n(.*?)\n```[ \t]*$', answer, flags=re.S | re.M)
+    candidates = []
+    for body in blocks or [answer]:
+        replacement = dedent(body).strip()
+        try:
+            (item,) = ast.parse(replacement).body
+        except (SyntaxError, ValueError):
+            continue
+        if isinstance(item, ast.FunctionDef) and item.name == fn.name and not item.decorator_list:
+            candidates.append(replacement)
+    if len(candidates) != 1:
+        return ''
+    (replacement,) = candidates
+    lines = text.splitlines(keepends=True)
+    after = [*lines[:fn.lineno - 1], indent(replacement, ' ' * fn.col_offset) + '\n', *lines[fn.end_lineno:]]
+    ast.parse(''.join(after))
+    return ''.join(unified_diff(lines, ''.join(after).splitlines(keepends=True), f'a/{location}', f'b/{location}'))
+
+
+class LocalizedSympyEnvironment:
+    """Two pinned algebra repairs. The host alone sees tests and scoring labels."""
+
+    def __init__(self, services):
+        self.locations = {task_id: (location, owner, method, image)
+                          for task_id, location, owner, method, image in TASKS.values()}
+        self.tasks = {task.task_id: (task, bench) for bench in services.native_benchmarks
+                      if bench.name == 'swe_bench' for tasks in (bench.train, bench.dev, bench.test) for task in tasks}
+        self.task_environments = tuple(task.env for task, _ in self.tasks.values())
+
+    def prepare(self, tasks):
+        import subprocess
+        import sys
+        from flashrsi.integrations import _swe_grade
+        # The official helper runs isolated (-I) and cannot see a PYTHONPATH-only install.
+        checked = subprocess.run([sys.executable, '-I', '-c',
+                                  "import runpy,sys; runpy.run_path(sys.argv[1])['check']()", _swe_grade.__file__],
+                                 capture_output=True, timeout=20)
+        if checked.returncode:
+            raise ValueError('The isolated native scorer needs the pinned SWE-bench package in its interpreter')
+        for task in tasks:
+            if task.task_id not in self.locations:
+                raise ValueError('Localized SWE profile requires one of the two pinned SymPy algebra tasks')
+            expected = self.locations[task.task_id][-1]
+            actual = subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',task.env],
+                                             text=True,timeout=15).strip()
+            if actual != expected:
+                raise ValueError('Localized SymPy image changed')
+        return {'tasks': [t.task_id for t in tasks], 'verifier_revision': verifier_revision(), 'model_calls': 0}
+
+    async def run(self, agent, task):
+        prepared, benchmark = self.tasks[task.task_id]
+        if task != prepared:
+            raise ValueError('Localized repair task changed')
+        location, owner, method, expected = self.locations[task.task_id]
+        image, base = await frozen_source(task, location, expected)
+        fn = get_method(base, owner, method)
+        context = '\n'.join(base.splitlines()[fn.lineno-1:fn.end_lineno])
+        response = await agent.run(f'{task.question}\n\nRepair only {location}:{fn.name}. '
+                                   f'Return one complete replacement method in a Python code block.\n{context}')
+        if response.status != 'finished':
+            raise RuntimeError('Native harness did not finish the localized SymPy task')
+        patch = make_patch(base, location, fn, response.output)
+        return await score_patch(agent, benchmark, task, response, patch, image, timeout=180)
+
+
+SPEC = PluginSpec('swe-sympy-localized', 'environment', LocalizedSympyEnvironment,
+                  dimensions=('T1',), stages=('S4',), requires=('frozen_task_assets', 'utility_oracle'),
+                  scope='Native localized repair and SWE-bench verifier for two pinned SymPy algebra tasks')

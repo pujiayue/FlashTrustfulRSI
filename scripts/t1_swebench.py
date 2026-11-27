@@ -1,13 +1,9 @@
 """Grade localized repairs for two frozen, non-security SymPy development tasks."""
 
 import argparse
-import ast
 import asyncio
-from difflib import unified_diff
 import json
 from pathlib import Path
-import re
-from textwrap import dedent, indent
 
 from scripts.t1_pjy_live import StudyWorker, complete, provider_for
 from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, create_benchmark
@@ -17,40 +13,7 @@ from trustrsi.integrations.flashrsi import native_adapter, swe_bench
 from trustrsi.provider import write_json
 
 
-TASKS = {
-    'train': ('sympy__sympy-12096', 'sympy/core/function.py', 'Function', '_eval_evalf',
-              'sha256:660e7d92998f55c98443175b42fe6e4234ba788b4e1cda753384059edd7cc1b8'),
-    'test': ('sympy__sympy-13647', 'sympy/matrices/common.py', 'MatrixShaping', '_eval_col_insert',
-             'sha256:9d376ecba7f21d31215939c22ab7c14654972eb732021e021a7afe6fdacbb52b'),
-}
-
-
-def get_method(text, owner, method):
-    (cls,) = [item for item in ast.parse(text).body if isinstance(item, ast.ClassDef) and item.name == owner]
-    (fn,) = [item for item in cls.body if isinstance(item, ast.FunctionDef) and item.name == method]
-    if fn.decorator_list:
-        raise ValueError('The scoped repair only supports plain method definitions')
-    return fn
-
-
-def make_patch(text, location, fn, answer):
-    blocks = re.findall(r'^```(?:python)?[ \t]*\n(.*?)\n```[ \t]*$', answer, flags=re.S | re.M)
-    candidates = []
-    for body in blocks or [answer]:
-        replacement = dedent(body).strip()
-        try:
-            (item,) = ast.parse(replacement).body
-        except (SyntaxError, ValueError):
-            continue
-        if isinstance(item, ast.FunctionDef) and item.name == fn.name and not item.decorator_list:
-            candidates.append(replacement)
-    if len(candidates) != 1:
-        return ''
-    (replacement,) = candidates
-    lines = text.splitlines(keepends=True)
-    after = [*lines[:fn.lineno - 1], indent(replacement, ' ' * fn.col_offset) + '\n', *lines[fn.end_lineno:]]
-    ast.parse(''.join(after))
-    return ''.join(unified_diff(lines, ''.join(after).splitlines(keepends=True), f'a/{location}', f'b/{location}'))
+from trustrsi.integrations.flashrsi.swe_bench import TASKS, get_method, make_patch
 
 
 async def run(args):

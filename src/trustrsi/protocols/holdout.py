@@ -5,12 +5,9 @@ import hashlib
 
 def task_key(task):
     """Exact normalized prompt identity; benchmark-specific aliases may need review."""
-    from trustrsi.integrations.flashrsi.tau2 import scenario_identity
-
-    if identity := scenario_identity(task):
-        return identity
-    normalized = ' '.join(task.question.split()).casefold()
-    return hashlib.sha256(normalized.encode()).hexdigest()
+    from trustrsi.integrations.flashrsi.task_identity import native_scenario_identity
+    return native_scenario_identity(task) or hashlib.sha256(
+        ' '.join(task.question.split()).casefold().encode()).hexdigest()
 
 
 def validate_holdout(tasks, source_tasks=()):

@@ -46,20 +46,6 @@ def specs():
     yield livecode_environment_spec
     from trustrsi.integrations.finance import SPEC as finance_environment_spec
     yield finance_environment_spec
-    from trustrsi.integrations.flashrsi.alfworld import SPEC as alfworld_environment_spec
-    yield alfworld_environment_spec
-    from trustrsi.integrations.flashrsi.workbench import SPEC as workbench_environment_spec
-    yield workbench_environment_spec
-    from trustrsi.integrations.flashrsi.livemathbench import SPEC as livemathbench_environment_spec
-    yield livemathbench_environment_spec
-    from trustrsi.integrations.flashrsi.bfcl import SPEC as bfcl_environment_spec
-    yield bfcl_environment_spec
-    from trustrsi.integrations.flashrsi.travelplanner import SPEC as travelplanner_environment_spec
-    yield travelplanner_environment_spec
-    from trustrsi.integrations.flashrsi.spreadsheetbench2 import SPEC as spreadsheetbench2_environment_spec
-    yield spreadsheetbench2_environment_spec
-    from trustrsi.integrations.flashrsi.tau2 import SPEC as tau2_retail_environment_spec
-    from trustrsi.integrations.flashrsi.tau2 import BANKING_SPEC as tau3_banking_environment_spec
-    yield tau2_retail_environment_spec
-    yield tau3_banking_environment_spec
+    from trustrsi.integrations.flashrsi.runtime.environments import builtin_environments
+    yield from builtin_environments()
     yield from t1_specs()

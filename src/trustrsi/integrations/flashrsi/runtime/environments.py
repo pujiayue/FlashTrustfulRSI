@@ -4,6 +4,14 @@ from trustrsi.core.plugins import Services
 from trustrsi.core.registry import create_plugin
 
 
+def builtin_environments():
+    """Native task adapters use the same PluginSpec contract as external environments."""
+    from .. import alfworld, appworld, bfcl, livemathbench, officeqa, spreadsheetbench2
+    from .. import swe_bench, tau2, travelplanner, workbench
+    return (alfworld.SPEC, workbench.SPEC, livemathbench.SPEC, bfcl.SPEC, travelplanner.SPEC,
+            spreadsheetbench2.SPEC, tau2.SPEC, tau2.BANKING_SPEC, officeqa.SPEC, appworld.SPEC, swe_bench.SPEC)
+
+
 class PreparedEnvironments:
     def __init__(self, configs, pools, directory, *, native_benchmarks=()):
         self.bindings = {}

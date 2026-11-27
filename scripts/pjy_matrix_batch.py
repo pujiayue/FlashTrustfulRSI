@@ -20,6 +20,7 @@ from trustrsi.legacy.searchqa_deepseek_dev import DEV_OVERRIDES
 from trustrsi.integrations.flashrsi.runtime.recipes import modular_files
 from trustrsi.legacy.searchqa_formal import TEXT_METHODS
 from trustrsi.provider import write_json
+from trustrsi.evidence.provider_receipts import official_provider_counts
 
 
 def main():
@@ -132,10 +133,14 @@ def main():
         with (args.root/(ident+'.preflight.log')).open('w') as log:
             checked=subprocess.run(cmd+['--check-only'],stdout=log,stderr=subprocess.STDOUT)
         row={'job_id':ident,'preflight_exit':checked.returncode,'executed':False}
-        if checked.returncode==0 and args.execute:
+        if checked.returncode==0 and args.execute and not (args.root/'STOP').exists():
             with (args.root/(ident+'.log')).open('w') as log:
                 result=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
             row.update(executed=True,exit_code=result.returncode)
+            if result.returncode and any(v['insufficient_balance'] for v in official_provider_counts(directory)):
+                # Do not dispatch more cells against an account that returned a real 402.
+                (args.root/'STOP').touch(exist_ok=True)
+                row['provider_blocker']='official_deepseek_insufficient_balance'
         write_json(args.root/(ident+'.receipt.json'),row)
         return row
     # Invocation IDs are stable. A caller must inspect an interrupted provider

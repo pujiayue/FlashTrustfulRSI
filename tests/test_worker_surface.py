@@ -15,6 +15,7 @@ from trustrsi.integrations.flashrsi.workers import (
 class WorkerSurfaceTests(unittest.TestCase):
     def test_authoritative_leading_json_rejects_ambiguous_followup(self):
         self.assertEqual(modular_json_envelope('[]\n\nNo supported findings.', list), '[]')
+        self.assertEqual(modular_json_envelope('[]\n\nFirst reason.\n\nSecond reason.', list), '[]')
         original = '{"accept":false}'
         self.assertEqual(modular_json_envelope(original+'\r\n\r\nReason follows.', dict), original)
         for tail in ('\nNo blank line.', '\n\n{}', '\n\nUse [] instead.',

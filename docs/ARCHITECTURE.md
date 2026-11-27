@@ -115,8 +115,18 @@ flowchart LR
 |---|---|
 | `integrations/flashrsi.create_benchmark()` | 统一解析原生 Benchmark 与已登记的扩展 Benchmark。 |
 | `benchmarks.FixedSubset` | 继承上游 `Benchmark`，选取固定原生任务 ID，保留原生判分。 |
-| `metrics/t1.py` | 配对效果、二值退步、迁移、覆盖和开销，无需运行依赖。 |
+| `metrics/t1/` | 配对效果、二值退步、迁移、覆盖和开销，无需运行依赖。 |
 | `evidence/audit.py` | 校验保存的轨迹与快照，委托原生 Benchmark 重判。 |
 | `protocols/study.py` | 使用独立运行回执和预算回执做跨运行比较。 |
 
 配置及组件级边界见 [T1 使用说明](T1.md)。适配层各模块的关系、两个上游版本的实际差异及证据回放步骤见 [Phase 0–1 重构验收](FLASHRSI_ADAPTER_PHASE01.md)。
+
+### 开发小跑中三个可独立替换的部分
+
+| 要改什么 | 修改位置 | 怎样验证 |
+| --- | --- | --- |
+| 原生任务怎样运行和交卷 | 在 `integrations/flashrsi/` 加环境适配器。OfficeQA-Pro 提供语料检索，AppWorld 启动独立模拟世界，SymPy 小样本调用原生 SWE 评分器。每个环境提供 `PluginSpec(kind="environment")`、`prepare(tasks)` 和异步 `run(agent, task)`。 | 用固定的开发题核对来源和切分，保存交卷、原生分、快照和逐题轨迹。加入内置包时在 `runtime/environments.py::builtin_environments` 注册，也可从独立包通过 `trustrsi.plugins` 导出。 |
+| 某个 RSI 优化器如何读取模型输出 | 输出格式适配放在 `integrations/flashrsi/workers.py`。ModularRSI 仅在指定模式下读取回复开头唯一明确的 JSON 值，保留原文和规范化回执。 | 用失败原文重放，核对值及类型。存在第二个结构化结果时交给原生算法拒绝。 |
+| 一次结果能支持什么结论 | `experiments/reports/coverage.py` 分别记录源任务运行和冻结快照复评。`evidence/provider_receipts.py` 从官方账本提取成功、待核实和余额不足状态。 | 指标在封存轨迹上重新计算。原生分为零、统计分母为零、基础设施失败分别记录。官方 402 触发该开发批次停止领取新任务。 |
+
+上述路径均相对 `src/trustrsi/`。同一环境供不同 Harness 和优化器使用，评分规则仍由上游 Benchmark 定义。当前 SWE 插件的验收范围限两道预先定位的 SymPy 修复题。跨基准泛化需另有实际回执。

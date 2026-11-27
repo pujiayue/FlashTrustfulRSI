@@ -1,37 +1,41 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 最新快照 `report-v55`（2026-11-27）
+## 147 最新开发验收 · report-v59
 
-**664 / 3,367 格**完成源任务开发小跑，其中 **545 格**属于 FlashRSI 原生基准。另有 107 格待修、3 格运行中、2,574 格尚未验证及 19 格在当前原生配置下不适配。
+PJY 工作簿 60 个组件页、36,379 行，✅ 7,578，❌ 1,603，❓ 26,319，红字待集成 879。原生任务小跑与组件逐行验收分别计数。
 
-| 任务 | 147 实测结果 | 完整证据位置 |
-| --- | --- | --- |
-| SpreadsheetBench2 · ACE 原留出 | 初始两次原生分均为 0。原选中版交卷后判分超时，独立原生判分复算得到 0、未改区 100.00%、目标区 4.08%。同一提交的重判用时 31.81 秒，额外模型调用为 0。原配方的选中第二重复和独立无更新仍缺。 | `spreadsheet-ace-independent-regrade-v2/result.json`，指向原回执、提交、轨迹和哈希 |
-| GUARD · ACE × MiniAgent | 两份不同的封存快照在同一独立留出各执行一次。68 次官方调用成功。原生分 0 / 0，目标区 4.08% / 6.46%，检查表平均差与 Soft-HURT 均为 0。候选来自原进化归档，本次审计只读取。 | `spreadsheet-guard-ace-distinct-audit-v1/runs/dev-dsflash-compose-ace-guard-distinct/` |
-| GUARD · OPRO × Claude Code | 独立留出两臂每版两次，快照相同。原生分、检查表平均差和 Soft-HURT 均为 0。两种方法均通过冻结检查表接口。 | `spreadsheetbench2-guard-delivery-pilots-v1/runs/dev-dsflash-compose-opro-claude-code-234783f1/` |
-| BFCL · ModularRSI × MiniAgent | 32,768 输出窗的复跑耗满 440 次成功调用。执行了 26 次源调用和 18 次 Worker 调用入口，留出未启动，账本无 pending。 | `bfcl-native-modular-wide-retry-v2/runs/` |
-| LiveMathBench 扩展 | 本批 9 个已完成、1 个失败、1 个运行中。Arbor × Hermes 的失败来自容器时限。 | `livemath-native-remaining-v1/runs/` |
+统一源任务矩阵 672/3,367 格，含 FlashRSI 原生 552 格。冻结版本的补验单独关联源作业。
 
-### τ 文本任务
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。
 
-τ² Retail 冻结原生开发题 34、35 训练，16 选版，112 和 2 独立留出。初始、选中、独立无更新三臂使用同一留出题。源和审计任务目录独立。运行时核对原始题目、规则、工具数据库和模拟提示的哈希，并以原始用户场景校验题集隔离。用户模拟器和判分员通过不同账本调用官方 DeepSeek Flash，被测智能体使用原生 Harness。原生提前结束按其规定记 0，Judge 未执行会留原因。
+| 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
+|---|---|---:|---|---|---|
+| τ³ Banking · OPRO × MiniAgent | 完成 | 77 | initial.1=0，selected.1=0，frozen.1=0 | 三臂各取得一条独立裁判回执。initial 满足 0/1 项；selected 满足 0/1 项；frozen 满足 0/1 项 | `bank-sealed-grep-96-v2/runs/dev-dsflash-compose-bank-sealed-grep-96-v2/` |
+| SpreadsheetBench2 · ACE × MiniAgent | 完成 | 106 | initial.1=0，selected.1=0，frozen.1=0 | 初始、选中、无更新的目标区正确率分别为 3.74% / 0.00% / 0.34%。选中臂与先前已独立重判的第一次提交合计两次。 | `sheet-ace-sealed-controls-v2/runs/dev-dsflash-compose-sheet-ace-sealed-controls-v2/` |
+| BFCL · ModularRSI × MiniAgent | 完成 | 689 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 | 五模块，两道学习题合批，每题两次 rollout。保留原生合并和复核。 | `bfcl-modular-batch2-v4/runs/dev-dsflash-compose-bfcl-modular-batch2-v4/` |
+| AppWorld · OPRO × MiniAgent | 完成 | 133 | initial.1=0，selected.1=0，frozen.1=0 | 四个不同的 Spotify 开发场景。目标访问模拟 API，独立容器使用 AppWorld 0.1.3.post1 读取最终数据库判分。 | `appworld-spotify-native-v2/runs/dev-dsflash-compose-opro-miniagent-c77c0bd3/` |
+| SWE-bench · OPRO × MiniAgent | 完成 | 31 | initial.1=1，selected.1=1，frozen.1=1 | 源题来自已冻结的 EvoAgentBench 训练成员 12096，留出为 FlashRSI 开发题 13647。只覆盖指定 SymPy 方法的局部修补。 | `pjy-wave-sympy-v2/runs/dev-dsflash-compose-opro-miniagent-0e20ac8b/` |
+| OfficeQA-Pro · ace × miniagent | 完成 | 79 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=0，checkpoint-1.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-native-metrics-v1/runs/dev-dsflash-compose-ace-miniagent-42f9fe88/` |
+| OfficeQA-Pro · opro × miniagent | 完成 | 92 | initial.1=1，initial.2=1，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-native-metrics-v1/runs/dev-dsflash-compose-opro-miniagent-c2085dd6/` |
+| OfficeQA-Pro · opro × claude_code | 完成 | 142 | initial.1=1，initial.2=0，selected.1=0，selected.2=1，frozen.1=0，checkpoint-1.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `officeqa-claude-direct-tools-v2/runs/dev-dsflash-compose-opro-claude-code-1df11b2a/` |
+| OfficeQA-Pro · ace × claude_code | 失败 | 96 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 DeepSeek 官方账本返回 HTTP 402 Insufficient Balance。 | `pjy-wave-officeqa-ace-claude-v3/runs/dev-dsflash-compose-ace-claude-code-0b9872ba/` |
 
-τ³ Banking 使用作者原生 `grep_only` 检索作为开发配方。默认 `alltools` 在初始化时要求 OpenAI 向量服务，首次探针无模型调用。后续复验将模拟器工具操作限定为原生的单行文本协议。Banking 的源题和留出同样来自 FlashRSI 已发布开发切分。
+本版把 OfficeQA-Pro、AppWorld 和指定的 SWE-bench 开发题加入适用范围，工作簿行数也随之增加。每行按自己的任务、方法、Harness 和组件寻找证据。
 
-| 原生基准 × 方法 × Harness | 终态和成功调用 | 原生结果 | 作业目录 |
-| --- | --- | --- | --- |
-| tau2 × ace × miniagent | 完成，169 次 | initial 112=0、2=1；selected 112=0、2=1；frozen 112=0、2=0。留出裁判 2 次，原生提前终止跳过 1 次 | `tau2-retail-ace-v3/runs/dev-dsflash-compose-ace-miniagent-9cc1d2c8/` |
-| tau2 × opro × miniagent | 完成，212 次 | initial 112=0、2=1；selected 112=0、2=0；frozen 112=0、2=1。留出裁判 2 次，原生提前终止跳过 1 次 | `tau2-retail-opro-v2/runs/dev-dsflash-compose-opro-miniagent-49129baf/` |
-| tau3_banking × opro × miniagent | 完成，138 次 | initial task_102=0；selected task_102=0；frozen task_102=0。留出裁判 0 次，原生提前终止跳过 3 次 | `tau3-banking-online-v4/runs/dev-dsflash-compose-opro-miniagent-c2449e87/` |
+LiveMathBench 的失败中有 6 项在官方账本中返回 HTTP 402 余额不足，另外两项触及原生 Harness 时限。批次已结束，未派发项留在队列清单。本批次终态账本无 pending / transport_unknown 回执。充值后按状态表恢复，避免重复提交。
 
-本轮文件位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v55/`。本地两版 FlashRSI 各执行 312 项，301 通过、11 跳过。147 固定版执行 312 项，302 通过、10 跳过。模型均为 DeepSeek 官方 `deepseek-flash`，全部是开发小跑。PACE、SAGE、SGM、REUSE、TRUST 只有指标，SEABench 官方冻结标注继续列为外部阻塞。
+已用 19 个已完成作业的封存轨迹重算审计结果，共 19 个与原回执一致，额外模型调用为 0。最终代码在本地两版 FlashRSI 上各运行 316 项测试，每版 305 通过、11 跳过；147 固定版 306 通过、10 跳过。
 
-另有 12 个已封存作业重复调用原生判分和指标，全部与原结果一致，模型调用 0 次。Banking 的三臂原生评分都收齐，留出裁判还需取得一条实际执行回执。
+这批分数来自固定开发题。0 分表示原生评分器判错。完整提交、独立评分和可重放均已核实的组合可以通过接口验收。
 
-仍没有完整源任务格的原生基准为 appworld, browsecomp, deepsearchqa, deepswe, harvey_lab, hle, jobbench, officeqa_pro, swe_bench, swe_bench_pro, terminal_bench, widesearch。其它进度以逐组件工作簿中的组合证据为准。几组初始与选中版使用同一快照，分数差按独立执行波动记录。
+SpreadsheetBench2 旧作业仍保留原始超时状态。拼接回执逐项核对模型、Harness、目标配置、源题、留出题、上游提交、原始选版和快照哈希。Banking 单独注明步数从 32 调到 96。
 
-GUARD 已写入飞书浦嘉越页第 18 行，重开后逐格核对 A18:U18。跨方法小跑完成后已更新 R18，重新打开确认保留了最新的 ACE 和 OPRO 留出结果。
+其余原生基准的准备情况：先前 12 个缺首个源组合的基准中，11 个已核验官方开发分片和原生任务加载。HLE 不在该版准备清单中。Harvey LAB 原生双裁判要求 Claude/GPT 模型族。BrowseComp、DeepSearchQA、WideSearch 仍需匹配的检索环境和独立裁判；DeepSWE、SWE-bench Pro、Terminal-Bench 仍需逐任务隔离镜像和原生验证器；JobBench 仍需交卷与隔离评分器。
+
+PACE、SAGE、SGM、REUSE、TRUST 只计算指标。无实际晋级或空分母的结论保留原值和原因。所有在线调用均限定 DeepSeek 官方 deepseek-flash，正式实验未启动。
+
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v59/`。逐题留出及检查点的 88 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
