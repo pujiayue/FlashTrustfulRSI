@@ -19,6 +19,29 @@
 
 ## 新增执行环境
 
+### τ² Retail 与 τ³ Banking
+
+依赖单独安装在 `shared/pjy-matrix.wWJfRm/tau2-deps-v3/`。使用原生 τ 1.0.1，源码固定至 `fc0055dc4e0a316c3f83133267fbd6faaa770992`。147 本轮可复现的完整运行包为同一根目录下的 `repo-v62/`。原生 FlashRSI 代码仍由团队 checkout 提供，审计代码和已发布的开发切分分开。
+
+从个人工作树准备或检查配方，以下命令不调用模型：
+
+```bash
+s=/new_disk1/jiayue_pu/TrustRSI_team_dev/shared
+r="$s/pjy-matrix.wWJfRm"
+py="$s/pjy-release-closure.ideIkv/math-env/bin/python"
+export PYTHONPATH="$PWD/src:$s/TrustRSI/vendor/FlashRSI:$r/test-deps:$r/tau2-deps-v3"
+export LITELLM_LOCAL_MODEL_COST_MAP=True DO_NOT_TRACK=True
+out=$(mktemp -d "$s/trustrsi-retail.XXXXXX")
+"$py" scripts/pjy_freeze_tau2_retail.py \
+  --assets "$r/tau2-retail-assets-v1" --output "$out/retail" \
+  --base examples/quickstart/opro.json
+"$py" -m trustrsi compose plan --config "$out/retail/recipe.json" --root "$out"
+```
+
+Banking 将上述准备脚本替换为 `scripts/pjy_freeze_tau3_banking.py`，资产为 `$r/tau3-banking-dev-assets`。选择低成本原生 `grep_only` 检索，裁判与模拟用户仍使用官方模型。运行入口要求新作业目录，并分别生成代理、用户模拟和独立裁判账本。公开归档只传输出与回执哈希。验收快照及终态见 [PJY 组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。
+
+### 历史验收批次
+
 本轮快照为 `shared/pjy-matrix.wWJfRm/report-v54/`。SpreadsheetBench2 固定角色的原生配方在 `spreadsheet-dev-runtime-v1/`，UNO 镜像在 `spreadsheet-image-v1/`，额外 Python 依赖在独立的 `spreadsheet-deps-v1/`。工作簿与真实 Harness 轨迹保存在各作业目录。GUARD 接入与 tau² retail 数据核验见 [PJY 组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。
 
 最新验收见 `shared/pjy-matrix.wWJfRm/report-v51/`。BFCL Claude MCP 修复在 `bfcl-native-claude-mcp-v1/`，扩展在 `bfcl-native-claude-mcp-expansion-v2/`。LiveMathBench 的输出窗口复跑在 `livemath-native-wide-harness-retry-v1/`。TravelPlanner 数据和数据库在 `travelplanner-dev-v2/`，线上回执在 `travelplanner-native-pilots-v1/` 与 `travelplanner-native-expansion-v1/`。SpreadsheetBench2 冻结输入在 `spreadsheet-dev-v1/`，原生离线评分在 `spreadsheet-native-probe-v1/`。以上各批次位于同一证据根目录下。

@@ -138,7 +138,7 @@ async def execute(args):
             'budget_scope':'per transport token/request ceilings; shared accounting cap across transports',
             'accounting_cap_units':cap_units,
             'total_request_ceiling':budget.requests*(1 + (spec['harness'] in ('claude_code','codex'))
-                                                     + environments.uses_host_judge),
+                                                     + environments.uses_host_judge + environments.uses_host_simulator),
             'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
                                     + len(schedule.checkpoint_indices)),
             'native_runner_sha256': digest(runner_path), 'adapter_sha256': _composition_digest(),
@@ -186,10 +186,15 @@ async def execute(args):
         jobs = [args.job_id+'-chat', args.job_id+'-messages', args.job_id+'-responses']
         if environments.uses_host_judge:
             jobs.append(args.job_id+'-judge')
+        if environments.uses_host_simulator:
+            jobs.append(args.job_id+'-simulator')
         cash.register_jobs(jobs)
         provider = cash.provider(directory/'provider-chat', args.job_id+'-chat', budget=budget, timeout=180)
         judge_provider = (cash.provider(directory/'provider-judge', args.job_id+'-judge', budget=budget, timeout=180)
                           if environments.uses_host_judge else None)
+        simulator_provider = (
+            cash.provider(directory/'provider-simulator', args.job_id+'-simulator', budget=budget, timeout=180)
+            if environments.uses_host_simulator else None)
         messages_provider = (DeepSeekAnthropicProvider(directory/'provider-messages', args.job_id+'-messages',
                              budget, timeout=180, cash_scope=cash) if spec['harness']=='claude_code' else None)
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
@@ -200,7 +205,7 @@ async def execute(args):
                'max_tokens': budget.per_call_output}
 
         async def task_environment(agent, task):
-            return await environments.run(agent, task, host_judge=judge_provider)
+            return await environments.run(agent, task, host_judge=judge_provider, host_simulator=simulator_provider)
 
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
@@ -273,6 +278,8 @@ async def execute(args):
             ledgers['messages'] = messages_provider.summary()
         if judge_provider:
             ledgers['judge'] = judge_provider.summary()
+        if simulator_provider:
+            ledgers['simulator'] = simulator_provider.summary()
         if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):
             raise ValueError('Incomplete official inference receipts')
         outcome = audit_outcome(result['audits'])

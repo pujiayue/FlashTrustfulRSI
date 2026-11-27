@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import shutil
 from tarfile import open as open_archive
 
 from trustrsi.evidence.provenance import digest
@@ -16,7 +17,7 @@ ASSETS = {'dev.parquet': '9fe5624c5f72cad4c070a9e774f2fcc199a94c0bd60d68cff192eb
 DOMAIN = 'data/tau2/domains/retail'
 
 
-def freeze(assets, output):
+def freeze(assets, output, *, independent_judge=False):
     import pyarrow.parquet as pq
 
     if any(digest(assets / name) != expected for name, expected in ASSETS.items()):
@@ -37,9 +38,15 @@ def freeze(assets, output):
             (instructions / name).write_bytes(archive.extractfile(f'data/tau2/user_simulator/{name}').read())
     native = {row['id']: row for row in json.loads((domain / 'tasks.json').read_text())}
     cases = cohort[:4]
+    if independent_judge:
+        def has_judge(case):
+            fields = json.loads(case['task_json']).get('evaluation_criteria') or {}
+            return 'NL_ASSERTION' in fields.get('reward_basis', ()) and bool(fields.get('nl_assertions'))
+
+        cases.append(next(case for case in cohort[4:] if has_judge(case)))
     ids = [case['id'] for case in cases]
     standard = json.loads((domain / 'split_tasks.json').read_text())
-    if len(set(ids)) != 4 or not set(ids) <= set(standard['train']):
+    if len(set(ids)) != len(cases) or not set(ids) <= set(standard['train']):
         raise ValueError('tau² development selection must consist of distinct native train IDs')
     intent = set()
     for case in cases:
@@ -67,11 +74,65 @@ def freeze(assets, output):
         'cases': [{'task_id': task.task_id, 'checksum': task.metadata['task_checksum'],
                    'needs_judge': task.metadata['needs_judge']} for group in loaded.values() for task in group],
     })
+    return roles
+
+
+def compose_recipe(assets, output, base):
+    from trustrsi.experiments.configs.compose import load_spec, read_spec
+    from trustrsi.protocols.holdout import validate_holdout
+
+    raw = output / 'prepared'
+    output.mkdir(mode=0o700)
+    roles = freeze(assets, raw, independent_judge=True)
+    original = json.loads((raw / 'retail' / 'tasks.json').read_text())
+
+    def partition(name, splits):
+        directory = output / name
+        directory.mkdir(mode=0o700)
+        ids = [key for keys in splits.values() for key in keys]
+        for filename in ('db.json', 'policy.md'):
+            shutil.copyfile(raw / 'retail' / filename, directory / filename)
+        instructions = directory / 'user_simulator'
+        shutil.copytree(raw / 'user_simulator', instructions)
+        write_json(directory / 'tasks.json', [row for row in original if row['id'] in ids])
+        # All canary cases came from the upstream training split. Test here is
+        # the independent TrustRSI development role, not the upstream test.
+        write_json(directory / 'split_tasks.json', {'dev_canary': ids, 'train': ids, 'test': []})
+        return {'name': 'tau2', 'domain': 'retail', 'data_path': str(directory),
+                'task_split': 'dev_canary', '_prepared_splits': splits,
+                '_prepared_user_simulator': str(instructions),
+                'judge': {'llm': {'model_name': 'deepseek-flash'}},
+                'input_files': [str(path) for path in sorted(directory.rglob('*')) if path.is_file()]}
+
+    source = partition('source', {'train': roles['train'], 'dev': roles['dev']})
+    audit = partition('audit', {'test': roles['test']})
+    spec = read_spec(base)
+    for key in ('controlled_instruction', 'cached_audits', 'frozen', 'audit_schedule'):
+        spec.pop(key, None)
+    spec.update(source=source, audits=[{'name': 'heldout', 'benchmark': audit}], frozen_control=True,
+                evaluators=['native-paired-utility', 't1-transition'],
+                environments=[{'name': 'tau2-retail-native-runtime', 'max_steps': 32, 'timeout': 720}],
+                data_sha256={path: digest(Path(path)) for bench in (source, audit) for path in bench['input_files']},
+                development_provenance={'development_only': True, 'domain': 'retail', 'native_split': 'train',
+                                        'asset_sha256': ASSETS, 'roles': roles})
+    recipe = output / 'recipe.json'
+    write_json(recipe, spec)
+    load_spec(recipe)
+    source_bench, audit_bench = create_benchmark(source), create_benchmark(audit)
+    source_bench.load()
+    audit_bench.load()
+    validate_holdout(audit_bench.test, (*source_bench.train, *source_bench.dev))
+    if not any(task.metadata['needs_judge'] for task in audit_bench.test):
+        raise ValueError('No independent-judge case in the frozen audit')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--base', type=Path, help='Build an isolated developer composition from this recipe')
     args = parser.parse_args()
-    freeze(args.assets.resolve(), args.output.resolve())
+    if args.base:
+        compose_recipe(args.assets.resolve(), args.output.resolve(), args.base.resolve())
+    else:
+        freeze(args.assets.resolve(), args.output.resolve())

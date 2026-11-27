@@ -15,10 +15,12 @@ SpreadsheetBench2 的开发配方先使用工作簿交卷、真实单元格修�
 
 ## 验收
 
-147 的 OPRO × Claude Code 已完成独立留出，分母为 1 个任务，初始与选中各执行两次。平均涨分、Soft-HURT 惩罚均为 0 个百分点，同次原生通过分为 0。ACE 在独立续跑。详见 [PJY 组合验收](PJY_COMBINATION_ACCEPTANCE.md)。
+147 的 OPRO × Claude Code 已完成独立留出，分母为 1 个任务，初始与选中各执行两次。两臂快照相同，平均涨分与 Soft-HURT 惩罚均为 0 个百分点，原生通过分均为 0。
+
+ACE × MiniAgent 使用原生进化留下的不同初始版与候选版，在相同独立留出题各执行一次。68 次官方调用成功，两个工作簿经原生判分的通过分均为 0，目标区准确率为 4.08% 和 6.46%，平均检查表涨分与 Soft-HURT 惩罚均为 0 个百分点。第二个快照是原作业保存的候选，原生选择仍保留父版。验收对象是只读检查表及其计算。详见 [PJY 组合验收](PJY_COMBINATION_ACCEPTANCE.md)。
 
 - 公式测试覆盖 1→0、0→0、1→1、拒绝候选诊断、严格噪声阈值、错配和缺失。
 - 在 147 用官方 DeepSeek Flash 对 OPRO 与 ACE 的冻结开发配方分别核对检查表哈希、逐条判定、原生分与全部轨迹。
 - 原论文完整的语义审查、候选池、规则范围修复和晋级机制另行验收。
 
-飞书目标为 [TrustRSI 分工与进展记录 · 浦嘉越](https://dcnlu47cuxtl.feishu.cn/wiki/FTgTw6Ni8iv54AkqDwhc2Srtnyg?sheet=f67686)。本次浏览器编辑后重新打开未读回写入，完整 21 列条目保存在交付的 TSV。
+已在 [TrustRSI 分工与进展记录 · 浦嘉越](https://dcnlu47cuxtl.feishu.cn/wiki/FTgTw6Ni8iv54AkqDwhc2Srtnyg?sheet=f67686) 写入 GUARD 第 18 行，重开后逐格核对了 A18:U18。飞书末次留出描述记录的是写入当时的状态。更新后的 ACE 证据见本页。

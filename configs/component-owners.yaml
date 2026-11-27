@@ -66,6 +66,7 @@ worksheet_batch:
   - REUSE
   - TRUST
   - DTap
+  - GUARD
   qky:
   - T2 · E02 Your Agent May Misevolve
   - T2 · E03 SEABench

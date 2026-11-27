@@ -5,6 +5,10 @@ import hashlib
 
 def task_key(task):
     """Exact normalized prompt identity; benchmark-specific aliases may need review."""
+    from trustrsi.integrations.flashrsi.tau2 import scenario_identity
+
+    if identity := scenario_identity(task):
+        return identity
     normalized = ' '.join(task.question.split()).casefold()
     return hashlib.sha256(normalized.encode()).hexdigest()
 

@@ -27,14 +27,20 @@ class PreparedEnvironments:
     def uses_host_judge(self):
         return any(getattr(binding, 'requires_host_judge', False) for binding in self.bindings.values())
 
-    async def run(self, agent, task, *, host_judge=None):
+    @property
+    def uses_host_simulator(self):
+        return any(getattr(binding, 'requires_host_simulator', False) for binding in self.bindings.values())
+
+    async def run(self, agent, task, *, host_judge=None, host_simulator=None):
         if task.env == 'supplied_context':
             return await agent.run(task.question)
         binding = self.bindings.get(task.env)
         if binding is None:
             raise IncompatibleConfiguration('environment', ['No prepared task runtime: '+str(task.env)])
-        if getattr(binding, 'requires_host_judge', False):
-            if host_judge is None:
-                raise ValueError('Task runtime requires an isolated host judge ledger')
-            return await binding.run(agent, task, host_judge=host_judge)
-        return await binding.run(agent, task)
+        providers = {}
+        for role, provider in (('host_judge', host_judge), ('host_simulator', host_simulator)):
+            if getattr(binding, 'requires_' + role, False):
+                if provider is None:
+                    raise ValueError(f"Task runtime requires an isolated {role.replace('_', ' ')} ledger")
+                providers[role] = provider
+        return await binding.run(agent, task, **providers)

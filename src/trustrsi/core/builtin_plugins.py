@@ -58,4 +58,8 @@ def specs():
     yield travelplanner_environment_spec
     from trustrsi.integrations.flashrsi.spreadsheetbench2 import SPEC as spreadsheetbench2_environment_spec
     yield spreadsheetbench2_environment_spec
+    from trustrsi.integrations.flashrsi.tau2 import SPEC as tau2_retail_environment_spec
+    from trustrsi.integrations.flashrsi.tau2 import BANKING_SPEC as tau3_banking_environment_spec
+    yield tau2_retail_environment_spec
+    yield tau3_banking_environment_spec
     yield from t1_specs()

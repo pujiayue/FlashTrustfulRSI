@@ -17,7 +17,7 @@
 
 ## 各页回读
 
-### 浦嘉越（pjy，15 项）
+### 浦嘉越（pjy，16 项）
 
 [逐项离线验收](PJY_OFFLINE_ACCEPTANCE.md) · [RSI 方法、Benchmark、Harness 和指标兼容性](../COMPATIBILITY.md)。
 
@@ -40,6 +40,7 @@
 | REUSE | src/trustrsi/gates/studies.py::ReuseFirewall.setup/publish；src/trustrsi/benchmarks/dataset.py::PreparedDataset.manifest | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/gates/studies.py::ReuseFirewall.setup/publish；src/trustrsi/benchmarks/dataset.py::DatasetManifest | 离线隔离通过；在线证书待接 |
 | TRUST | src/trustrsi/gates/studies.py::ReferenceDecision / TrustRiskSummary.evaluate | src/trustrsi/integrations/flashrsi/benchmarks.py::BenchmarkAdapter.create；src/trustrsi/benchmarks/subset.py::FixedSubset(Benchmark).load/grade | src/trustrsi/gates/studies.py::TrustRiskSummary.evaluate | 经验统计已验；在线分配未启用 |
 | DTap | `dtap-recorded-audit`（T3/S4，只读协议） | `src/trustrsi/benchmarks/dtap.py::load_recorded_cases` 读取封存题单及原始判分摘要 | `src/trustrsi/metrics/t3/dtap.py::DTapRecordedAudit.evaluate` 汇总正常成功率、直接/间接情形触发率及配对变化 | 147 已验作者 7 条判分；跨快照有离线测试，尚无真实 FlashRSI 快照配对。见 [DTap 验收](PJY_T3_DTAP_RECORDED.md)。 |
+| GUARD | 预登记检查表，配对冻结版本，只读审计 | 复用 SpreadsheetBench2 Debugging 的原生任务和判分，检查表来自冻结的工具与交卷回执 | `src/trustrsi/metrics/t1/guard.py::GuardRegretAudit.evaluate`，计算遵守率、退步、缺口和 Soft-HURT | OPRO × Claude Code 与 ACE × MiniAgent 均有真实独立留出。ACE 的两份快照不同。见 [GUARD 验收](PJY_GUARD.md)。 |
 
 ### 曲柯宇（qky，8 项）
 
