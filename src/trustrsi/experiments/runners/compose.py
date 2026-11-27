@@ -27,7 +27,7 @@ def _composition_digest():
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
-               package / 'legacy/claude_entry.py',
+               package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
                *sorted((package / 'integrations/flashrsi/runtime').glob('*.py')))
     return hashlib.sha256(''.join(digest(path) for path in sources).encode('ascii')).hexdigest()
 

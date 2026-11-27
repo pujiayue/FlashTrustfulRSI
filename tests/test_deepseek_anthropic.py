@@ -11,6 +11,26 @@ from trustrsi.transport import ReplayConflict, TransportError
 
 
 class AnthropicTransportTests(unittest.TestCase):
+    def test_pagination_notice_keeps_read_tool_order_and_privilege(self):
+        notice = (
+            '[Truncated: PARTIAL view — /tmp/flashrsi-claude-code-abc/state/projects/'
+            'example/session.jsonl: showing lines 1-27 of 34 total (25997 tokens, cap 25000). '
+            'Call Read with offset=28 limit=27 for the next page, or Grep to find a specific '
+            'section. Do NOT answer from this page alone if the answer may be further in the file.]'
+            '\n\n<total_tokens>123 tokens left</total_tokens>'
+        )
+        assistant = {'role': 'assistant', 'content': [{'type': 'tool_use', 'name': 'Read', 'id': 'r1'}]}
+        tool = {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'r1', 'content': 'page'}]}
+        rows = [{'role': 'user', 'content': 'question'}, assistant, tool, {'role': 'system', 'content': notice}]
+        translated = normalize_native_messages({'messages': rows})
+        self.assertEqual(translated['system'], [])
+        self.assertEqual(translated['messages'][-1]['content'][0]['content'], 'page\n\n'+notice)
+        self.assertEqual(tool['content'][0]['content'], 'page')
+        for invalid in ({**assistant, 'content': [{'type': 'tool_use', 'name': 'Grep', 'id': 'r1'}]},
+                        {**assistant, 'content': [{'type': 'tool_use', 'name': 'Read', 'id': 'r2'}]}):
+            with self.assertRaisesRegex(ValueError, 'late native system'):
+                normalize_native_messages({'messages': [rows[0], invalid, tool, rows[-1]]})
+
     def test_native_system_control_normalization(self):
         native={'system':'instructions','messages':[{'role':'user','content':'question'},
             {'role':'assistant','content':'tool response'},

@@ -83,11 +83,40 @@ def stream_message(message):
     return ''.join(f'event: {name}\ndata: {json.dumps(value,ensure_ascii=False)}\n\n' for name,value in events).encode()
 
 
+_READ_PAGE_NOTICE = re.compile(
+    r'\[Truncated: PARTIAL view — /tmp/flashrsi-claude-code-[\w-]+/state/projects/'
+    r'[\w.-]+/[\w-]+\.jsonl: showing lines \d+-\d+ of \d+ total '
+    r'\(\d+ tokens, cap \d+\)\. Call Read with offset=\d+ limit=\d+ for the next page, '
+    r'or Grep to find a specific section\. Do NOT answer from this page alone if the answer '
+    r'may be further in the file\.\](?:\n\n<total_tokens>\d+ tokens left</total_tokens>)?'
+)
+
+
+def attach_native_read_notice(messages, notice):
+    if len(messages) < 2 or not _READ_PAGE_NOTICE.fullmatch(notice):
+        return False
+    call, observation = messages[-2:]
+    if call.get('role') != 'assistant' or observation.get('role') != 'user':
+        return False
+    replies = observation.get('content')
+    calls = call.get('content')
+    if (not isinstance(replies, list) or len(replies) != 1 or not isinstance(calls, list)
+            or replies[0].get('type') != 'tool_result' or not isinstance(replies[0].get('content'), str)):
+        return False
+    reply = replies[0]
+    if not any(part.get('type') == 'tool_use' and part.get('name') == 'Read'
+               and part.get('id') and part['id'] == reply.get('tool_use_id') for part in calls):
+        return False
+    messages[-1] = {**observation, 'content': [{**reply, 'content': reply['content'] + '\n\n' + notice}]}
+    return True
+
+
 def normalize_native_messages(body):
     """Move initial native environment system rows to the vendor system field.
 
     The pinned SDK CLI emits initial environment context after its first user
-    row. A later system intervention after an assistant reply is not supported.
+    row. The Read pagination notice stays attached to its matching tool result.
+    Unrecognized late system messages are rejected.
     Original and normalized bodies are retained as distinct artifacts.
     """
     body = dict(body)
@@ -102,6 +131,8 @@ def normalize_native_messages(body):
                 '# Environment\nYou have been invoked in the following environment:') or
                 re.fullmatch(r'<total_tokens>\d+ tokens left</total_tokens>',content))
             if seen_assistant and not known_control:
+                if isinstance(content, str) and attach_native_read_notice(messages, content):
+                    continue
                 raise ValueError('A late native system intervention requires a separate adapter')
             blocks = [{'type':'text','text':content}] if isinstance(content,str) else content
             if not isinstance(blocks,list) or any(block.get('type')!='text' for block in blocks):
