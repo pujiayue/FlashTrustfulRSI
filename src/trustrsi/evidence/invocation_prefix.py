@@ -152,6 +152,10 @@ class InvocationPrefix:
             },
         )
 
+    def original_location(self, name):
+        origin = self.extra.get(name, self.source)
+        return origin, origin / "invocations" / name
+
     def take(self, output, payload):
         """Return an authenticated native document or allow a genuinely new call."""
         if output.name in self.used or output.name in self.restored_turns:
@@ -163,8 +167,7 @@ class InvocationPrefix:
                     f"Native execution diverged before the prefix ended at {output.name}"
                 )
             return None
-        origin = self.extra.get(output.name, self.source)
-        original = origin / "invocations" / output.name
+        origin, original = self.original_location(output.name)
         if any(digest(original / f) != checksum for f, checksum in hashes.items()):
             raise ValueError(
                 f"Original invocation changed during replay: {output.name}"

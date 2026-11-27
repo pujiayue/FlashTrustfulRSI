@@ -168,11 +168,22 @@ async def execute(args):
             'remaining_requests':budget.requests,'remaining_input_tokens':budget.input_tokens,
             'remaining_output_tokens':budget.output_tokens}
     prefix = None
+    codex_prefix = None
     if spec.get('invocation_prefix'):
         if frozen_only or spec.get('cached_audits'):
             raise ValueError('Invocation prefix applies to source evolution only')
         from trustrsi.evidence.invocation_prefix import InvocationPrefix
-        prefix = InvocationPrefix(spec['invocation_prefix'], spec, args.image, version.commit)
+        binding = spec['invocation_prefix']
+        if 'reconstruction' in binding:
+            from trustrsi.evidence.codex_prefix import CodexSourcePrefix
+            codex_prefix = prefix = CodexSourcePrefix(binding, spec, args.image, version.commit)
+            budget = prefix.remaining_budget(budget)
+            cap_units -= prefix.spent
+            if cap_units <= 0 or min(budget.requests, budget.input_tokens, budget.output_tokens) <= 0:
+                raise ValueError('Original development budget is exhausted')
+            plan['replayed_usage'] = {**prefix.usage, 'accounted_units': prefix.spent}
+        else:
+            prefix = InvocationPrefix(binding, spec, args.image, version.commit)
     if args.image:
         from trustrsi.integrations.flashrsi.runtime.validation import preflight_native_image
         if spec['harness']=='codex' and spec.get('target',{}).get('container_sandbox') is not True:
@@ -223,7 +234,7 @@ async def execute(args):
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
         responses_provider = (DeepSeekResponsesProvider(directory/'provider-responses',args.job_id+'-responses',
                               budget,timeout=180,cash_scope=cash) if spec['harness']=='codex' else None)
-        wire = SearchQAFlashTransport(provider)
+        wire = SearchQAFlashTransport(codex_prefix.worker_transport(provider) if codex_prefix else provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
 
