@@ -104,10 +104,9 @@ class InvocationPrefix:
         ):
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
-        if editor_repair or skill_path:
-            self.usage = dict(requests=len(ledger['calls']), input_tokens=ledger['accounted_input'],
-                              output_tokens=ledger['accounted_output'])
-            self.spent = settled_spend(self.source, self.usage['requests'])
+        self.usage = dict(requests=len(ledger['calls']), input_tokens=ledger['accounted_input'],
+                          output_tokens=ledger['accounted_output'])
+        self.spent = settled_spend(self.source,self.usage['requests'])
         if skill_path:
             from .worker_path import SkillPathFeedback
             from trustrsi.integrations.flashrsi import native_adapter
@@ -169,9 +168,6 @@ class InvocationPrefix:
             finalizer = AnalysisFinalAnswer if old["algorithm"]["name"] == "modular_rsi" else EditorFinalAnswer
             self.tails[terminal] = finalizer(self.source, terminal, count)
             if finalizer is AnalysisFinalAnswer:
-                self.usage = dict(requests=len(ledger["calls"]), input_tokens=ledger["accounted_input"],
-                                  output_tokens=ledger["accounted_output"])
-                self.spent = settled_spend(self.source, self.usage['requests'])
                 if binding.get("failed_final_attempt"):
                     attempt = binding["failed_final_attempt"]
                     prior = Path(attempt["directory"]).resolve()

@@ -54,10 +54,15 @@ class InvocationPrefixTests(unittest.TestCase):
             ledger = {
                 "model": "deepseek-flash",
                 "endpoint": "https://api.deepseek.com/chat/completions",
+                "accounted_input": 20, "accounted_output": 3,
                 "calls": [{"state": "success", "call_id": name + "-1"}],
             }
-            with patch("trustrsi.deepseek_debug.ledger_status", return_value=ledger):
+            with (patch("trustrsi.deepseek_debug.ledger_status", return_value=ledger),
+                  patch("trustrsi.evidence.invocation_prefix.settled_spend", return_value=99) as spent):
                 prefix = InvocationPrefix(binding, recipe, "image", "code")
+            spent.assert_called_once_with(source,1)
+            self.assertEqual(prefix.usage,{'requests':1,'input_tokens':20,'output_tokens':3})
+            self.assertEqual(prefix.spent,99)
             relocated = {
                 **request,
                 "config": {"source_dir": str(target / "worker-seed")},
