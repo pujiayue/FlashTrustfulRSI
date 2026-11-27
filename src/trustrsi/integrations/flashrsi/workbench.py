@@ -64,6 +64,10 @@ class WorkBenchTools(ToolOverlay):
                 raise ValueError('WorkBench typed catalog needs native tool schemas')
             self.schemas = self.claude_schemas
             self.system_prompt = self.claude_prompt
+        if identity.get('report_remaining_calls'):
+            hint = ' Each tool reply gives the remaining task-tool budget. When it reaches zero, return your final answer.'
+            self.system_prompt += hint
+            self.claude_prompt += hint
 
     def call(self, body):
         if set(body) == {'name', 'arguments'} and body['name'] in self.claude_names:
@@ -97,6 +101,8 @@ class WorkBenchTools(ToolOverlay):
                 raise
             # Native tool errors are legitimate observations; transport failures are not scores.
             self.records.append({'type': 'WorkBenchTool', 'request': args, 'response': response})
+            if self.identity.get('report_remaining_calls'):
+                return {**response, 'remaining_task_tool_calls': self.max_calls - len(self.records)}
             return response
 
 
@@ -111,6 +117,8 @@ class WorkBenchEnvironment:
         self.max_calls = self.config.get('max_tool_calls', 48)
         if type(self.max_calls) is not int or self.max_calls < 1:
             raise ValueError('WorkBench max_tool_calls must be a positive integer')
+        if type(self.config.get('report_remaining_calls', False)) is not bool:
+            raise ValueError('WorkBench report_remaining_calls must be boolean')
         self.claude_transport = self.config.get('claude_transport', 'shell')
         if self.claude_transport not in ('shell', 'mcp'):
             raise ValueError('WorkBench claude_transport must be shell or mcp')
@@ -183,6 +191,8 @@ class WorkBenchEnvironment:
                          'claude_transport': self.claude_transport,
                          'tool_catalog': self.tool_catalog,
                          'native_files': dict(self.config['native_files'])}
+        if self.config.get('report_remaining_calls'):
+            self.identity['report_remaining_calls'] = True
         # Fail before any model call if native dependencies or databases cannot load.
         for benchmark in {id(b): b for b in self.tasks.values()}.values():
             with TemporaryDirectory(prefix='trustrsi-workbench-preflight-') as temp:

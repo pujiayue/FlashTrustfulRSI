@@ -226,6 +226,8 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 
 原生任务的开发配方在 `scripts/pjy_freeze_*.py`。BFCL 的 Claude Code 可用 `bfcl-native-runtime` 的 `claude_transport: mcp`，由运行时注册三个任务工具并保留原生调用上限。TravelPlanner 的 `travelplanner-native-runtime` 使用冻结的 `database_path` 与 `database_checksum`，目标完成行程后由独立的 DeepSeek Flash 会话转换格式，再交给 FlashRSI 原生约束判分。完整配方、分数与限制见 [PJY 组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
 
+WorkBench 开发配方可在环境配置中设置 `report_remaining_calls: true`，让模型在每条工具回复中看到剩余次数。各臂沿用同一上限。原生工具返回值独立留档，最终由原版判分器检查实际操作及副作用。
+
 SpreadsheetBench2 的开发配方需要 `pip install -e '.[spreadsheet]'` 和预先构建的 LibreOffice/UNO 判分容器。当前工作簿运行时提供 Debugging 的单元格值及公式编辑，交卷文件与原生分均保存。GUARD 的 [检查表输入和分母](docs/team/PJY_GUARD.md) 可用于配置只读审计。
 
 TrustRSI 新增的可信任务适配独立于上述原生注册表：

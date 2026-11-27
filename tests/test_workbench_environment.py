@@ -57,6 +57,16 @@ class ProcessAndToolTests(unittest.TestCase):
         session.request.assert_called_once()
         self.assertEqual(len(tools.records), 1)
 
+    def test_optional_feedback_preserves_native_response_limit_and_grader_boundary(self):
+        session = NS(initial={'tools':'calendar.list_events'}, request=Mock(return_value={'result':[]}))
+        tools = WorkBenchTools(session, {'report_remaining_calls':True}, max_calls=1)
+        call = {'name':'workbench_call','arguments':{'tool_name':'calendar.list_events','arguments':{}}}
+        self.assertEqual(tools.call(call), {'result':[], 'remaining_task_tool_calls':0})
+        self.assertEqual(tools.records[0]['response'], {'result':[]})
+        self.assertIn('error', tools.call(call))
+        session.request.assert_called_once()
+        self.assertIn('final answer', tools.claude_prompt)
+
     def test_claude_catalog_maps_native_tools_and_rejects_invented_parameters(self):
         session = NS(initial={'tools': 'calendar.list_events'}, request=Mock(return_value={'result': []}))
         tool = {'name': 'calendar.list_events', 'description': 'List events.',
