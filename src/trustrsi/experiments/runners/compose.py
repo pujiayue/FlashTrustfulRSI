@@ -150,6 +150,12 @@ async def execute(args):
     upstream = version.checkout
     plan['upstream_commit'] = version.commit
     plan['upstream_checkout'] = str(upstream)
+    prefix = None
+    if spec.get('invocation_prefix'):
+        if frozen_only or spec.get('cached_audits'):
+            raise ValueError('Invocation prefix applies to source evolution only')
+        from trustrsi.evidence.invocation_prefix import InvocationPrefix
+        prefix = InvocationPrefix(spec['invocation_prefix'], spec, args.image, version.commit)
     if args.image:
         from trustrsi.integrations.flashrsi.runtime.validation import preflight_native_image
         if spec['harness']=='codex' and spec.get('target',{}).get('container_sandbox') is not True:
@@ -216,7 +222,8 @@ async def execute(args):
                     provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
-                    provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
+                    provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
+                    prefix=prefix if role=='source' else None)
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug)
@@ -261,16 +268,18 @@ async def execute(args):
                             'max_turns':worker_spec.get('max_turns',22),'timeout':worker_spec.get('timeout',1200),
                             'llm':{**llm,'llm_max_retries':1}}
                 worker = bind_miniagent(native_adapter.create_agent('miniagent', settings),image=worker_spec['image'],
-                         provider=wire,artifact_dir=directory/'invocations',role='worker')
+                         provider=wire,artifact_dir=directory/'invocations',role='worker',prefix=prefix)
             if output_format!='native':
                 from trustrsi.integrations.flashrsi.workers import bind_modular_json_suffix
                 worker=bind_modular_json_suffix(worker,directory/'worker-normalizations',
-                                                envelope=output_format=='modular_json_envelope')
+                                                envelope=output_format=='modular_json_envelope', replay_contract=prefix is not None)
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
                 target=target('source'), worker=worker, benchmark=benchmark(spec['source']),
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
+            if prefix is not None:
+                prefix.verify_history(directory/'trust')
         ledgers = {**{('source:'+key):value for key,value in (resume_plan['ledgers'] if resume_plan else {}).items()},
                    'chat': provider.summary()}
         if responses_provider:

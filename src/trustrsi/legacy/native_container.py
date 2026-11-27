@@ -114,7 +114,7 @@ def apply_export(directory,files):
         target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data);target.chmod(mode)
 
 
-def bind_miniagent(agent,*,image,provider,artifact_dir,role):
+def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
     from flashrsi.core import Trajectory
     if agent.config['llm'].get('api_key')!='no-secret' or agent.config['llm'].get('base_url')!='http://model-gateway/v1':
         raise ValueError('Container config must use the credential-free local gateway')
@@ -130,10 +130,12 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
         environment=environment_context.get() if environment_context is not None else None
         if environment is not None and working_dir is not None:raise ValueError('Task environments cannot be exposed to an editing worker')
         frozen={'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':dict(instance.config),'editing':working_dir is not None,'edit_inputs':edit_inputs}
-        if working_dir is not None:frozen['editor_constraints']=EDIT_LIMITS
+        if working_dir is not None:frozen['editor_constraints']=prefix.editor_instruction if prefix else EDIT_LIMITS
         if environment is not None:frozen['environment']=environment.identity
         signature=hashlib.sha256(json.dumps(frozen,sort_keys=True,default=dict).encode()).hexdigest()
         cached=out/'result.json'
+        if prefix is not None:
+            prefix.take(out, frozen)
         if cached.exists():
             if environment is not None:raise ValueError('Stateful simulator invocations require a fresh isolated episode; do not replay response-only caches')
             stored=json.loads(cached.read_text())
@@ -149,6 +151,9 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
                 request={'question':prompt,'llm_config':dict(config['llm']),'web_config':dict(config.get('web',{})),
                     'max_turns':config.get('max_turns',10),'editing':working_dir is not None,'debug_llm_io':False}
                 if environment is not None:request['environment_tools_only']=True
+                tail = prefix.tails.get(call) if prefix is not None else None
+                if tail is not None:
+                    request['max_turns'] = tail.remaining
                 guidance=[config.get('_worker_system_prompt'), frozen.get('editor_constraints')]
                 if any(guidance):request['system_prompt_append']='\n'.join(x for x in guidance if x)
                 write_json(bundle/'request.json',request);shutil.copyfile(Path(__file__).with_name('native_entry.py'),bundle/'entry.py')
@@ -158,7 +163,8 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role):
                     if path.is_file() and path.is_relative_to(bundle/'edit') and not original_mode&stat.S_IWUSR:
                         mode&=~0o222
                     path.chmod(mode)
-                with InferenceSocket(root/'model.sock',provider.invoke,call,model=config['llm']['model_name'],
+                invoke = tail.bind(provider.invoke,out) if tail else provider.invoke
+                with InferenceSocket(root/'model.sock',invoke,call,model=config['llm']['model_name'],
                                      tool_handler=environment.call if environment is not None else None) as server:
                     sandbox=NativeSandbox(image=image,model_socket=root/'model.sock')
                     result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-native-'+call,

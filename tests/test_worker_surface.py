@@ -37,6 +37,21 @@ class WorkerSurfaceTests(unittest.TestCase):
         nested='Explanation\n[\n {"task_ids": ["a"], "change": "example [x]"}\n]'
         self.assertEqual(json.loads(unique_json_suffix(nested,list)),json.loads(nested.split('\n',1)[1]))
 
+    def test_prefix_only_asks_again_for_an_ambiguous_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for raw, calls in [('Explanation.\n[]', 1), ('[{"target":"x"}]', 2), ('[]\n\n{"note":"no evidence"}', 2),
+                               (chr(96)*3+'\n[]\n'+chr(96)*3, 1)]:
+                @dataclass
+                class Result:
+                    output: str
+                    status: str = 'finished'
+                original = AsyncMock(side_effect=[Result(raw),Result('[]')])
+                worker = NS(_run=original)
+                bind_modular_json_suffix(worker, tmp, envelope=True, replay_contract=True)
+                value = asyncio.run(worker._run('[ModularRSI: analyze]'))
+                self.assertIn(value.output, ('[]',raw))
+                self.assertEqual(original.await_count, calls)
+
     def test_editing_other_methods_and_original_decision_are_preserved(self):
         @dataclass
         class Result:

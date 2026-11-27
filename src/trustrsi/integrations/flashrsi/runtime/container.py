@@ -15,7 +15,7 @@ from . import SNAPSHOT_HARNESSES, prompt_with_tool_contract
 from .validation import infrastructure_issues,preflight_native_image
 
 
-def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role):
+def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role, prefix=None):
     from flashrsi.core import Trajectory
 
     llm = agent.config['llm']
@@ -29,6 +29,16 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         raise ValueError('Codex Linux execution requires explicit target.container_sandbox=true; isolation is enforced by the dedicated Docker runner')
     preflight_native_image(image,agent.name)
     sequence = 0
+
+    def checked_trajectory(instance, document):
+        expected = {n: sha256(v.content).hexdigest() for n, v in instance.snapshot.files.items()}
+        if document['usage'].get('trustrsi_materialized_files') != expected:
+            raise ValueError('Selected snapshot resources were not materialized exactly')
+        if infrastructure_issues(document):
+            raise RuntimeError('Native tool environment failed: '+str(infrastructure_issues(document)))
+        if document['status'] != 'finished':
+            raise RuntimeError('Native trajectory failed: ' + str(document.get('error_message'))[:1500])
+        return Trajectory(**document)
 
     def execute(instance, prompt, working_dir):
         nonlocal sequence
@@ -54,6 +64,10 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             payload['original_prompt'] = original_prompt
         if environment is not None:
             payload['environment'] = environment.identity
+        if prefix is not None:
+            cached = prefix.take(output, payload)
+            if cached is not None:
+                return checked_trajectory(instance, cached)
         write_json(output / 'input.json', payload)
         with tempfile.TemporaryDirectory(prefix='trustrsi-harness-') as tmp:
             root = Path(tmp)
@@ -89,14 +103,7 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         document = json.loads(result.stdout)
         write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
                                             'document': document})
-        expected = {n: sha256(v.content).hexdigest() for n, v in instance.snapshot.files.items()}
-        if document['usage'].get('trustrsi_materialized_files') != expected:
-            raise ValueError('Selected snapshot resources were not materialized exactly')
-        if infrastructure_issues(document):
-            raise RuntimeError('Native tool environment failed: '+str(infrastructure_issues(document)))
-        if document['status'] != 'finished':
-            raise RuntimeError('Native trajectory failed: ' + str(document.get('error_message'))[:1500])
-        return Trajectory(**document)
+        return checked_trajectory(instance, document)
 
     async def run(instance, prompt, working_dir=None):
         task = asyncio.create_task(asyncio.to_thread(execute, instance, prompt, working_dir))

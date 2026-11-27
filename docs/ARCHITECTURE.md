@@ -153,3 +153,13 @@ flowchart LR
 | `environments[].judge_max_tokens` | LiveMathBench 独立裁判的单次输出上限。默认 4096，与全局单次输出预算取较小值。截断时记录失败。 | 环境预检、裁判请求账本及逐题裁判回执。 |
 
 同一开发配方可用 `scripts/pjy_matrix_batch.py --seed` 指定上游算法实际使用的种子。为每个种子建立独立批次。用 `scripts/pjy_repeatability_report.py --batches 批次一 批次二 --output 结果.json` 比较完整重跑。它逐项核对模型回执、起点、开发留出题、镜像、代码和预算，报告均值、样本标准差、极差及逐次证据。可选种子须由对应原生算法支持。
+
+### 原生选版前中断时如何续跑
+
+2WikiMultiHopQA 的 ModularRSI 开发配方使用 `invocation_prefix` 关联失败作业的目录和原始 manifest 哈希。`evidence/invocation_prefix.py` 核对官方账本、每次原生执行的输入、快照、编辑前的文件、进程回执和输出。相同调用只复用一次，每次在新目录留下 `reused.json`。独立留出始终新跑。
+
+FlashRSI 仍按原顺序演化模块、验证候选、选择版本。MiniAgent 和目标 Harness 只在运行一条调用时查询历史回执。`integrations/flashrsi/workers.py` 单独处理分析与评审回复的 JSON 表示，两个候选 JSON 值会触发一次新的模型答复。任务 ID、可编辑文件和接纳判断仍由原生算法校验。已经结束选版的作业走原有的 `protocols/recovery.py`。
+
+如果续跑中的编辑器返回未声明的工具名，`evidence/editor_tail.py` 只在账本有确定拒绝回执、编辑器的全部文件与调用前逐个相同、原回合数仍有余额时恢复。它把已完成的对话交给同一模型，沿用原工具清单和剩余回合数。原生临时分支目录按模块和文件哈希核对。新作业保留 `continued-turn.json`，可追溯中断请求、已用回合和恢复后的真实模型调用。
+
+开发入口为 `python scripts/pjy_continue_sealed.py --source-run 原失败目录 --root 全新批次目录 --job-id 开发作业名`。默认只预检。确认已有回执后，加 `--execute` 才调用模型。源作业已有选版时自动走留出续跑；在选版前中断时走原生调用重放。若第一次续跑遇到上述编辑器中断，保留原来的 `--source-run`，另传 `--interrupted-continuation 中断的续跑目录`。

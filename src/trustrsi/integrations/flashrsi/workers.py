@@ -55,7 +55,24 @@ def modular_json_envelope(text, expected_type):
     return stripped[:end]
 
 
-def bind_modular_json_suffix(worker, directory, *, envelope=False):
+def _has_native_fields(text, expected):
+    # Use the same outer fence rule as FlashRSI's ModularRSI parser.
+    opening, newline, body = text.strip().partition('\n')
+    fence = chr(96) * 3
+    if newline and opening.strip() in (fence, fence + 'json') and body.endswith(fence):
+        text = body[:-3].strip()
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return False
+    if type(value) is not expected:
+        return False
+    if expected is list:
+        return all(isinstance(item, dict) and set(item) == {'target','task_ids','rationale','change'} for item in value)
+    return set(value) == {'accept','reason'}
+
+
+def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False):
     original=worker._run;sequence=0;directory=Path(directory)
 
     async def run(instance,prompt,working_dir=None):
@@ -66,13 +83,30 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False):
             return await original(prompt,working_dir)
         sent = prompt
         if envelope:
-            sent += ('\n\nOutput exactly one JSON value. Put any explanation inside the schema only. '
-                     'Escape quotation marks, backslashes and newlines within string values, including quoted code. '
-                     'The decoded evidence must still match the source. The JSON is the sole authoritative payload.')
+            sent += '\n\nOutput exactly one JSON value. Put any explanation inside the schema only. '
+            if not replay_contract:
+                sent += ('Escape quotation marks, backslashes and newlines within string values, including quoted code. '
+                         'The decoded evidence must still match the source. ')
+            sent += 'The JSON is the sole authoritative payload.'
         result=await original(sent,working_dir)
         if result.status!='finished':return result
         output=(modular_json_envelope(result.output,expected) if envelope
                 else unique_json_suffix(result.output,expected))
+        if replay_contract:
+            output = unique_json_suffix(output, expected)
+            if not _has_native_fields(output, expected):
+                sequence += 1
+                required = ('target, task_ids, rationale, change for every finding' if expected is list
+                            else 'accept and reason for the review')
+                write_json(directory/f'{sequence:06d}-retry.json', {
+                    'marker':marker,'original_output':result.output,'reason':'Ambiguous JSON or missing required fields',
+                    'action':'Request a fresh answer for this native step'})
+                retry = await original(
+                    sent + '\nReturn exactly one JSON value with all required fields: ' + required
+                    + '. No commentary, extra note object or code fences.', working_dir)
+
+                # Native schema and semantic checks still apply to the fresh answer.
+                return retry
         if output==result.output:return result
         sequence+=1;directory.mkdir(parents=True,exist_ok=True)
         record={'adapter':'modular-json-envelope-v2' if envelope else 'modular-json-suffix-v1',
