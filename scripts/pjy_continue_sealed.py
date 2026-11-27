@@ -20,11 +20,15 @@ def main():
     parser.add_argument('--root',type=Path,required=True)
     parser.add_argument('--job-id',required=True)
     parser.add_argument('--execute',action='store_true')
+    parser.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     args=parser.parse_args();source=args.source_run.resolve()
     spec=json.loads((source/'manifest.json').read_text())
     spec['resume_from']={'directory':str(source),**{name+'_sha256':sha256(
         (source/('manifest.json' if name=='manifest' else 'trust/'+name+'.json')).read_bytes()).hexdigest()
         for name in ('manifest','selection','events')}}
+    if args.reconciled_index:
+        index=args.reconciled_index.resolve()
+        spec['resume_from']['reconciled_index']={'path':str(index),'sha256':sha256(index.read_bytes()).hexdigest()}
     plan=inspect_sealed_run(spec['resume_from'],spec)
     args.root.mkdir(parents=True,exist_ok=False)
     config=args.root/'recipe.json';write_json(config,spec)

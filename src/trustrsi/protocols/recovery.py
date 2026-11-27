@@ -3,7 +3,7 @@ import json
 import shutil
 from pathlib import Path
 
-from trustrsi.evidence.audit import load_audit_context, verified_executions
+from trustrsi.evidence.audit import load_audit_context, load_reconciled_manifests, verified_executions
 from trustrsi.core.types import AuditSchedule
 from .frozen import execution_plan
 from trustrsi.evidence.provenance import digest
@@ -46,20 +46,31 @@ def inspect_sealed_run(binding, spec):
     checkpoints={int(k[11:]):v for k,v in snapshots.items() if k.startswith('checkpoint-')}
     expected={(role,rep) for role,count,_ in execution_plan(schedule,snapshots['initial'],snapshots['selected'],checkpoints)
               for rep in range(1,count+1)}
+    reconciled = load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']])
     for audit in spec['audits']:
-        name=audit['name']
-        if (trust/(name+'-executions.json')).exists():
-            _,_,verified,unfinished=verified_executions(trust,name,create_benchmark(audit['benchmark']))
-            observed={(e.role,e.repetition) for e in verified} | unfinished
-            if not {('initial',1),('selected',1)} <= observed or (
-                    (unfinished or 'audit_schedule' in spec) and observed != expected):
-                raise ValueError('Saved execution manifest differs from the sealed audit schedule')
-            if unfinished:
-                cached.update({(name,e.role,e.repetition):e.rows for e in verified})
-            else:
-                complete.append(name)
-        elif any(trust.glob(name+'-*.json')):
-            raise ValueError('Partial audit unit needs explicit receipt reconciliation: '+name)
+        name = audit['name']
+        restored_manifest = reconciled.get(name)
+        if restored_manifest is None and not (trust / f'{name}-executions.json').exists():
+            if any(trust.glob(f'{name}-*.json')):
+                raise ValueError('Partial audit unit needs explicit receipt reconciliation: '+name)
+            continue
+
+        _, _, verified, unfinished = verified_executions(
+            trust, name, create_benchmark(audit['benchmark']), manifest=restored_manifest
+        )
+        observed = {(e.role, e.repetition) for e in verified} | unfinished
+        if restored_manifest is not None:
+            if unfinished or not observed <= expected:
+                raise ValueError('Reconciliation contains an invalid execution')
+        elif not {('initial', 1), ('selected', 1)} <= observed or (
+            (unfinished or 'audit_schedule' in spec) and observed != expected
+        ):
+            raise ValueError('Saved execution manifest differs from the sealed audit schedule')
+
+        if restored_manifest is not None or unfinished:
+            cached.update({(name, e.role, e.repetition): e.rows for e in verified})
+        else:
+            complete.append(name)
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,'cached':cached}
 
 

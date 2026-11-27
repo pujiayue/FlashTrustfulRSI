@@ -128,6 +128,7 @@ flowchart LR
 | 原生任务怎样运行和交卷 | 在 `integrations/flashrsi/` 加环境适配器。OfficeQA-Pro 提供语料检索，AppWorld 启动独立模拟世界，SymPy 小样本调用原生 SWE 评分器。每个环境提供 `PluginSpec(kind="environment")`、`prepare(tasks)` 和异步 `run(agent, task)`。 | 用固定的开发题核对来源和切分，保存交卷、原生分、快照和逐题轨迹。加入内置包时在 `runtime/environments.py::builtin_environments` 注册，也可从独立包通过 `trustrsi.plugins` 导出。 |
 | 某个 RSI 优化器如何读取模型输出 | 输出格式适配放在 `integrations/flashrsi/workers.py`。ModularRSI 仅在指定模式下读取回复开头唯一明确的 JSON 值，保留原文和规范化回执。 | 用失败原文重放，核对值及类型。存在第二个结构化结果时交给原生算法拒绝。 |
 | 中断后怎样续跑 | `protocols/recovery.py` 按审计名、角色和重复序号核对已封存的执行，校验快照、题目、轨迹哈希并原生重判。完整的执行直接复用，缺少完成回执的执行单独补跑。存在未结请求或同一次执行内只有部分题完成时，先核账。 |
+| 历史作业缺少最终回执清单时怎样复用 | BFCL 的独立诊断脚本 `scripts/pjy_reconcile_bfcl.py` 核对每次原生调用、工具响应和裁判输出，生成独立索引。公共续跑接口 `--reconciled-index` 校验索引和每份原始见证的哈希，要求已落盘的执行全部且唯一对应，再交给原生判分器复核。原始回执保留在原目录。 |
 | 一次结果能支持什么结论 | `experiments/reports/coverage.py` 分别记录源任务运行和冻结快照复评。`evidence/provider_receipts.py` 从官方账本提取成功、待核实和余额不足状态。 | 指标在封存轨迹上重新计算。原生分为零、统计分母为零、基础设施失败分别记录。官方 402 触发该开发批次停止领取新任务。 |
 
 上述路径均相对 `src/trustrsi/`。同一环境供不同 Harness 和优化器使用，评分规则仍由上游 Benchmark 定义。当前 SWE 插件的验收范围限两道预先定位的 SymPy 修复题。跨基准泛化需另有实际回执。

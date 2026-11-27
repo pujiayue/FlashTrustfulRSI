@@ -12,6 +12,43 @@ from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repe
 
 
 class EvidenceMathTests(unittest.TestCase):
+    def test_legacy_reconciliation_binds_distinct_original_witnesses(self):
+        from trustrsi.evidence.audit import load_reconciled_manifests
+        from trustrsi.evidence.provenance import digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp).resolve() / "source"
+            receipts = source / "invocations"
+            trust = source / "trust"
+            receipts.mkdir(parents=True)
+            trust.mkdir()
+            index_file = source.parent / "index.json"
+            witness = receipts / "result.json"
+            witness.write_text("original")
+            ref = {"file": "invocations/result.json", "sha256": digest(witness)}
+            entry = {"evidence": "heldout-initial.json", "witnesses": [ref]}
+            (trust / entry["evidence"]).write_text("trace")
+            audits = {"heldout": {"executions": [entry]}}
+            index = {"schema": "trustrsi.reconciled-executions.v1", "source": str(source),
+                     "manifest_sha256": "original-manifest", "audits": audits}
+            def read_index():
+                index_file.write_text(json.dumps(index))
+                binding = {"manifest_sha256": index["manifest_sha256"],
+                           "reconciled_index": {"path": str(index_file), "sha256": digest(index_file)}}
+                return load_reconciled_manifests(binding, source, audits)
+
+            self.assertEqual(read_index(), audits)
+            witness.write_text("altered")
+            with self.assertRaisesRegex(ValueError, "Invalid or reused"):
+                read_index()
+            witness.write_text("original")
+            (trust / "heldout-selected.json").write_text("second trace")
+            with self.assertRaisesRegex(ValueError, "each partial"):
+                read_index()
+            audits["heldout"]["executions"].append({"evidence": "heldout-selected.json", "witnesses": [ref]})
+            with self.assertRaisesRegex(ValueError, "Invalid or reused"):
+                read_index()
+
     def test_coverage_and_missing_budget(self):
         self.assertAlmostEqual(pass_at_k(1, 4, 2), .5)
         self.assertEqual(pass_at_k(1, 4, 4), 1)

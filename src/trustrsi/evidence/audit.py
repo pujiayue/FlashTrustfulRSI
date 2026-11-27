@@ -7,15 +7,17 @@ import re
 
 from trustrsi.protocols.holdout import audit_tasks
 from trustrsi.core.types import AuditContext, AuditExecution
+from .provenance import digest
 from trustrsi.integrations.flashrsi import native_adapter
 
 
-def verified_executions(directory, audit, benchmark):
+def verified_executions(directory, audit, benchmark, *, manifest=None):
     """Verify every record's identity and independently regrade completed executions."""
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', audit):
         raise ValueError('Invalid audit name')
     directory = Path(directory)
-    manifest = json.loads((directory / f'{audit}-executions.json').read_text())
+    if manifest is None:
+        manifest = json.loads((directory / f'{audit}-executions.json').read_text())
     snapshots = json.loads((directory / 'selection.json').read_text())['snapshots']
     tasks = audit_tasks(benchmark)
     if [task.task_id for task in tasks] != manifest['task_ids']:
@@ -71,3 +73,41 @@ def load_audit_context(directory, audit, benchmark):
     controls = {'frozen': primary['frozen']} if 'frozen' in primary else {}
     return AuditContext(audit, benchmark, primary['initial'], primary['selected'], snapshots,
                         controls, tuple(executions), manifest)
+
+
+def load_reconciled_manifests(binding, source, audits):
+    """Read an explicitly supplied legacy index and recheck its independent witnesses."""
+    ref = binding.get("reconciled_index")
+    if ref is None:
+        return {}
+    path = Path(ref["path"])
+    if digest(path) != ref["sha256"]:
+        raise ValueError("Reconciliation index changed")
+    index = json.loads(path.read_bytes())
+    if (index.get("schema") != "trustrsi.reconciled-executions.v1"
+            or Path(index["source"]).resolve() != source
+            or index["manifest_sha256"] != binding["manifest_sha256"]):
+        raise ValueError("Reconciliation index belongs to a different source")
+    if set(index["audits"]).difference(audits):
+        raise ValueError("Unknown reconciled audit")
+
+    used = set()
+    for name, manifest in index["audits"].items():
+        files = {p.name for p in (source / "trust").glob(f"{name}-*.json")}
+        entries = manifest["executions"]
+        if not files or {e["evidence"] for e in entries} != files or len(entries) != len(files):
+            raise ValueError("Reconciliation must cover each partial execution exactly once")
+        for entry in entries:
+            if not entry.get("witnesses"):
+                raise ValueError("Missing independent execution witnesses")
+            for witness in entry["witnesses"]:
+                path = (source / witness["file"]).resolve()
+                if not path.is_relative_to(source):
+                    raise ValueError("Execution witness outside its source run")
+                category = path.relative_to(source).parts[0] if path != source else ""
+                if (category != "invocations" and not category.startswith("environment-")):
+                    raise ValueError("Expected an invocation or native environment receipt")
+                if path in used or not path.is_file() or digest(path) != witness["sha256"]:
+                    raise ValueError("Invalid or reused execution witness")
+                used.add(path)
+    return index["audits"]
