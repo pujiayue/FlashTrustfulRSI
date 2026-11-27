@@ -2,7 +2,7 @@ import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-from trustrsi.evidence.first_source_call import FirstSourceCall, checkout_request
+from trustrsi.evidence.first_source_call import FirstSourceCall, checkout_request, hermes_request
 
 
 def body(checkout, task):
@@ -38,6 +38,18 @@ class FirstSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checkout_request(modified)
 
+    def test_hermes_only_normalizes_three_native_headers(self):
+        def req(tag, task='math'):
+            return {"messages":[{"role":"system","content":
+                f"Active Hermes profile: default. Other profiles (if any) live under /tmp/checkout-{tag}/profiles/<name>/.\n"
+                f"Current working directory: /tmp/flashrsi-hermes-{tag}/work\n"
+                f"Scratch directory: /tmp/flashrsi-hermes-shell-{tag}/scratch (TMPDIR points here)"
+            },{"role":"user","content":task}]}
+        self.assertEqual(hermes_request(req('11111111')), hermes_request(req('22222222')))
+        self.assertNotEqual(hermes_request(req('11111111')), hermes_request(req('11111111','changed')))
+        with self.assertRaises(ValueError):
+            hermes_request(req('unsafe'))
+
     def test_wrong_or_duplicate_first_turn_never_reaches_provider(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -46,8 +58,9 @@ class FirstSourceTests(unittest.TestCase):
             out.mkdir(parents=True)
             first = FirstSourceCall.__new__(FirstSourceCall)
             first.harness = "opencode"
-            first.source, first.used = old, False
-            first.request, first.response = body("11111111", "q"), {"id": "original"}
+            first.source, first.position = old, 0
+            request, response = body("11111111", "q"), {"id":"original"}
+            first.replies = [(first.call, request, response, {})]
             first.seal = {"process_cpu_seconds": 12}
             first.input = {"config": {"source_dir": str(old / "seed")}}
             invoke = first.bind(
@@ -64,12 +77,22 @@ class FirstSourceTests(unittest.TestCase):
                 invoke("chat", body("22222222", "other"), first.call)
             self.assertFalse(first.used)
             self.assertEqual(
-                invoke("chat", body("22222222", "q"), first.call), first.response
+                invoke("chat", body("22222222", "q"), first.call), response
             )
             with self.assertRaises(ValueError):
                 invoke("chat", body("22222222", "q"), first.call)
             self.assertEqual(invoke("chat", {}, "source-000001-0002"), {"id": "next"})
-            first.harness, first.used = "openclaw", False
+            first.harness, first.position = "openclaw", 0
             with self.assertRaises(ValueError):
                 invoke("chat", body("22222222", "q"), first.call)
-            self.assertEqual(invoke("chat", first.request, first.call), first.response)
+            first.replies.append(("source-000001-0002", body("11111111","tool result"), {"id":"original2"}, {}))
+            self.assertEqual(invoke("chat", request, first.call), response)
+            with self.assertRaises(ValueError):
+                invoke("chat", body("11111111","changed tool result"), "source-000001-0002")
+            self.assertFalse(first.used)
+            self.assertEqual(invoke("chat", body("11111111","tool result"), "source-000001-0002"), {"id":"original2"})
+            self.assertTrue(first.used)
+            from trustrsi.deepseek_debug import DebugBudget
+            first.input_tokens, first.output_tokens = 100, 12
+            budget = first.remaining_budget(DebugBudget())
+            self.assertEqual((budget.requests, budget.input_tokens, budget.output_tokens), (2, 63900, 1012))

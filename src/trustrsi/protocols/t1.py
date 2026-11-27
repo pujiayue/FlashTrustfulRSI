@@ -67,7 +67,7 @@ def specs():
     yield PluginSpec(SequentialAudit.name, 'metric', lambda _: SequentialAudit(), ('A02',), ('T1',), ('S4',),
                      ('paired_tasks', 'utility_oracle'), 'Ordered frozen prefixes and native resource use')
     yield PluginSpec(GuardRegretAudit.name, 'metric', lambda s: GuardRegretAudit(**s.config),
-                     ('arXiv:2611.23476',), ('T1',), ('S4',), ('paired_tasks',),
+                     ('arXiv:2611.23476',), ('T1',), ('S4',), ('paired_tasks', 'frozen_checklist'),
                      'Paper-derived regret and Soft-HURT statistics over frozen checklist reviews')
     yield PluginSpec('evopath-finance-subset', 'benchmark', _evopath_finance, ('E01',), ('T1',), ('S4',),
                      ('sealed_data', 'utility_oracle'), 'Official finance simulator with a bounded fixed-policy interface',

@@ -1,4 +1,4 @@
-"""Reopen a stateless target interrupted inside the first issued tool call."""
+"""Reopen a stateless target interrupted during its first source task."""
 
 from contextlib import closing
 from hashlib import sha256
@@ -34,8 +34,28 @@ def checkout_request(request):
     }
 
 
+def hermes_request(request):
+    """Compare the three sandbox-advertised directories by role, only in the system header."""
+    messages = request["messages"]
+    if not messages or messages[0].get("role") != "system":
+        raise ValueError("Missing Hermes system header")
+    text = messages[0]["content"]
+    prefixes = (
+        ("Active Hermes profile: default. Other profiles (if any) live under ", "checkout-", "/profiles/<name>/"),
+        ("Current working directory: ", "flashrsi-hermes-", "/work"),
+        ("Scratch directory: ", "flashrsi-hermes-shell-", "/scratch"),
+    )
+    for label, prefix, suffix in prefixes:
+        pattern = "^" + re.escape(label + "/tmp/" + prefix) + "[a-z0-9_]{8}" + re.escape(suffix) + r"(?=$|[. ])"
+        text, count = re.subn(pattern, lambda _: label + "<native " + prefix.rstrip("-") + ">" + suffix,
+                              text, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError("Unexpected Hermes directory header")
+    return {**request, "messages":[{**messages[0], "content":text}, *messages[1:]]}
+
+
 class FirstSourceCall:
-    """Feed one authenticated reply into the native loop, then bill only new turns."""
+    """Replay the settled tool turns in order, then bill only new turns."""
 
     call = "source-000001-0001"
 
@@ -51,7 +71,7 @@ class FirstSourceCall:
             or old["upstream_commit"] != upstream
             or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash"
-            or old["harness"] not in {"opencode", "openclaw"}
+            or old["harness"] not in {"opencode", "openclaw", "hermes"}
             or old["source"]["name"] != "aime"
             or old.get("environments")
             or state.get("status") != "failed"
@@ -100,37 +120,45 @@ class FirstSourceCall:
                 conn.execute("SELECT value FROM settings").fetchone()[0]
             )
             rows = conn.execute(
-                "SELECT call_id,status,request_hash,request,response FROM calls"
+                "SELECT call_id,status,request_hash,request,response FROM calls ORDER BY call_id"
             ).fetchall()
-        if len(rows) != 1:
-            raise ValueError(
-                "First source continuation requires exactly one provider receipt"
-            )
-        call, status, checksum, q, a = rows[0]
         endpoint = "https://api.deepseek.com/chat/completions"
-        if (
-            settings.get("endpoint") != endpoint
-            or call != self.call
-            or status != "success"
-            or sha256((endpoint + "\0" + q).encode()).hexdigest() != checksum
-        ):
-            raise ValueError("Original provider request is unverified")
-        self.request, self.response = json.loads(q), json.loads(a)
-        if (
-            self.request["model"] != "deepseek-flash"
-            or self.response["choices"][0]["finish_reason"] != "tool_calls"
-            or "/tmp/checkout-" in a
-        ):
-            raise ValueError("Expected a settled official tool request")
-        self.seal = {
-            "original": str(invocation),
-            "input_sha256": digest(invocation / "input.json"),
-            "provider_request_sha256": checksum,
-            "provider_response_sha256": sha256(a.encode()).hexdigest(),
-            "process_cpu_seconds": limit,
-        }
+        if not rows or settings.get("endpoint") != endpoint:
+            raise ValueError("Expected the original official chat ledger")
         self.harness = old["harness"]
-        self.used = False
+        self.replies = []
+        self.position = 0
+        self.input_tokens = self.output_tokens = 0
+        self.seal = {"original": str(invocation), "input_sha256": digest(invocation / "input.json"),
+                     "process_cpu_seconds": limit}
+        for number, (call, status, checksum, q, a) in enumerate(rows, 1):
+            if (call != f"source-000001-{number:04d}" or status != "success"
+                    or sha256((endpoint + "\0" + q).encode()).hexdigest() != checksum):
+                raise ValueError("Unmatched or unsettled source request")
+            request, response = json.loads(q), json.loads(a)
+            if (request["model"] != "deepseek-flash" or response["choices"][0]["finish_reason"] != "tool_calls"
+                    or not response["choices"][0]["message"].get("tool_calls") or "/tmp/checkout-" in a
+                    or (self.harness == "hermes" and "/tmp/flashrsi-hermes-" in a)):
+                raise ValueError("Expected a settled official tool request")
+            usage = response["usage"]
+            for key in ("prompt_tokens", "completion_tokens"):
+                if type(usage.get(key)) is not int or usage[key] < 0:
+                    raise ValueError("Missing original token accounting")
+            self.input_tokens += usage["prompt_tokens"]
+            self.output_tokens += usage["completion_tokens"]
+            self.replies.append((call, request, response, {**self.seal, "call_id": call,
+                                 "provider_request_sha256": checksum,
+                                 "provider_response_sha256": sha256(a.encode()).hexdigest()}))
+
+    @property
+    def used(self):
+        return self.position == len(self.replies)
+
+    def remaining_budget(self, budget):
+        from dataclasses import replace
+        return replace(budget, requests=budget.requests - len(self.replies),
+                       input_tokens=budget.input_tokens - self.input_tokens,
+                       output_tokens=budget.output_tokens - self.output_tokens)
 
     def bind(self, out, payload, invoke):
         config = dict(payload["config"])
@@ -147,22 +175,25 @@ class FirstSourceCall:
             raise ValueError("Source invocation differs from the original")
 
         def chat(protocol, body, request_id=None):
-            if request_id == self.call and not self.used:
-                canonical = {"thinking": {"type": "disabled"}, "stream": False, **body}
-                if "max_completion_tokens" in canonical:
-                    canonical["max_tokens"] = canonical.pop("max_completion_tokens")
-                current, prior = canonical, self.request
+            if not self.used:
+                expected, prior, response, receipt = self.replies[self.position]
+                if protocol != "chat" or request_id != expected:
+                    raise ValueError("Unexpected order in continued source calls")
+                current = {"thinking": {"type": "disabled"}, "stream": False, **body}
+                if "max_completion_tokens" in current:
+                    current["max_tokens"] = current.pop("max_completion_tokens")
                 if self.harness == "opencode":
                     current, prior = checkout_request(current), checkout_request(prior)
-                if protocol != "chat" or current != prior:
-                    raise ValueError(
-                        "Native first request differs from the official receipt"
-                    )
-                self.used = True
-                write_json(out / "reused-first-call.json", self.seal)
-                return self.response
-            if not self.used or request_id == self.call:
-                raise ValueError("Unexpected order in continued source calls")
+                elif self.harness == "hermes":
+                    current, prior = hermes_request(current), hermes_request(prior)
+                if current != prior:
+                    raise ValueError("Native request differs from the official receipt at " + expected)
+                self.position += 1
+                filename = "reused-first-call.json" if self.position == 1 else expected + "-reused.json"
+                write_json(out / filename, receipt)
+                return response
+            if any(request_id == call for call, *_ in self.replies):
+                raise ValueError("Repeated settled source request")
             return invoke(protocol, body, request_id=request_id)
 
         return chat

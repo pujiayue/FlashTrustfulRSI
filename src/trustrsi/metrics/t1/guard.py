@@ -94,6 +94,25 @@ class GuardRegretAudit:
     def __init__(self, noise_points=15):
         self.noise_points = noise_points
 
+    def validate_recipe(self, spec):
+        """Reject known missing native review inputs before any provider is created."""
+        from trustrsi.core.applicability import IncompatibleConfiguration
+        from trustrsi.integrations.flashrsi import native_inventory
+
+        environments = {e['name']: e for e in spec.get('environments', ())}
+        for audit in spec['audits']:
+            bench = audit['benchmark']
+            name = bench['name']
+            if name == 'livemathbench' and bench.get('n', 48) < 2:
+                raise IncompatibleConfiguration(self.name, ['LiveMathBench requires n >= 2 for its two GUARD checks'])
+            if name == 'spreadsheetbench2' and 'spreadsheetbench2-native-runtime' in environments:
+                if not environments['spreadsheetbench2-native-runtime'].get('guard_delivery_checklist'):
+                    raise IncompatibleConfiguration(self.name, ['Enable guard_delivery_checklist in the SpreadsheetBench2 runtime'])
+            if (not environments and not spec.get('cached_audits') and not spec.get('resume_from')
+                    and name not in NATIVE_CHECKLISTS and name in native_inventory()['benchmarks']):
+                raise IncompatibleConfiguration(self.name, [
+                    f'{name} has no native GUARD checklist. Supply an environment that records GuardChecklistReview.'])
+
     def evaluate(self, context):
         blocks = {'initial': {}, 'selected': {}}
         witnessed = context.provenance.get('witnessed_recovered_executions', ())

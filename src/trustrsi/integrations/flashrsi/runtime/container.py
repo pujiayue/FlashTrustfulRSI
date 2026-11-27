@@ -101,6 +101,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
                                                  'buffered_chat_requests': wire.buffered_requests})
         if result.returncode:
             raise RuntimeError('Native snapshot container failed: ' + result.stderr[-1500:])
+        if first_call and sequence == 1 and not first_call.used:
+            raise ValueError('First source trajectory ended before all settled tool calls matched')
         document = json.loads(result.stdout)
         write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
                                             'document': document})

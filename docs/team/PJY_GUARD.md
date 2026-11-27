@@ -41,3 +41,5 @@ ACE × MiniAgent 使用原生进化留下的不同初始版与候选版，在相
 在 LiveMathBench × GEPA × Claude Code 的预登记开发小跑中，留出为 1 题。初始版和选中版各跑 2 次，每次由独立裁判判 2 个答案。原生 G-Pass@2_1.0 分别为 0、0 与 1、0，无更新版为 0，检查点为 1。两版是同一快照，检查表均分相差 25 分，退步罚分为 0。这组数据能验收接线，也能观察固定版本的采样波动。147 回执在开发目录的 `pjy-native-context-livemathbench-v106/runs/dev-dsflash-compose-gepa-claude-code-b91944ef/trust/heldout-evaluators.json`。
 
 续跑时，只有能逐条对应独立执行凭据、快照、题目、轮次和文件哈希的旧回执才能补进配对。BFCL × RRSI × MiniAgent 的两次初始版与第一次选中版来自原作业，第二次选中版来自续跑；两边都覆盖相同的两轮。
+
+`trustrsi compatibility` 的 `frozen_checklist` 表示有冻结、可逐项复核的判定标准。已知不满足的开发配方在模型调用前返回 `invalid`。例如 LiveMathBench 必须对每题至少采样两次，SpreadsheetBench2 原生运行器必须开启 `guard_delivery_checklist`。使用外部任务环境时，可按上述字段提供自己的 `GuardChecklistReview`；最终验收仍要求逐项回执。

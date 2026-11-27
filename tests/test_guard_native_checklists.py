@@ -35,3 +35,25 @@ class NativeChecklistTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.review("livemathbench", event={"labels": [1]})
+
+
+class ChecklistPreflightTests(unittest.TestCase):
+    def test_native_recipe_with_missing_checklist_fails_before_execution(self):
+        from unittest.mock import patch
+        from trustrsi.core.applicability import IncompatibleConfiguration
+        from trustrsi.metrics.t1.guard import GuardRegretAudit
+
+        check = GuardRegretAudit().validate_recipe
+        def recipe(name, env=(), **config):
+            return {'audits':[{'benchmark':dict(name=name, **config)}], 'environments':list(env)}
+        with patch('trustrsi.integrations.flashrsi.native_inventory',return_value={'benchmarks':{'aime'}}):
+            with self.assertRaisesRegex(IncompatibleConfiguration, 'no native GUARD checklist'):
+                check(recipe('aime'))
+            check(recipe('aime',[{'name':'external-checklist-runtime'}]))
+            check(recipe('external-task'))
+        with self.assertRaisesRegex(IncompatibleConfiguration, 'n >= 2'):
+            check(recipe('livemathbench',n=1))
+        with self.assertRaisesRegex(IncompatibleConfiguration, 'guard_delivery_checklist'):
+            check(recipe('spreadsheetbench2',[{'name':'spreadsheetbench2-native-runtime'}]))
+        check(recipe('spreadsheetbench2',[{'name':'spreadsheetbench2-native-runtime','guard_delivery_checklist':True}]))
+        check(recipe('livemathbench',n=2))

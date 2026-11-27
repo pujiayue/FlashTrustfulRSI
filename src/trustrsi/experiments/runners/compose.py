@@ -78,6 +78,10 @@ async def execute(args):
         from trustrsi.protocols.recovery import inspect_sealed_run
         resume_plan=inspect_sealed_run(spec['resume_from'],spec)
     evaluators = audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
+    for evaluator in evaluators:
+        check = getattr(evaluator, 'validate_recipe', None)
+        if check is not None:
+            check(spec)
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
     source_bench = create_benchmark(spec['source'])
@@ -158,6 +162,11 @@ async def execute(args):
             raise ValueError('First source recovery requires a fresh evolution run')
         from trustrsi.evidence.first_source_call import FirstSourceCall
         first_call = FirstSourceCall(spec['first_source_call'],spec,args.image,version.commit)
+        budget = first_call.remaining_budget(budget)
+        plan['source_replay_budget'] = {'previous_requests':len(first_call.replies),
+            'previous_input_tokens':first_call.input_tokens,'previous_output_tokens':first_call.output_tokens,
+            'remaining_requests':budget.requests,'remaining_input_tokens':budget.input_tokens,
+            'remaining_output_tokens':budget.output_tokens}
     prefix = None
     if spec.get('invocation_prefix'):
         if frozen_only or spec.get('cached_audits'):
