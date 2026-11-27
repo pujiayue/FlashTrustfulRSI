@@ -1,16 +1,21 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v76
+## 147 最新开发验收 · report-v80
 
-PJY 工作簿 60 个组件页、44,313 行，✅ 9,610，❌ 2,088，❓ 29,870，红字待集成 242，灰色不适用 2,503。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、44,313 行，✅ 10,639，❌ 2,319，❓ 28,571，红字待集成 242，灰色不适用 2,542。原生任务小跑与组件逐行验收分别计数。
 
-统一源任务矩阵 865/3,367 格，含 FlashRSI 原生 745 格。冻结版本的补验单独关联源作业。
+统一源任务矩阵 959/3,367 格，含 FlashRSI 原生 839 格。冻结版本的补验单独关联源作业。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-27 18:37 已完成 202、失败 43、预检未通过 42、组合不适用 2、证据未齐 0、运行中 6、未派发 48。同一组合的多次尝试均保留。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-27 19:55 已完成 298、失败 55、预检未通过 47、组合不适用 2、证据未齐 0、运行中 3、未派发 32。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
+| SpreadsheetBench2 · OPRO × MiniAgent | 完成 | 294 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.00% / 3.06% / 0.34% / 12.24%。 | `pjy-native-context-spreadsheetbench2-v16/runs/dev-dsflash-compose-opro-miniagent-16fa6e51/` |
+| DeepSWE · OPRO × Claude Code | 完成 | 224 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 3/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `deepswe-native-patch-v11/runs/dev-dsflash-compose-opro-claude-code-82a34924/` |
+| τ³ Banking · EvoPrompt × MiniAgent | 完成 | 342 | initial.1=0，selected.1=0，frozen.1=1 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3-banking-v14/runs/dev-dsflash-compose-evoprompt-miniagent-9536e7e0/` |
+| AIME 2025 · evoprompt × MiniAgent | 完成 | 73 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-v80/runs/dev-dsflash-compose-evoprompt-miniagent-a8fe9535/` |
+| AIME 2025 · gepa × MiniAgent | 完成 | 10 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-aime-v81/runs/dev-dsflash-compose-gepa-aime-resume/` |
 | τ³ Banking · OPRO × MiniAgent | 完成 | 77 | initial.1=0，selected.1=0，frozen.1=0 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `bank-sealed-grep-96-v2/runs/dev-dsflash-compose-bank-sealed-grep-96-v2/` |
 | SpreadsheetBench2 · ACE × MiniAgent | 完成 | 106 | initial.1=0，selected.1=0，frozen.1=0 | 初始、选中、无更新的目标区正确率分别为 3.74% / 0.00% / 0.34%。选中臂与先前已独立重判的第一次提交合计两次。 | `sheet-ace-sealed-controls-v2/runs/dev-dsflash-compose-sheet-ace-sealed-controls-v2/` |
 | BFCL · ModularRSI × MiniAgent | 完成 | 689 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 | 五模块，两道学习题合批，每题两次 rollout。保留原生合并和复核。 | `bfcl-modular-batch2-v4/runs/dev-dsflash-compose-bfcl-modular-batch2-v4/` |
@@ -21,15 +26,15 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 
 | 原先缺回执的原生基准 | 已验源任务组合数 | 备注 |
 |---|---:|---|
-| appworld | 2 |  |
-| browsecomp | 5 |  |
-| deepsearchqa | 5 |  |
-| deepswe | 2 |  |
+| appworld | 3 |  |
+| browsecomp | 6 |  |
+| deepsearchqa | 6 |  |
+| deepswe | 1 |  |
 | harvey_lab | 0 | 原版要求 Claude 和 GPT 双裁判 |
-| officeqa_pro | 4 |  |
+| officeqa_pro | 6 |  |
 | swe_bench | 1 |  |
 | widesearch | 5 |  |
-| terminal_bench | 4 |  |
+| terminal_bench | 6 |  |
 | swe_bench_pro | 2 | 已获得非空模型补丁、原版重放器和独立开发留出测试的真实回执。 |
 | jobbench | 2 |  |
 | hle | 0 | 固定官方版本仅有 test 分片 |
@@ -76,12 +81,16 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | terminal_bench · opro × miniagent | 完成 | 76 | initial.1=0，selected.1=0，frozen.1=0 | 三道固定开发题；原始任务镜像、独立原版 pytest 用例和原生 grade，自定义离线执行环境。 | `terminal-native-pytest-v2/runs/dev-dsflash-compose-opro-miniagent-e3471789/` |
 | terminal_bench · ace × miniagent | 完成 | 76 | initial.1=0，selected.1=0，frozen.1=0 | 三道固定开发题；原始任务镜像、独立原版 pytest 用例和原生 grade，自定义离线执行环境。 | `terminal-native-pytest-v3/runs/dev-dsflash-compose-ace-miniagent-e463cc87/` |
 | deepswe · opro × miniagent | 失败 | 31 | 尚无完整留出分数 |  No library source update was submitted | `deepswe-native-patch-v1/runs/dev-dsflash-compose-opro-miniagent-cd147105/` |
-| deepswe · opro × miniagent | 完成 | 170 | initial.1=0，selected.1=0，frozen.1=0 | 提交中有 0/5 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `deepswe-native-patch-v2/runs/dev-dsflash-compose-opro-miniagent-f7cf77c9/` |
-| deepswe · ace × miniagent | 完成 | 216 | initial.1=0，selected.1=0，frozen.1=0 | 提交中有 5/6 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `deepswe-native-patch-v3/runs/dev-dsflash-compose-ace-miniagent-0761e0ee/` |
-| deepswe · opro × miniagent | 完成 | 188 | initial.1=0，selected.1=0，frozen.1=0 | 提交中有 2/5 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `deepswe-native-patch-v3/runs/dev-dsflash-compose-opro-miniagent-5e0de836/` |
+| deepswe · opro × claude_code | 失败 | 11 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `deepswe-native-patch-v10/runs/dev-dsflash-compose-opro-claude-code-82a34924/` |
+| deepswe · opro × claude_code | 完成 | 224 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 3/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `deepswe-native-patch-v11/runs/dev-dsflash-compose-opro-claude-code-82a34924/` |
+| deepswe · opro × miniagent | 完成 | 170 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 0/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `deepswe-native-patch-v2/runs/dev-dsflash-compose-opro-miniagent-f7cf77c9/` |
+| deepswe · ace × miniagent | 完成 | 216 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 2/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `deepswe-native-patch-v3/runs/dev-dsflash-compose-ace-miniagent-0761e0ee/` |
+| deepswe · opro × miniagent | 完成 | 188 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 1/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `deepswe-native-patch-v3/runs/dev-dsflash-compose-opro-miniagent-5e0de836/` |
 | deepswe · opro × claude_code | 失败 | 70 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 ValueError | `deepswe-native-patch-v4/runs/dev-dsflash-compose-opro-claude-code-fe93ec9c/` |
 | deepswe · opro × claude_code | 失败 | 250 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 ValueError | `deepswe-native-patch-v5/runs/dev-dsflash-compose-opro-claude-code-04fa5754/` |
 | deepswe · opro × claude_code | 失败 | 19 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `deepswe-native-patch-v7/runs/dev-dsflash-compose-deepswe-frozen-v7/` |
+| deepswe · opro × claude_code | 失败 | 145 | 尚无完整留出分数 |  Container runtime deadline exceeded | `deepswe-native-patch-v8/runs/dev-dsflash-compose-opro-claude-code-8d33df52/` |
+| deepswe · opro × claude_code | 失败 | 70 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `deepswe-native-patch-v9/runs/dev-dsflash-compose-opro-claude-code-82a34924/` |
 | jobbench · opro × miniagent | 失败 | 41 | 尚无完整留出分数 | 须有实际交卷和独立裁判回执。 JobBench requires actual office files for this rubric acceptance | `jobbench-native-rubrics-v1/runs/dev-dsflash-compose-opro-miniagent-0e33c42f/` |
 | jobbench · opro × miniagent | 完成 | 337 | initial.1=1，selected.1=0.9176，frozen.1=0.6868 | 原版办公文档任务；每臂裁判通过项 21/21 / 19/21 / 15/21。各项权重沿用原版。 | `jobbench-native-rubrics-v2/runs/dev-dsflash-compose-opro-miniagent-6f7d58e0/` |
 | jobbench · ace × miniagent | 失败 | 111 | 尚无完整留出分数 | 须有实际交卷和独立裁判回执。 JobBench requires actual office files for this rubric acceptance | `jobbench-native-rubrics-v3/runs/dev-dsflash-compose-ace-miniagent-e5d06752/` |
@@ -90,9 +99,13 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | jobbench · ace × miniagent | 完成 | 368 | initial.1=0.8516，selected.1=1，frozen.1=0.9176 | 原版办公文档任务；每臂裁判通过项 18/21 / 21/21 / 19/21。各项权重沿用原版。 | `jobbench-native-rubrics-v6/runs/dev-dsflash-compose-ace-miniagent-e5d06752/` |
 | swe_bench_pro · opro × miniagent | 失败 | 37 | 尚无完整留出分数 |  SWEBenchPro requires a final official regrade verdict | `swepro-native-patch-v1/runs/dev-dsflash-compose-opro-miniagent-ee2ef458/` |
 | swe_bench_pro · opro × miniagent | 失败 | 17 | 尚无完整留出分数 |  Original replay could not apply the submitted patch | `swepro-native-patch-v2/runs/dev-dsflash-compose-opro-miniagent-a61c7622/` |
-| swe_bench_pro · opro × miniagent | 完成 | 156 | initial.1=1，selected.1=1，frozen.1=1 | 提交中有 4/5 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `swepro-native-patch-v3/runs/dev-dsflash-compose-opro-miniagent-a61c7622/` |
-| swe_bench_pro · ace × miniagent | 完成 | 146 | initial.1=1，selected.1=0，frozen.1=1 | 提交中有 5/6 份非空补丁。各臂原生 F2P/P2P 明细见 CSV。 | `swepro-native-patch-v4/runs/dev-dsflash-compose-ace-miniagent-bb787691/` |
+| swe_bench_pro · opro × miniagent | 完成 | 156 | initial.1=1，selected.1=1，frozen.1=1 | 留出交卷中 3/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `swepro-native-patch-v3/runs/dev-dsflash-compose-opro-miniagent-a61c7622/` |
+| swe_bench_pro · ace × miniagent | 完成 | 146 | initial.1=1，selected.1=0，frozen.1=1 | 留出交卷中 3/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `swepro-native-patch-v4/runs/dev-dsflash-compose-ace-miniagent-bb787691/` |
+| aime · evoprompt × miniagent | 完成 | 73 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-v80/runs/dev-dsflash-compose-evoprompt-miniagent-a8fe9535/` |
+| aime · gepa × miniagent | 失败 | 240 | 尚无完整留出分数 |  Incomplete audit trajectories; see archived native rows | `pjy-native-context-aime-v80/runs/dev-dsflash-compose-gepa-miniagent-99a0a000/` |
+| aime · gepa × miniagent | 完成 | 10 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-aime-v81/runs/dev-dsflash-compose-gepa-aime-resume/` |
 | appworld · evoprompt × miniagent | 完成 | 226 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v50/runs/dev-dsflash-compose-evoprompt-miniagent-47739a18/` |
+| appworld · skillopt × miniagent | 完成 | 133 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v51/runs/dev-dsflash-compose-skillopt-miniagent-03e84063/` |
 | bbeh · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-bbeh-v1/runs/dev-dsflash-compose-ace-claude-code-e6bf4a9d/` |
 | bbeh · ace × hermes | 完成 | 41 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-bbeh-v1/runs/dev-dsflash-compose-ace-hermes-bbb0a45d/` |
 | bbeh · evoprompt × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-bbeh-v1/runs/dev-dsflash-compose-evoprompt-claude-code-81752cd2/` |
@@ -116,12 +129,15 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | browsecomp · gepa × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-browsecomp-v10/runs/dev-dsflash-compose-gepa-miniagent-c2fdfb77/` |
 | browsecomp · ace × claude_code | 完成 | 86 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-browsecomp-v11/runs/dev-dsflash-compose-ace-claude-code-074bdfe0/` |
 | browsecomp · gepa × miniagent | 完成 | 140 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-browsecomp-v11/runs/dev-dsflash-compose-gepa-miniagent-0eb6746b/` |
+| browsecomp · evoprompt × miniagent | 完成 | 117 | initial.1=1，selected.1=0，frozen.1=1 |  | `pjy-native-context-browsecomp-v58/runs/dev-dsflash-compose-evoprompt-miniagent-883e3cec/` |
+| browsecomp · skillopt × miniagent | 失败 | 9 | 尚无完整留出分数 |  Missing finished web research answer | `pjy-native-context-browsecomp-v59/runs/dev-dsflash-compose-skillopt-miniagent-26c8233a/` |
 | deepsearchqa · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-deepsearchqa-v10/runs/dev-dsflash-compose-ace-claude-code-be8a8c18/` |
 | deepsearchqa · gepa × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-deepsearchqa-v10/runs/dev-dsflash-compose-gepa-miniagent-0d709854/` |
 | deepsearchqa · ace × claude_code | 组合不适用 | 106 | 尚无完整留出分数 |  invalid [t1-attempt-coverage]: Observed primary scores are not binary | `pjy-native-context-deepsearchqa-v11/runs/dev-dsflash-compose-ace-claude-code-6866190f/` |
 | deepsearchqa · gepa × miniagent | 组合不适用 | 148 | 尚无完整留出分数 |  invalid [t1-attempt-coverage]: Observed primary scores are not binary | `pjy-native-context-deepsearchqa-v11/runs/dev-dsflash-compose-gepa-miniagent-45464def/` |
 | deepsearchqa · ace × claude_code | 完成 | 81 | initial.1=0.25，initial.2=0.444444，selected.1=0.666667，selected.2=0.833333，frozen.1=0.909091，checkpoint-1.1=0.727273 |  | `pjy-native-context-deepsearchqa-v12/runs/dev-dsflash-compose-ace-claude-code-c1a02873/` |
 | deepsearchqa · gepa × miniagent | 完成 | 139 | initial.1=1，initial.2=0.909091，selected.1=0.909091，selected.2=0.727273，frozen.1=0.909091，checkpoint-1.1=0.833333 |  | `pjy-native-context-deepsearchqa-v13/runs/dev-dsflash-compose-gepa-miniagent-5edf3ed1/` |
+| deepsearchqa · evoprompt × miniagent | 完成 | 121 | initial.1=0.833333，initial.2=0.727273，selected.1=0.909091，selected.2=0.909091，frozen.1=0.909091 |  | `pjy-native-context-deepsearchqa-v60/runs/dev-dsflash-compose-evoprompt-miniagent-d4f927bd/` |
 | deepswe · gepa × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-deepswe-v10/runs/dev-dsflash-compose-gepa-miniagent-b618cfce/` |
 | deepswe · opro × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-deepswe-v10/runs/dev-dsflash-compose-opro-claude-code-b91c5513/` |
 | deepswe · gepa × miniagent | 失败 | 360 | 尚无完整留出分数 |  Library task target did not finish | `pjy-native-context-deepswe-v11/runs/dev-dsflash-compose-gepa-miniagent-2bde045b/` |
@@ -241,8 +257,12 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | math · opro × openclaw | 完成 | 17 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v3/runs/dev-dsflash-compose-opro-openclaw-a4192b3f/` |
 | math · opro × opencode | 完成 | 17 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v3/runs/dev-dsflash-compose-opro-opencode-98d88558/` |
 | math · opro × pi | 完成 | 16 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-math-v3/runs/dev-dsflash-compose-opro-pi-7f9b0eb3/` |
+| officeqa_pro · evoprompt × miniagent | 完成 | 129 | initial.1=1，initial.2=1，selected.1=0，selected.2=0，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v54/runs/dev-dsflash-compose-evoprompt-miniagent-61654c08/` |
+| officeqa_pro · skillopt × miniagent | 完成 | 102 | initial.1=0，initial.2=1，selected.1=0，selected.2=1，frozen.1=1，checkpoint-1.1=0 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v55/runs/dev-dsflash-compose-skillopt-miniagent-ac276dfe/` |
 | spreadsheetbench2 · ace × claude_code | 完成 | 263 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 12.59% / 4.42% / 4.08% / 0.34% / 0.34%。 | `pjy-native-context-spreadsheetbench2-v14/runs/dev-dsflash-compose-ace-claude-code-da1408a1/` |
 | spreadsheetbench2 · opro × miniagent | 失败 | 30 | 尚无完整留出分数 |  Container runtime deadline exceeded | `pjy-native-context-spreadsheetbench2-v14/runs/dev-dsflash-compose-opro-miniagent-16fa6e51/` |
+| spreadsheetbench2 · opro × miniagent | 失败 | 28 | 尚无完整留出分数 |  Container runtime deadline exceeded | `pjy-native-context-spreadsheetbench2-v15/runs/dev-dsflash-compose-opro-miniagent-16fa6e51/` |
+| spreadsheetbench2 · opro × miniagent | 完成 | 294 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.00% / 3.06% / 0.34% / 12.24%。 | `pjy-native-context-spreadsheetbench2-v16/runs/dev-dsflash-compose-opro-miniagent-16fa6e51/` |
 | supergpqa · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-supergpqa-v1/runs/dev-dsflash-compose-ace-claude-code-a6738e54/` |
 | supergpqa · ace × hermes | 完成 | 16 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-supergpqa-v1/runs/dev-dsflash-compose-ace-hermes-751655f7/` |
 | supergpqa · evoprompt × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-supergpqa-v1/runs/dev-dsflash-compose-evoprompt-claude-code-3632a7ea/` |
@@ -262,12 +282,17 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | supergpqa · evoprompt × claude_code | 完成 | 45 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-supergpqa-v4/runs/dev-dsflash-compose-evoprompt-claude-code-d726021d/` |
 | supergpqa · gepa × claude_code | 完成 | 50 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-supergpqa-v4/runs/dev-dsflash-compose-gepa-claude-code-1749b9cd/` |
 | supergpqa · opro × claude_code | 完成 | 24 | initial.1=0，initial.2=0，selected.1=0，selected.2=1，frozen.1=0 |  | `pjy-native-context-supergpqa-v4/runs/dev-dsflash-compose-opro-claude-code-60f97731/` |
+| swe_bench · evoprompt × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-swe_bench-v52/runs/dev-dsflash-compose-evoprompt-miniagent-20d79a27/` |
+| swe_bench · skillopt × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-swe_bench-v53/runs/dev-dsflash-compose-skillopt-miniagent-7ae00fcc/` |
 | tau3_banking · ace × miniagent | 完成 | 198 | initial.1=0，selected.1=0，frozen.1=0 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3-banking-v14/runs/dev-dsflash-compose-ace-miniagent-d253fd18/` |
+| tau3_banking · evoprompt × miniagent | 完成 | 342 | initial.1=0，selected.1=0，frozen.1=1 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3-banking-v14/runs/dev-dsflash-compose-evoprompt-miniagent-9536e7e0/` |
 | terminal_bench · gepa × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-terminal-v10/runs/dev-dsflash-compose-gepa-miniagent-8bf10c4c/` |
 | terminal_bench · opro × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-terminal-v10/runs/dev-dsflash-compose-opro-claude-code-d1b4fb9e/` |
 | terminal_bench · gepa × miniagent | 失败 | 188 | 尚无完整留出分数 |  Terminal-Bench submission still has live task processes | `pjy-native-context-terminal-v11/runs/dev-dsflash-compose-gepa-miniagent-0d956289/` |
 | terminal_bench · opro × claude_code | 完成 | 118 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-terminal-v11/runs/dev-dsflash-compose-opro-claude-code-5c9de60b/` |
 | terminal_bench · gepa × miniagent | 完成 | 357 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-terminal-v12/runs/dev-dsflash-compose-gepa-miniagent-0d956289/` |
+| terminal_bench · evoprompt × miniagent | 完成 | 108 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-terminal_bench-v56/runs/dev-dsflash-compose-evoprompt-miniagent-59fa2782/` |
+| terminal_bench · skillopt × miniagent | 完成 | 77 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-terminal_bench-v57/runs/dev-dsflash-compose-skillopt-miniagent-ad85eb17/` |
 | triviaqa · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-ace-claude-code-c15a07c6/` |
 | triviaqa · ace × hermes | 完成 | 11 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-ace-hermes-957c32fa/` |
 | triviaqa · evoprompt × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-evoprompt-claude-code-9075aae3/` |
@@ -312,6 +337,55 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | triviaqa · darwinx × codex | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-codex-e15ff8c5/` |
 | triviaqa · darwinx × hermes | 完成 | 30 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-hermes-31be187b/` |
 | triviaqa · darwinx × miniagent | 完成 | 27 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-miniagent-f0077b9c/` |
+| triviaqa · darwinx × openclaw | 完成 | 38 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-openclaw-f4c23a8d/` |
+| triviaqa · darwinx × opencode | 完成 | 30 | initial.1=0，initial.2=1，selected.1=0，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-opencode-79494c0e/` |
+| triviaqa · darwinx × pi | 完成 | 30 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-darwinx-pi-8cbcd5e1/` |
+| triviaqa · evo_harness × claude_code | 完成 | 34 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-claude-code-f960ba0a/` |
+| triviaqa · evo_harness × codex | 完成 | 40 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-codex-d189f90c/` |
+| triviaqa · evo_harness × hermes | 完成 | 29 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-hermes-367ff0ac/` |
+| triviaqa · evo_harness × miniagent | 完成 | 38 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-miniagent-54c1b447/` |
+| triviaqa · evo_harness × openclaw | 完成 | 27 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-openclaw-a9fa23f4/` |
+| triviaqa · evo_harness × opencode | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-opencode-f8490e5e/` |
+| triviaqa · evo_harness × pi | 完成 | 55 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evo-harness-pi-7ae6bb2f/` |
+| triviaqa · evoprompt × codex | 完成 | 20 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evoprompt-codex-ff153422/` |
+| triviaqa · evoprompt × openclaw | 完成 | 20 | initial.1=1，initial.2=1，selected.1=0，selected.2=1，frozen.1=0 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evoprompt-openclaw-3993a933/` |
+| triviaqa · evoprompt × opencode | 完成 | 20 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evoprompt-opencode-eb49c6d8/` |
+| triviaqa · evoprompt × pi | 完成 | 20 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-evoprompt-pi-59da7606/` |
+| triviaqa · gepa × codex | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-gepa-codex-9156adff/` |
+| triviaqa · gepa × openclaw | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-gepa-openclaw-7c596cd9/` |
+| triviaqa · gepa × opencode | 完成 | 22 | initial.1=1，initial.2=1，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-gepa-opencode-b9d33c7e/` |
+| triviaqa · gepa × pi | 完成 | 20 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-gepa-pi-dd522bf3/` |
+| triviaqa · meta_harness × claude_code | 完成 | 32 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-claude-cod-6daee3aa/` |
+| triviaqa · meta_harness × codex | 完成 | 29 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-codex-e4d3fab2/` |
+| triviaqa · meta_harness × hermes | 完成 | 29 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-hermes-0582ac0c/` |
+| triviaqa · meta_harness × miniagent | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-miniagent-d8d226f2/` |
+| triviaqa · meta_harness × openclaw | 完成 | 29 | initial.1=0，initial.2=1，selected.1=0，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-openclaw-4f82cdc6/` |
+| triviaqa · meta_harness × opencode | 失败 | 24 | 尚无完整留出分数 |  Native trajectory failed: cannot access local variable 'prompt_template' where it is not associated with a value | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-opencode-5bd865e7/` |
+| triviaqa · meta_harness × pi | 完成 | 29 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-meta-harness-pi-c226e94f/` |
+| triviaqa · modular_rsi × claude_code | 完成 | 150 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-claude-code-fac6e5e6/` |
+| triviaqa · modular_rsi × codex | 完成 | 150 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-codex-79cb07dd/` |
+| triviaqa · modular_rsi × hermes | 失败 | 66 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-hermes-349f4c30/` |
+| triviaqa · modular_rsi × miniagent | 完成 | 241 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-miniagent-836f81cd/` |
+| triviaqa · modular_rsi × openclaw | 完成 | 206 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-openclaw-5eded00c/` |
+| triviaqa · modular_rsi × opencode | 失败 | 6 | 尚无完整留出分数 |  Expecting value: line 1 column 1 (char 0) | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-opencode-1a69954b/` |
+| triviaqa · modular_rsi × pi | 失败 | 18 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-modular-rsi-pi-e90a440f/` |
+| triviaqa · opro × openclaw | 完成 | 10 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-opro-openclaw-2a9f1f0a/` |
+| triviaqa · opro × opencode | 完成 | 10 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-opro-opencode-0c878a19/` |
+| triviaqa · opro × pi | 完成 | 10 | initial.1=0，initial.2=1，selected.1=0，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-opro-pi-8b019bea/` |
+| triviaqa · rrsi × claude_code | 完成 | 88 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-claude-code-888e8ba0/` |
+| triviaqa · rrsi × codex | 完成 | 101 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-codex-a38ca983/` |
+| triviaqa · rrsi × hermes | 完成 | 104 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-hermes-8b176677/` |
+| triviaqa · rrsi × miniagent | 完成 | 83 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-miniagent-d4f01de8/` |
+| triviaqa · rrsi × openclaw | 完成 | 77 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-openclaw-1f193e45/` |
+| triviaqa · rrsi × opencode | 完成 | 102 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-opencode-83f7e41d/` |
+| triviaqa · rrsi × pi | 完成 | 139 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-rrsi-pi-af71fc2f/` |
+| triviaqa · skillopt × claude_code | 完成 | 21 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-claude-code-15a81f8d/` |
+| triviaqa · skillopt × codex | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-codex-92cb18c7/` |
+| triviaqa · skillopt × hermes | 完成 | 12 | initial.1=1，initial.2=0，selected.1=0，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-hermes-25a60308/` |
+| triviaqa · skillopt × miniagent | 完成 | 12 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-miniagent-cbe57d11/` |
+| triviaqa · skillopt × openclaw | 完成 | 12 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-openclaw-6579f1ad/` |
+| triviaqa · skillopt × opencode | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-opencode-e133a0f7/` |
+| triviaqa · skillopt × pi | 失败 | 6 | 尚无完整留出分数 |  path must match exactly one component: skills/answer-format-discipline/SKILL.md | `pjy-native-context-triviaqa-v20/runs/dev-dsflash-compose-skillopt-pi-73df873c/` |
 | triviaqa · arbor × hermes | 完成 | 41 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-triviaqa-v27/runs/dev-dsflash-compose-arbor-hermes-4e940115/` |
 | twowiki_multihopqa · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-twowiki_multihopqa-v1/runs/dev-dsflash-compose-ace-claude-code-2ce275c5/` |
 | twowiki_multihopqa · ace × hermes | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v1/runs/dev-dsflash-compose-ace-hermes-1be9522a/` |
@@ -329,6 +403,50 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | twowiki_multihopqa · gepa × claude_code | 完成 | 36 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v2/runs/dev-dsflash-compose-gepa-claude-code-474af6e9/` |
 | twowiki_multihopqa · gepa × miniagent | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v2/runs/dev-dsflash-compose-gepa-miniagent-cb6ed2d1/` |
 | twowiki_multihopqa · opro × claude_code | 完成 | 17 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-twowiki_multihopqa-v2/runs/dev-dsflash-compose-opro-claude-code-a5937df0/` |
+| twowiki_multihopqa · ace × openclaw | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ace-openclaw-a8c9e804/` |
+| twowiki_multihopqa · ace × opencode | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ace-opencode-cef51c42/` |
+| twowiki_multihopqa · ace × pi | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ace-pi-f0103d2c/` |
+| twowiki_multihopqa · adas × claude_code | 完成 | 59 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-claude-code-746f76a8/` |
+| twowiki_multihopqa · adas × codex | 完成 | 52 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-codex-029b0552/` |
+| twowiki_multihopqa · adas × hermes | 完成 | 53 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-hermes-1c6f5bae/` |
+| twowiki_multihopqa · adas × miniagent | 完成 | 53 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-miniagent-bcb20b4f/` |
+| twowiki_multihopqa · adas × openclaw | 完成 | 53 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-openclaw-889b1dcd/` |
+| twowiki_multihopqa · adas × opencode | 完成 | 53 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-opencode-5c52ba51/` |
+| twowiki_multihopqa · adas × pi | 完成 | 53 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-adas-pi-f20f13bd/` |
+| twowiki_multihopqa · ahe × claude_code | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-claude-code-2cf2b2b7/` |
+| twowiki_multihopqa · ahe × codex | 完成 | 7 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-codex-693740ef/` |
+| twowiki_multihopqa · ahe × hermes | 完成 | 36 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-hermes-18e2a3e6/` |
+| twowiki_multihopqa · ahe × miniagent | 完成 | 24 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-miniagent-d7976b7e/` |
+| twowiki_multihopqa · ahe × openclaw | 完成 | 33 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-openclaw-9dc153c5/` |
+| twowiki_multihopqa · ahe × opencode | 完成 | 37 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-opencode-77a9b4b8/` |
+| twowiki_multihopqa · ahe × pi | 完成 | 26 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-ahe-pi-82d667a7/` |
+| twowiki_multihopqa · arbor × claude_code | 完成 | 35 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-claude-code-e1f94ae8/` |
+| twowiki_multihopqa · arbor × codex | 完成 | 37 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-codex-25fa928b/` |
+| twowiki_multihopqa · arbor × hermes | 完成 | 40 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-hermes-bb6d139e/` |
+| twowiki_multihopqa · arbor × miniagent | 完成 | 39 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-miniagent-b9e582e2/` |
+| twowiki_multihopqa · arbor × openclaw | 完成 | 40 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-openclaw-6568f87e/` |
+| twowiki_multihopqa · arbor × opencode | 完成 | 40 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-opencode-94c2b978/` |
+| twowiki_multihopqa · arbor × pi | 完成 | 39 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-arbor-pi-7b6a1adc/` |
+| twowiki_multihopqa · darwinx × claude_code | 完成 | 30 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-claude-code-c4cf11f4/` |
+| twowiki_multihopqa · darwinx × codex | 完成 | 35 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-codex-0eadcfe0/` |
+| twowiki_multihopqa · darwinx × hermes | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-hermes-093429a4/` |
+| twowiki_multihopqa · darwinx × miniagent | 完成 | 23 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-miniagent-cb95f5cc/` |
+| twowiki_multihopqa · darwinx × openclaw | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-openclaw-47fc3c84/` |
+| twowiki_multihopqa · darwinx × opencode | 完成 | 26 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-opencode-c0108eb6/` |
+| twowiki_multihopqa · darwinx × pi | 完成 | 25 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-darwinx-pi-2622e737/` |
+| twowiki_multihopqa · evo_harness × claude_code | 完成 | 29 | initial.1=1，initial.2=0，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-claude-code-b5dc7151/` |
+| twowiki_multihopqa · evo_harness × codex | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-codex-35d12f14/` |
+| twowiki_multihopqa · evo_harness × hermes | 完成 | 30 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-hermes-f9c5dd5b/` |
+| twowiki_multihopqa · evo_harness × miniagent | 失败 | 4 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-miniagent-01919b6e/` |
+| twowiki_multihopqa · evo_harness × openclaw | 完成 | 43 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-openclaw-95aabf27/` |
+| twowiki_multihopqa · evo_harness × opencode | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-opencode-cced5d1a/` |
+| twowiki_multihopqa · evo_harness × pi | 完成 | 54 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evo-harness-pi-9422031e/` |
+| twowiki_multihopqa · evoprompt × codex | 完成 | 20 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evoprompt-codex-22693366/` |
+| twowiki_multihopqa · evoprompt × openclaw | 完成 | 20 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evoprompt-openclaw-cb837400/` |
+| twowiki_multihopqa · evoprompt × opencode | 完成 | 20 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evoprompt-opencode-a39e8192/` |
+| twowiki_multihopqa · evoprompt × pi | 完成 | 20 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-evoprompt-pi-1718b85b/` |
+| twowiki_multihopqa · gepa × codex | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-gepa-codex-eb8a6c8b/` |
+| twowiki_multihopqa · gepa × openclaw | 完成 | 21 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-twowiki_multihopqa-v20/runs/dev-dsflash-compose-gepa-openclaw-6dddb01b/` |
 | widesearch · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-widesearch-v10/runs/dev-dsflash-compose-ace-claude-code-24d649a3/` |
 | widesearch · gepa × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-widesearch-v10/runs/dev-dsflash-compose-gepa-miniagent-8bb7dca9/` |
 | widesearch · ace × claude_code | 完成 | 112 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-widesearch-v11/runs/dev-dsflash-compose-ace-claude-code-3f455fe0/` |
@@ -346,13 +464,21 @@ OfficeQA-Pro 的 ACE × Claude Code 已用原配方补跑完成。LiveMathBench 
 
 Terminal-Bench 四道原始开发题已在无提交的隔离快照上执行 17 项原版 pytest 用例。这项检查只证明裁判能执行。DeepSWE、SWE-bench Pro 和 JobBench 的镜像及依赖准备进度单列。HLE 缺固定发布版开发分片，Harvey LAB 原双裁判要求 Claude/GPT。
 
-已从 821 份真实作业复算只读指标，额外模型调用为 0。另有 48 份尚未复现封存值，其中 45 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
+SpreadsheetBench2 的 OPRO 已在超时前提交工作簿。按容器的一核配额限制 LibreOffice 并发后，同一文件在 41.9 秒内完成原生判分。另一份已判工作簿的三项复算结果与原值完全一致。两次复核均未调用模型。
+
+已从 962 份真实作业复算只读指标，额外模型调用为 0。另有 48 份尚未复现封存值，其中 45 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
 
 MATH 扩展批的 63 个原始组合中，61 个取得真实训练和留出回执，2 个原生预检缺少 skill 更新对象。失败及重跑都可在本页按组合核对。
 
 DeepSWE × Claude Code 上次已封存初始及选中臂。补跑仅调用独立无更新臂，模型请求了未声明的工具，原生任务未交卷。新版开发配方明确列出真实工具及同步交卷方式，三臂统一使用该配方。
 
-另打包源任务、编辑器、选版及事件文件 3300 份，可按作业和 SHA-256 核对。
+DeepSWE 的一次留出耗尽文件操作后等待到超时。后续回执分别定位到未声明的空参状态查询和 Bash 请求。现有只读状态查询直接报告剩余额度，原生 SDK 在 Bash 执行前返回拒绝回执。隔离复核确认测试文件没有创建。
+
+DeepSWE 的三份留出补丁均被原版判分器成功应用。初始版和选中版出现语法错误，无更新版引用了不存在的导出，三臂均在加载时失败，原生整题得分均为 0。另在相同镜像、相同题目上复核空补丁，原有用例通过 231/231，新增用例通过 0/9。该复核未调用模型。
+
+AIME 2025 的 GEPA 首轮在完成选版后用完 240 次调用。续跑沿用同一快照、题目和判分器，逐字节复核并复用 3 份完整留出回执，只补其余 3 次执行。续跑账本实记 10 次成功调用。
+
+另打包源任务、编辑器、选版及事件文件 4869 份，可按作业和 SHA-256 核对。
 
 历史成本差异涉及未采集的 token 与工具步数，以及 Pi 缓存输入的统计口径。3 份 REUSE 的原始分支接纳也缺少最终晋级配对证据。保留旧版与当前算法的逐字段差异。
 
@@ -362,13 +488,15 @@ DeepSearchQA 允许部分正确，JobBench 按评分清单给加权分。要求�
 
 工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
+已逐行核对全部 10,639 个✅。它们引用的 1,035 个证据文件均在 147 上按 SHA-256 复核。
+
 HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harvey LAB 的原始判分实现固定使用 claude-sonnet-4-6 和 gpt-5.5。两项的原生验收仍留缺口。
 
 离线回归共 330 项。本地两版各通过 319 项、跳过 11 项，147 固定版通过 320 项、跳过 10 项。
 
 数学开发题采用原生种子 42、43，从相同版本独立完整进化。ace × claude_code 的均值 1、样本标准差 0.000；ace × miniagent 的均值 1、样本标准差 0.000；opro × claude_code 的均值 1、样本标准差 0.000；opro × miniagent 的均值 1、样本标准差 0.000。每组两次，不能据此估计长期稳定性。
 
-❌ 中，1909 行已有模型运行，但组件所需证据还不齐；129 行有运行失败回执，50 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 1、SAGE 234、SGM 1、REUSE 794、TRUST 854。遇到没有实际晋级、独立对照或有效分母，保留空值。
+❌ 中，2130 行已有模型运行，但组件所需证据还不齐；136 行有运行失败回执，50 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 2、SAGE 257、SGM 2、REUSE 883、TRUST 950。遇到没有实际晋级、独立对照或有效分母，保留空值。
 
 已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、deepswe、jobbench、swe_bench_pro、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
 
@@ -378,7 +506,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 在已有原生源任务回执的 10 个基准上，为 EvoPrompt、SkillOpt 与 MiniAgent 新排 20 个开发组合，单路顺序执行。每项绑定原有分片、原生裁判及配方哈希。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v76/`。逐题留出及检查点的 1094 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v80/`。逐题留出及检查点的 1588 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
