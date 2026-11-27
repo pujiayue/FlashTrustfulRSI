@@ -19,6 +19,8 @@
 
 ## 新增执行环境
 
+最新验收见 `shared/pjy-matrix.wWJfRm/report-v50/`。BFCL Claude MCP 修复在 `bfcl-native-claude-mcp-v1/`，扩展在 `bfcl-native-claude-mcp-expansion-v2/`。LiveMathBench 的输出窗口复跑在 `livemath-native-wide-harness-retry-v1/`。TravelPlanner 数据和数据库在 `travelplanner-dev-v2/`，线上回执在 `travelplanner-native-pilots-v1/` 与 `travelplanner-native-expansion-v1/`。SpreadsheetBench2 冻结输入在 `spreadsheet-dev-v1/`，原生离线评分在 `spreadsheet-native-probe-v1/`。以上各批次位于同一证据根目录下。
+
 147 原始证据根目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。LiveMathBench 冻结配置在 `livemath-dev-v1/`，首批与修复批次为 `livemath-native-six-v1/`、`livemath-claude-read-notice-v1/`。BFCL 配置在 `bfcl-dev-v1/`，首批与交接配方运行在 `bfcl-native-four-v1/`、`bfcl-native-handoff-v1/`，原生镜像摘要在 `bfcl-image-v1/image-id.txt`。七格复算在 `replay-new-native-v3/`。组合证据与文件哈希在 `report-v47/`。
 
 ## WorkBench 开发验收

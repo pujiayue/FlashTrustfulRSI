@@ -2,6 +2,39 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+## 最新快照 `report-v50`（2026-11-27）
+
+**636 / 3,367** 个候选格完成源任务在线开发小跑，其中 **521** 格是 FlashRSI 原生任务。相对 `report-v47` 增加 22 格，其中 19 格是原生任务。另有 **97** 格待修、**9** 格运行中、**2,606** 格尚未验证、**19** 格在当前原生配置下不适配。尚未启动的排队项归入相应组合已有状态。BFCL、LiveMathBench、TravelPlanner 分别累计 11、11、4 个源任务完成格。
+
+### BFCL 与 LiveMathBench
+
+- **BFCL × OPRO × Claude Code 已修复。** 旧回执中，同一轮使用 26 个不同距离尝试寻找可行阈值。新配方用原生 MCP 注册三个 BFCL 工具，明确按当前用户请求及已有观察取参。原始模拟器、判分与每轮 24 次原生调用上限继续使用。修复后的 9 次环境执行都产出完整原生判分。165 条官方调用成功，`multi_turn_base_61` 的两次源任务执行仍未通过状态与响应检查，留出题 `multi_turn_base_109` 的初始、选中及独立无更新版均为 1。初始与选中为同一快照。EvoPrompt × Claude Code 也通过，实际换了快照，三组留出均为 1，226 次成功调用。
+- **LiveMathBench 的新终态。** ACE 在 Hermes、OpenClaw、OpenCode、Pi 通过，OPRO 在 Hermes、Codex 通过。OPRO × OpenClaw 和 OpenCode 的旧配方均用满 16,384 token，明确返回 `finish_reason=length`。窗口改为 65,536 后，OpenClaw 复跑通过，三组留出均为 1，68 次成功调用。Codex 三组为 1 / 0 / 1，76 次调用。两格均未换快照。ACE × Claude Code 的失败回执表明模型请求了未声明的 Bash，已提交只读数学提示复验。OPRO × OpenCode 与 Pi 仍按回执核对。
+- BFCL 的 MiniAgent 续跑新增 Arbor、DarwinX、Evo-Harness、EvoPrompt、GEPA、Meta-Harness 六格。AHE、ADAS 的候选运行出现 Python 异常。ModularRSI 旧回执用满 280 次调用，已提交有界预算与显式 JSON 输出契约的单格复验。RRSI 旧回执也用满 280 次调用，已另行提交有界复验。原批次最后一格仍需核对。Claude Code 扩展版在宿主 `umask 077` 下通过预检，权限调整只涉及临时公开代码副本。
+
+### 新接的原生任务
+
+TravelPlanner 固定 FlashRSI 已发布的 4 道开发题，分为 2 道训练、1 道选版、1 道留出。FlashRSI 提供原生提示和约束判分。独立 DeepSeek Flash 会话只转换结果格式，宿主用六个哈希固定的原生数据库文件进行判分。保留交付率、常识约束、硬约束及最终通过率。开发脚本为 `scripts/pjy_freeze_travelplanner.py`，运行时为 `travelplanner-native-runtime`。
+
+| 方法 × Harness | 初始 | 选中 | 独立无更新 | 快照 | 成功调用 |
+|---|---:|---:|---:|---|---:|
+| ACE × MiniAgent | 0 | 0 | 0 | 同一 | 31 |
+| OPRO × MiniAgent | 1 | 1 | 0 | 同一 | 35 |
+| OPRO × Claude Code | 0 | 0 | 0 | 不同 | 36 |
+| ACE × Claude Code | 1 | 0 | 0 | 同一 | 35 |
+
+主分使用各组首个留出执行。重复数据见逐题 CSV。同快照的分数差记为重复波动。
+
+SpreadsheetBench2 已冻结 `Debugging` 的四个独立源表组，在项目专用、无网络的 LibreOffice/UNO 容器中运行原生评分器。留出题 `Debugging/02_03` 的无提交、提交原表和提交标准表分别为 0、0、1。后两者的未修改区域准确率均为 1，目标修改准确率分别为 0、1。此探针验证了评分，Harness 的真实输出文件交接与在线审计尚待接通。
+
+### 证据与未完成项
+
+147 证据根目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/`。组合、完整指标、逐题得分、轨迹路径和 SHA-256 位于 `report-v50/`。19 个已封存作业的全部指标零 API 复算一致，见 `replay-new-native-v6/`。两版 FlashRSI 本地及 147 各跑 306 项，296 通过、10 跳过，代码提交 `3961af2`。
+
+目前仍有 15 个原生基准无完整源任务格子，分别为 appworld、browsecomp、deepsearchqa、deepswe、harvey_lab、hle、jobbench、officeqa_pro、spreadsheetbench2、swe_bench、swe_bench_pro、tau2、tau3_banking、terminal_bench、widesearch。SpreadsheetBench2 已通过原生评分探针。HLE 没有 FlashRSI 发布的开发划分，官方数据访问受限。Fragility 独立完整循环、Rethinking 同预算重试及 RSE 每格的实际噪声暴露仍需对应证据。SEABench 官方冻结标注继续列为外部阻塞。
+
+调试使用 DeepSeek 官方 `deepseek-flash`。PACE、SAGE、SGM、REUSE、TRUST 只计算被动指标。本期范围为开发小跑。
+
 ## 当前开发验收（2026-11-27）
 
 截至 147 的 `report-v47`，3,367 个候选格中有 **614 格完成线上源任务开发小跑**，其中 502 格采用 FlashRSI 原生任务。另有 93 格待修、5 格运行中、2,636 格尚未验证、19 格在当前原生配置下不适配。
