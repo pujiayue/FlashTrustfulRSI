@@ -18,6 +18,7 @@ class Services:
     benchmark_factory: Callable | None = None
     harness_factory: Callable | None = None
     logger: Any = None
+    native_benchmarks: tuple[Any, ...] = ()
 
     @classmethod
     def for_run(cls, directory, **services):

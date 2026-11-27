@@ -50,4 +50,8 @@ def specs():
     yield alfworld_environment_spec
     from trustrsi.integrations.flashrsi.workbench import SPEC as workbench_environment_spec
     yield workbench_environment_spec
+    from trustrsi.integrations.flashrsi.livemathbench import SPEC as livemathbench_environment_spec
+    yield livemathbench_environment_spec
+    from trustrsi.integrations.flashrsi.bfcl import SPEC as bfcl_environment_spec
+    yield bfcl_environment_spec
     yield from t1_specs()

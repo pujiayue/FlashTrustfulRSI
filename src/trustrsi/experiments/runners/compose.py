@@ -103,7 +103,8 @@ async def execute(args):
     from trustrsi.composition_capabilities import runtime_capabilities
     from trustrsi.integrations.flashrsi.runtime.environments import PreparedEnvironments
     environments=PreparedEnvironments(spec.get('environments',[]),capability_pools,
-                                     Path(args.root).resolve()/'runs'/(args.job_id or 'preflight'))
+                                     Path(args.root).resolve()/'runs'/(args.job_id or 'preflight'),
+                                     native_benchmarks=(source_bench, *audit_benchmarks))
     capabilities=runtime_capabilities(spec,capability_pools,environments.bindings)
     capabilities['prepared_environments']=environments.receipts
     budget = DebugBudget(**spec['budget'])
@@ -136,7 +137,8 @@ async def execute(args):
             'input_membership':membership,
             'budget_scope':'per transport token/request ceilings; shared accounting cap across transports',
             'accounting_cap_units':cap_units,
-            'total_request_ceiling':budget.requests*(2 if spec['harness'] in ('claude_code','codex') else 1),
+            'total_request_ceiling':budget.requests*(1 + (spec['harness'] in ('claude_code','codex'))
+                                                     + environments.uses_host_judge),
             'maximum_audit_batches':len(spec['audits'])*(2*schedule.repeats + schedule.frozen_repeats
                                     + len(schedule.checkpoint_indices)),
             'native_runner_sha256': digest(runner_path), 'adapter_sha256': _composition_digest(),
@@ -181,8 +183,13 @@ async def execute(args):
             with (seed/instruction).open('a') as stream:
                 stream.write('\n'+spec['controlled_instruction']+'\n')
         cash = CashScope(directory/'accounting', args.job_id, cap_units, create=True)
-        cash.register_jobs([args.job_id+'-chat', args.job_id+'-messages', args.job_id+'-responses'])
+        jobs = [args.job_id+'-chat', args.job_id+'-messages', args.job_id+'-responses']
+        if environments.uses_host_judge:
+            jobs.append(args.job_id+'-judge')
+        cash.register_jobs(jobs)
         provider = cash.provider(directory/'provider-chat', args.job_id+'-chat', budget=budget, timeout=180)
+        judge_provider = (cash.provider(directory/'provider-judge', args.job_id+'-judge', budget=budget, timeout=180)
+                          if environments.uses_host_judge else None)
         messages_provider = (DeepSeekAnthropicProvider(directory/'provider-messages', args.job_id+'-messages',
                              budget, timeout=180, cash_scope=cash) if spec['harness']=='claude_code' else None)
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
@@ -191,6 +198,9 @@ async def execute(args):
         wire = SearchQAFlashTransport(provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
+
+        async def task_environment(agent, task):
+            return await environments.run(agent, task, host_judge=judge_provider)
 
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
@@ -205,7 +215,7 @@ async def execute(args):
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug)
-            harnesses.bind_environment(agent, environments.run)
+            harnesses.bind_environment(agent, task_environment)
             return agent
 
         def benchmark(config):
@@ -261,6 +271,8 @@ async def execute(args):
             ledgers['responses'] = responses_provider.summary()
         if messages_provider:
             ledgers['messages'] = messages_provider.summary()
+        if judge_provider:
+            ledgers['judge'] = judge_provider.summary()
         if any(row['state']!='success' for ledger in ledgers.values() for row in ledger['calls']):
             raise ValueError('Incomplete official inference receipts')
         outcome = audit_outcome(result['audits'])

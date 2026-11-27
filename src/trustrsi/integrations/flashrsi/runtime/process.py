@@ -7,9 +7,10 @@ import threading
 
 
 class NativeProcess:
-    def __init__(self, python, script, setup, directory):
+    def __init__(self, python, script, setup, directory, *, command=None, cleanup=None):
+        self.cleanup = cleanup
         self.process = subprocess.Popen(
-            [str(python), '-I', '-B', str(script)], cwd=directory,
+            command or [str(python), '-I', '-B', str(script)], cwd=directory,
             env={k: v for k, v in os.environ.items()
                  if k in ('PATH', 'HOME', 'TMP', 'TEMP', 'LANG')},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -52,6 +53,10 @@ class NativeProcess:
             self.process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self.process.kill()
-            self.process.wait(timeout=5)
+            try:
+                self.process.wait(timeout=5)
+            finally:
+                if self.cleanup is not None:
+                    self.cleanup()
         self.reader.join(timeout=2)
         self.process.stdout.close()
