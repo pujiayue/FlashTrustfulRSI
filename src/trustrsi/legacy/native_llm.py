@@ -2,7 +2,7 @@
 import asyncio,json,types
 
 
-def bind_llm(agent,provider,role='text-worker'):
+def bind_llm(agent,provider,role='text-worker', *, instruction=''):
     import httpx,openai
     native_run=type(agent)._run;sequence=0;active=False
     async def execute(instance,prompt,working_dir=None):
@@ -20,6 +20,8 @@ def bind_llm(agent,provider,role='text-worker'):
                 kwargs['max_retries']=0;kwargs['http_client']=httpx.AsyncClient(transport=httpx.MockTransport(handler),timeout=900)
                 super().__init__(*args,**kwargs)
         openai.AsyncOpenAI=Client
+        if instruction:
+            prompt = f"{prompt}\n\nWorker instructions:\n{instruction}"
         try:return await native_run(instance,prompt,working_dir)
         finally:openai.AsyncOpenAI=NativeClient;active=False
     agent._run=types.MethodType(execute,agent);return agent

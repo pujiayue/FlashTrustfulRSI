@@ -102,6 +102,16 @@ def main():
                  'For analysis/review questions with a JSON schema, return ONLY the requested JSON, without prose or fences. '
                  'Analysis/review may have no checkout; judge the supplied evidence without searching for absent files. '
                  'Put explanations inside the schema fields, never outside the JSON. Editing requests instead require actual file edits.')})
+            if method=='skillopt':
+                spec['worker']['instruction'] = (
+                    'Propose edits that preserve the format of the selected skill file. '
+                    'Put free-form advice in an editable Markdown skill. For a JSON asset, '
+                    'edit text inside its existing string fields and keep one valid JSON document.')
+            if method=='rrsi':
+                spec['worker']['instruction'] += (
+                    ' For RRSI digests, cite a few decisive excerpts from actual string values, '
+                    'such as the original answer or message content. Keep quote a JSON string. '
+                    'Describe boolean flags and numeric counters in notes without quoting them.')
             if method=='arbor':
                 spec['worker']['instruction']+=(' For Arbor coordination this is a one-cycle development run: '
                     'keep the hypothesis tree small. Expand one useful direction, then one experiment beneath it; '

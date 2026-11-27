@@ -250,7 +250,8 @@ async def execute(args):
         else:
             if worker_spec['type']=='llm':
                 worker = bind_llm(harnesses.text_worker(
-                    {'name': 'llm', 'type': 'llm', 'timeout': 180, 'max_retries': 0, 'llm': llm}), wire)
+                    {'name': 'llm', 'type': 'llm', 'timeout': 180, 'max_retries': 0, 'llm': llm}),
+                    wire, instruction=worker_spec.get('instruction', ''))
             else:
                 worker_seed = harnesses.create_seed('miniagent', directory/'worker-seed')
                 if worker_spec.get('instruction'):

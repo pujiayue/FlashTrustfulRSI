@@ -29,4 +29,18 @@ class NativeLLMTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(openai.AsyncOpenAI,original)
         self.assertEqual([x[2] for x in calls],['text-worker-00000001','text-worker-00000002'])
 
+    async def test_recorded_worker_instruction_reaches_native_request(self):
+        from flashrsi.agents.llm import LLM
+        messages = []
+        class Provider:
+            def invoke(self, protocol, body, request_id):
+                messages.extend(body['messages'])
+                return {'choices': [{'message': {'role': 'assistant', 'content': 'ok'}, 'finish_reason': 'stop'}]}
+        config = {'name': 'llm', 'type': 'llm', 'llm': {
+            'model_name': 'deepseek-flash', 'api_key': 'offline', 'base_url': 'http://model-gateway/v1'}}
+        worker = bind_llm(LLM(config), Provider(), instruction='Preserve JSON field types.')
+        result = await worker.run('Edit the skill.')
+        self.assertEqual(result.output, 'ok')
+        self.assertEqual(messages[-1]['content'], 'Edit the skill.\n\nWorker instructions:\nPreserve JSON field types.')
+
 if __name__=='__main__':unittest.main()
