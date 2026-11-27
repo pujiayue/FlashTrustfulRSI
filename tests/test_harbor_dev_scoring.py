@@ -58,7 +58,8 @@ class DeveloperArtifactTests(unittest.TestCase):
         self.assertEqual(editor.claude_schemas, editor.schemas)
         config = {"tools": ["Read"], "allowed_tools": ["Read"]}
         options = task_tool_config(config, editor, True)
-        self.assertEqual(options["allowed_tools"], ["Read", "Bash", "Write", "Edit"])
+        self.assertEqual(options["allowed_tools"], ["Read"])
+        self.assertIn("Bash", options["disallowed_tools"])
         self.assertEqual(config["allowed_tools"], ["Read"])
         self.assertIn("Bash", task_tool_config(config, object(), True)["disallowed_tools"])
         with TemporaryDirectory() as directory:
@@ -68,6 +69,14 @@ class DeveloperArtifactTests(unittest.TestCase):
             self.assertIn("/workspace/environment/tool.py", editor.task_prompt("Edit the source"))
         self.assertTrue(source_path("src/new-feature.js"))
         self.assertTrue(source_path("xml.go"))
+        editor.operations = [None] * 36
+        editor.changed = {"xml.go"}
+        lookup = {"name": "library_files", "arguments": {"operation": "list"}}
+        self.assertEqual(editor.call(lookup)["remaining_operations"], 4)
+        self.assertEqual(len(editor.operations), 36)
+        editor.operations.extend([None] * 4)
+        terminal = editor.call(lookup)
+        self.assertEqual((terminal["remaining_operations"], terminal["edited_paths"]), (0, ["xml.go"]))
         for path in ("/app/a.go", "../src/a.go", ".git/hook.js", "tests/a.ts", "feature_test.go", "-x.go"):
             self.assertFalse(source_path(path), path)
 

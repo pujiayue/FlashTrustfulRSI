@@ -50,7 +50,9 @@ def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
 
 class SourceFiles(ToolOverlay):
     claude_mcp = True
-    claude_scratch_tools = ("Bash", "Write", "Edit")
+    claude_scratch_tools = ()
+    operation_limit = 40
+    reserved_edits = 4
     system_prompt = (
         "Use library_files to list, find a literal in, or read original source files. Reserve enough turns to implement a change. "
         "Use edit to replace one unique fragment, or write a new source file. Make a first concrete change within eight lookups. "
@@ -81,8 +83,8 @@ class SourceFiles(ToolOverlay):
                      "Keep this tool name for every operation. Each edit returns its receipt immediately. "
                      "Complete the task in the foreground and return your final answer after submission; "
                      "the independent test result is collected after your turn ends. "
-                     "Your scratch files are temporary. You can also call the same five operations through "
-                     "python /workspace/environment/tool.py library_files. " + system_prompt)
+                     "All task reads and edits use this single MCP tool. There are 40 operations per episode, "
+                     "with the last four reserved for edits. Waiting never resets this limit. " + system_prompt)
 
     def __init__(self, container, task, extensions=(".go", ".js", ".ts", ".mjs")):
         self.container = container
@@ -112,13 +114,15 @@ class SourceFiles(ToolOverlay):
         op = args.get("operation")
         path = args.get("path", "")
         offset = args.get("offset", 0)
-        if (
-            body["name"] != "library_files"
-            or len(self.operations) >= 40
-            or type(offset) is not int
-            or offset < 0
-        ):
-            return {"error": "Invalid operation or episode limit reached"}
+        if body["name"] != "library_files" or type(offset) is not int or offset < 0:
+            return {"error": "Use library_files with a nonnegative integer offset"}
+        remaining = self.operation_limit - len(self.operations)
+        if remaining <= 0:
+            return {"error": "The episode is complete. Finish now. Waiting cannot restore tool calls.",
+                    "remaining_operations": 0, "edited_paths": sorted(self.changed)}
+        if remaining <= self.reserved_edits and op in ("list", "find", "read"):
+            return {"error": "Only edit and write are available with the remaining calls. Submit or finish.",
+                    "remaining_operations": remaining, "edited_paths": sorted(self.changed)}
         if op == "list":
             paths = [p for p in self.files if isinstance(path, str) and path in p]
             result = {"paths": paths[offset : offset + 60], "count": len(paths)}
@@ -200,7 +204,7 @@ class SourceFiles(ToolOverlay):
                 result = {"written": path, "sha256": sha256(content.encode()).hexdigest()}
         else:
             result = {"error": "Use list, find, read, edit, or write on a library source path"}
-        result["remaining_operations"] = 39 - len(self.operations)
+        result["remaining_operations"] = remaining - 1
         if len(self.operations) >= 16 and not self.changed:
             result["submission"] = "No edits yet. Submit an edit or new file."
         self.operations.append({"operation": op, "path": path, "offset": offset, "result": result})

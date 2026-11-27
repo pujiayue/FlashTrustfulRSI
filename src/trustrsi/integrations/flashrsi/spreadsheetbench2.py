@@ -152,7 +152,7 @@ class _OfficeVerifier(DockerSandbox):
         argv = super().command(command, **options)
         index = argv.index(self.image)
         return argv[:index] + ['--tmpfs=/logs:rw,noexec,nosuid,nodev,mode=1777,size=64m',
-                               '--env=HOME=/tmp'] + argv[index:]
+                               '--env=HOME=/tmp', '--env=MAX_CONCURRENCY=1'] + argv[index:]
 
 
 class SpreadsheetBench2Environment:

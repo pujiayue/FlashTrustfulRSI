@@ -137,7 +137,7 @@ flowchart LR
 |---|---|---|
 | BrowseComp、DeepSearchQA、WideSearch | `web_research.py` 共用公开检索工具，记录每次取得的搜索结果或网页。 | 各自调用 FlashRSI 的原生解析和评分。需要模型裁判时使用独立的角色账本。DeepSearchQA 记录实际裁判配置。 |
 | Terminal-Bench | `terminal_bench.py` 在每题固定镜像内执行，封存实际交卷文件。 | 新容器用上游 pytest 用例独立判分。报告保留依赖版本、原始测试和退出状态。当前覆盖冻结的开发子集。 |
-| DeepSWE、SWE-bench Pro | `runtime/library_patch.py::LibraryPatchEnvironment` 统一检查任务和镜像、调用原生代理、封存补丁。`runtime/library_files.py` 提供受限源码编辑。Claude Code 可以直接调用任务 MCP，也可以在隔离容器内通过 Bash 调用同一套文件操作。两条路径共享源码范围和操作记录，裁判另在独立容器中执行。 | `deepswe.py` 和 `swe_bench_pro.py` 各自实现 `collect`、`grade`，遵循原验证器的提交约定。保存实际补丁字节数、测试分母和通过数。Pro 通过校验哈希的原版 `_CAPTURE`、`PatchReplayAgent` 和 `tests/test.sh` 对新容器单独重判，并把回执交给 FlashRSI 的 `SWEBenchPro.grade`。 |
+| DeepSWE、SWE-bench Pro | `runtime/library_patch.py::LibraryPatchEnvironment` 统一检查任务和镜像、调用原生代理、封存补丁。`runtime/library_files.py` 提供受限源码编辑。Claude Code 通过任务 MCP 读取和修改源码。每题最多 40 次文件操作，最后 4 次留给修改。工具告知剩余次数和已编辑路径。交卷后，裁判在另一个容器运行原版测试。 | `deepswe.py` 和 `swe_bench_pro.py` 各自实现 `collect`、`grade`，遵循原验证器的提交约定。保存实际补丁字节数、测试分母和通过数。Pro 通过校验哈希的原版 `_CAPTURE`、`PatchReplayAgent` 和 `tests/test.sh` 对新容器单独重判，并把回执交给 FlashRSI 的 `SWEBenchPro.grade`。 |
 | JobBench | `jobbench.py` 使用原任务的办公环境。源文档只读，模型在专用目录交付实际文件。 | 在独立评分镜像中执行原版 rubric，通过本地套接字调用官方裁判。答题容器接触不到裁判密钥。 |
 
 `runtime/role_relay.py` 对原生裁判和模拟用户分开记账。`scripts/pjy_replay_matrix_metrics.py` 可对封存的在线轨迹重算指标。重算前逐项核对已有分数，补充指标绑定原始结果哈希。开发工作簿单列源任务执行、补算证据和零分母。
