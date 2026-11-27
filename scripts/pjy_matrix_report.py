@@ -16,11 +16,15 @@ def main():
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
     p.add_argument('--passive-replay-index', nargs='+', default=[],type=Path,help='Verified additional metrics from sealed online trajectories')
+    p.add_argument('--replay-differences', type=Path, help='Verified per-audit differences from a fresh passive recalculation')
     args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     attempts=[row for root in args.batches for row in collect_batch(root)]
     if args.passive_replay_index:
         from trustrsi.experiments.reports.replay import attach_passive_replays
         attach_passive_replays(attempts,args.passive_replay_index)
+    if args.replay_differences:
+        from trustrsi.experiments.reports.replay import attach_replay_differences
+        attach_replay_differences(attempts, args.replay_differences)
     from trustrsi.protocols.t1 import specs
     extras=[spec.name for spec in specs() if spec.kind=='benchmark']
     result=report(native_inventory(),attempts,extras)

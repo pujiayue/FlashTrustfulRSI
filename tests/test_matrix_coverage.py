@@ -53,6 +53,10 @@ class CoverageTests(unittest.TestCase):
         partial = {**attempt,'audit_benchmarks_by_name':{'heldout':'deepsearchqa'},
                    'audits':{'heldout':{'t1-pace-evidence':{'status':'ok','value':1}}}}
         self.assertEqual(component_measurements([partial])[0]['measurement_status'], 'invalid_or_incomplete')
+        changed = {**attempt, 'replay_disagreements': {'transfer': {'utility': {'sha256':'x'}}}}
+        measurements = component_measurements([changed])
+        self.assertEqual(measurements[0]['measurement_status'], 'replay_disagreement')
+        self.assertEqual(measurements[1], rows[1])
         attempt['state']['status']='incomplete'
         self.assertTrue(all(x['measurement_status']=='execution_not_verified' for x in component_measurements([attempt])))
         self.assertEqual(list(metric_leaves({'value':None,'empty':[]})),[(('value',),None),(('empty',),[])])

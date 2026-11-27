@@ -141,6 +141,7 @@ def component_measurements(attempts):
                 leaves=list(metric_leaves(value))
                 missing=[list(path) for path,status in leaves if path and path[-1]=='status' and status=='not_applicable']
                 issues=result_issues(value)
+                disagreement = attempt.get('replay_disagreements', {}).get(audit, {}).get(component)
                 if component in binary_components and known_nonbinary(benchmark, metric):
                     issues += result_issues({'status':'invalid','reason':'Native primary score permits partial credit'})
                 rows.append({'algorithm':attempt['algorithm'],'harness':attempt['harness'],
@@ -148,8 +149,8 @@ def component_measurements(attempts):
                     'audit_benchmark':benchmark,
                     'audit':audit,'component':component,'job_id':attempt['job_id'],'batch':attempt['batch'],
                     'execution_verified':execution,'measurement_status':('execution_not_verified' if not execution else
-                        'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
-                    'undefined_status_paths':missing,'issues':issues,
+                        'replay_disagreement' if disagreement else 'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
+                    'undefined_status_paths':missing,'issues':issues,'replay_disagreement':disagreement,
                     'passive_replay':attempt.get('replayed_metrics',{}).get(audit,{}).get(component),
                     'scope':'Only the named metric/report on this frozen recipe; not the whole paper protocol'})
     return rows

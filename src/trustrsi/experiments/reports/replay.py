@@ -37,3 +37,25 @@ def attach_passive_replays(attempts, indexes):
                 for key in values.keys() - original.keys():
                     original[key] = values[key]
                     attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref
+
+
+def attach_replay_differences(attempts, index):
+    """Keep historical scores visible and flag only the measurements that changed."""
+    report = read(index)
+    if report.get('model_calls') != 0 or report.get('changes_original_score') is not False:
+        raise ValueError('Expected a read-only metric comparison')
+    indexed = {Path(a['evidence'][0]['path']).resolve(): a for a in attempts if a['evidence']}
+    reference = file_receipt(index)
+    for row in report['jobs']:
+        if not row.get('diff_available'):
+            continue
+        source = row['original']
+        attempt = indexed.get(Path(source['path']).resolve())
+        if attempt is None or source['sha256'] != attempt['evidence'][0]['sha256']:
+            raise ValueError('Metric comparison does not match the sealed source')
+        component = row['component']
+        for audit, differences in row['audits'].items():
+            if component not in attempt['audits'].get(audit, {}):
+                raise ValueError('Metric comparison references an unknown audit or component')
+            if differences:
+                attempt.setdefault('replay_disagreements', {}).setdefault(audit, {})[component] = reference
