@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+from dataclasses import replace
 import http.client
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,6 +47,58 @@ class Relay(BaseHTTPRequestHandler):
             connection.close()
 
 
+def task_tool_call(name, args):
+    connection = UnixConnection('local', timeout=90)
+    try:
+        connection.request('POST', '/environment/tool',
+                           json.dumps({'name': name, 'arguments': args}),
+                           {'Content-Type': 'application/json'})
+        reply = connection.getresponse()
+        body = reply.read(2 * 1024 * 1024 + 1)
+        if reply.status != 200 or len(body) > 2 * 1024 * 1024:
+            return {'error': 'Task tool relay failed'}
+        return json.loads(body)
+    finally:
+        connection.close()
+
+
+@contextlib.contextmanager
+def sdk_task_tools(schemas):
+    """Bind task-local MCP tools to the native SDK client without editing its snapshot."""
+    if not schemas:
+        yield
+        return
+    import claude_agent_sdk as sdk
+
+    def register(name, schema):
+        @sdk.tool(name, schema['description'], schema['parameters'])
+        async def invoke(args):
+            result = await asyncio.to_thread(task_tool_call, name, args)
+            return {'content': [{'type': 'text', 'text': json.dumps(result, ensure_ascii=False)}],
+                    'isError': isinstance(result, dict) and 'error' in result}
+        return invoke
+
+    name = 'trustrsi_task'
+    server = sdk.create_sdk_mcp_server(name, tools=[register(k, v) for k, v in schemas.items()])
+    original = sdk.ClaudeSDKClient
+
+    def client(options, *args, **kwargs):
+        existing = options.mcp_servers
+        if isinstance(existing, (str, Path)):
+            existing = json.loads(Path(existing).read_text()).get('mcpServers', {})
+        if name in existing:
+            raise ValueError('Task MCP server name collides with the native snapshot')
+        options = replace(options, mcp_servers={**existing, name: server},
+                          allowed_tools=[*options.allowed_tools, *(f'mcp__{name}__{k}' for k in schemas)])
+        return original(options, *args, **kwargs)
+
+    sdk.ClaudeSDKClient = client
+    try:
+        yield
+    finally:
+        sdk.ClaudeSDKClient = original
+
+
 async def main():
     request = json.loads(Path('/workspace/request.json').read_text())
     shutil.copytree('/workspace/harness','/tmp/harness')
@@ -59,7 +112,7 @@ async def main():
         from flashrsi._records import _trajectory_record
         config = {**request['config'],'source_dir':'/tmp/harness'}
         config['llm'] = {**config['llm'],'base_url':f'http://127.0.0.1:{relay.server_port}'}
-        with contextlib.redirect_stdout(sys.stderr):
+        with contextlib.redirect_stdout(sys.stderr), sdk_task_tools(request.get('task_tool_schemas')):
             agent = ClaudeCode(config)
             materialized = {name:hashlib.sha256(entry.content).hexdigest() for name,entry in agent.snapshot.files.items()}
             result = await agent.run(request['prompt'])

@@ -36,14 +36,23 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
         output.mkdir()
         context=getattr(instance,'_trust_environment_context',None)
         environment=context.get() if context is not None else None
+        native_tools = bool(environment is not None and getattr(environment, 'claude_mcp', False))
         original_prompt=prompt
-        if environment is not None:prompt=environment.task_prompt(prompt)
+        if native_tools:
+            prompt = environment.claude_prompt + '\n\nUser task:\n' + prompt
+        elif environment is not None:
+            prompt = environment.task_prompt(prompt)
         config=dict(instance.config)
-        if environment is not None:
+        if native_tools:
+            config['tools'] = [name for name in config.get('tools', ()) if name != 'Bash']
+            config['allowed_tools'] = [name for name in config.get('allowed_tools', ()) if name != 'Bash']
+            config['disallowed_tools'] = list(dict.fromkeys([*config.get('disallowed_tools', ()), 'Bash']))
+        elif environment is not None:
             for key in ('tools','allowed_tools'):
                 config[key]=list(dict.fromkeys([*config.get(key,['Read','Glob','Grep','Skill']),'Bash']))
         payload = {'prompt':prompt,'snapshot_id':instance.snapshot.id,'config':config,'editing':False}
         if environment is not None:payload.update(environment=environment.identity,original_prompt=original_prompt)
+        if native_tools:payload['task_tool_schemas'] = environment.claude_schemas
         write_json(output/'input.json',payload)
         with tempfile.TemporaryDirectory(prefix='ftrsi-claude-') as tmp:
             root = Path(tmp)
@@ -55,8 +64,11 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
             shutil.copytree(Path(upstream)/'flashrsi',bundle/'flashrsi',
                             ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             shutil.copyfile(Path(__file__).with_name('claude_entry.py'),bundle/'entry.py')
-            if environment is not None:environment.install_bundle(bundle/'environment')
-            write_json(bundle/'request.json',{'prompt':prompt,'config':config})
+            if environment is not None and not native_tools:
+                environment.install_bundle(bundle/'environment')
+            request = {'prompt':prompt, 'config':config}
+            if native_tools:request['task_tool_schemas'] = environment.claude_schemas
+            write_json(bundle/'request.json',request)
             for path in [bundle,*bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode&0o111 else 0o644)
             with AnthropicSocket(root/'model.sock',provider,ident,

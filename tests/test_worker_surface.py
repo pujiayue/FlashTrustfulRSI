@@ -7,10 +7,21 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock
 
-from trustrsi.integrations.flashrsi.workers import unique_json_suffix,bind_modular_json_suffix
+from trustrsi.integrations.flashrsi.workers import (
+    unique_json_suffix, bind_modular_json_suffix, modular_json_envelope,
+)
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    def test_authoritative_leading_json_rejects_ambiguous_followup(self):
+        self.assertEqual(modular_json_envelope('[]\n\nNo supported findings.', list), '[]')
+        original = '{"accept":false}'
+        self.assertEqual(modular_json_envelope(original+'\r\n\r\nReason follows.', dict), original)
+        for tail in ('\nNo blank line.', '\n\n{}', '\n\nUse [] instead.',
+                     '\n\nReason.\nA second line.', '\n\n```json\n[]\n```'):
+            raw = '[]'+tail
+            self.assertEqual(modular_json_envelope(raw, list), raw)
+
     def test_only_unambiguous_existing_json_is_retained(self):
         self.assertEqual(unique_json_suffix('No justified findings.\n\n[]',list),'[]')
         raw='Reject the change.\n{"accept": false, "reason": "Keep \\"x\\" and {} literal."}'

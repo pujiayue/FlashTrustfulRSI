@@ -39,20 +39,42 @@ def unique_json_suffix(text, expected_type):
     return stripped[start:end]
 
 
-def bind_modular_json_suffix(worker, directory):
+def modular_json_envelope(text, expected_type):
+    """Return a leading JSON payload followed by one plain rationale paragraph."""
+    stripped = text.strip()
+    try:
+        value, end = json.JSONDecoder().raw_decode(stripped)
+    except json.JSONDecodeError:
+        return text
+    tail = stripped[end:]
+    if (type(value) is not expected_type
+            or '\x60\x60\x60' in tail
+            or not re.fullmatch(r'\r?\n[ \t]*\r?\n[ \t]*[^\W\d_][^\r\n\[\]{}]{0,1999}', tail)):
+        return text
+    return stripped[:end]
+
+
+def bind_modular_json_suffix(worker, directory, *, envelope=False):
     original=worker._run;sequence=0;directory=Path(directory)
 
     async def run(instance,prompt,working_dir=None):
         nonlocal sequence
-        result=await original(prompt,working_dir)
-        if working_dir is not None or result.status!='finished':return result
         marker=prompt.splitlines()[0] if prompt else ''
         expected={'[ModularRSI: analyze]':list,'[ModularRSI: review]':dict}.get(marker)
-        if expected is None:return result
-        output=unique_json_suffix(result.output,expected)
+        if working_dir is not None or expected is None:
+            return await original(prompt,working_dir)
+        sent = prompt
+        if envelope:
+            sent += ('\n\nOutput one JSON value first. If you include a rationale outside it, '
+                     'put one plain paragraph after a blank line. The JSON is the sole authoritative payload.')
+        result=await original(sent,working_dir)
+        if result.status!='finished':return result
+        output=(modular_json_envelope(result.output,expected) if envelope
+                else unique_json_suffix(result.output,expected))
         if output==result.output:return result
         sequence+=1;directory.mkdir(parents=True,exist_ok=True)
-        record={'adapter':'modular-json-suffix-v1','prompt_sha256':sha256(prompt.encode()).hexdigest(),
+        record={'adapter':'modular-json-envelope-v1' if envelope else 'modular-json-suffix-v1',
+            'prompt_sha256':sha256(sent.encode()).hexdigest(),
             'raw_output':result.output,'normalized_output':output,'marker':marker,
             'model_calls_added':0,'decision_values_changed':False}
         path=directory/f'{sequence:06d}.json'

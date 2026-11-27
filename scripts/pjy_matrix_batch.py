@@ -35,7 +35,9 @@ def main():
     p.add_argument('--target-timeout',type=int,default=600)
     p.add_argument('--codex-reasoning-effort',choices=('none','low','high','max'))
     p.add_argument('--codex-container-sandbox',action='store_true',help='Use native Codex shell inside the existing isolated Docker boundary')
-    p.add_argument('--modular-json-suffix',action='store_true',help='Explicitly preserve a sole trailing ModularRSI JSON response, with raw output receipt')
+    formats=p.add_mutually_exclusive_group()
+    formats.add_argument('--modular-json-suffix',action='store_true',help='Explicitly preserve a sole trailing ModularRSI JSON response, with raw output receipt')
+    formats.add_argument('--modular-json-envelope',action='store_true',help='Use one authoritative leading ModularRSI JSON value with optional plain rationale')
     p.add_argument('--pairs',nargs='+',help='Explicit method:harness cells, for diagnosed retries')
     p.add_argument('--harnesses',nargs='+',default=sorted(CONTEXT_HARNESSES))
     p.add_argument('--execute',action='store_true')
@@ -95,10 +97,13 @@ def main():
                     'Do not spend the 12 planning actions repeatedly expanding and pruning equivalent hypotheses.')
             if method=='modular_rsi':
                 if args.modular_json_suffix:spec['worker']['output_format']='modular_json_suffix'
+                if args.modular_json_envelope:spec['worker']['output_format']='modular_json_envelope'
                 spec['worker']['instruction']+=(' For analysis, cite task IDs only from the current supplied task cohort; '
                     'previous findings are context, not additional current tasks. Targets must occur in the current editable-file list. '
-                    'For analysis/review JSON, start the final answer with [ or { and end with ] or }, respectively; '
-                    'put every explanation inside the JSON fields. Do not prefix the JSON with a review summary.')
+                    'For analysis/review JSON, start the final answer with [ or {, respectively. '
+                    + ('Follow the explicit envelope contract in the job prompt.' if args.modular_json_envelope else
+                       'End with ] or }, respectively. Put every explanation inside the JSON fields. '
+                       'Do not prefix the JSON with a review summary.'))
             spec['budget']={'requests':args.requests,'input_tokens':max(3000000,args.requests*25000),'output_tokens':max(500000,args.requests*4096),'per_call_output':args.per_call_output}
             encoded=json.dumps(spec,sort_keys=True).encode();tag=hashlib.sha256(encoded).hexdigest()[:8]
             slug=f'{method.replace("_","-")}-{harness.replace("_","-")}'
