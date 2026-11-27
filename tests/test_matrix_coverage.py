@@ -50,6 +50,9 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual([x['measurement_status'] for x in rows],['computed','contains_undefined_fields','invalid_or_incomplete'])
         self.assertEqual(rows[0]['audit_benchmark'],'musique')
         self.assertEqual(rows[1]['undefined_status_paths'],[['rate','status']])
+        partial = {**attempt,'audit_benchmarks_by_name':{'heldout':'deepsearchqa'},
+                   'audits':{'heldout':{'t1-pace-evidence':{'status':'ok','value':1}}}}
+        self.assertEqual(component_measurements([partial])[0]['measurement_status'], 'invalid_or_incomplete')
         attempt['state']['status']='incomplete'
         self.assertTrue(all(x['measurement_status']=='execution_not_verified' for x in component_measurements([attempt])))
         self.assertEqual(list(metric_leaves({'value':None,'empty':[]})),[(('value',),None),(('empty',),[])])

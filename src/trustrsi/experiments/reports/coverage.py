@@ -39,6 +39,7 @@ def collect_batch(root):
             config = read(manifest)
             row['frozen_evaluation_only'] = bool(config.get('frozen'))
             row['audit_benchmarks_by_name']={entry['name']:entry['benchmark']['name'] for entry in config['audits']}
+            row['audit_primary_metrics'] = {entry['name']: entry['benchmark'].get('primary_metric') for entry in config['audits']}
             row['evidence'].append(file_receipt(manifest))
             if result.get('runs_formal_eval') is not False:raise ValueError('Expected development evidence')
             for ledger in result['ledgers'].values():
@@ -126,18 +127,25 @@ def metric_leaves(value, path=()):
 
 def component_measurements(attempts):
     """Protocol coverage cannot be inferred from a generic endpoint audit."""
+    from trustrsi.core.applicability import known_nonbinary
+    from trustrsi.core.registry import discover
     from trustrsi.experiments.outcomes import result_issues
+    binary_components = {plugin.name for plugin in discover().values() if 'binary_labels' in plugin.requires}
     rows=[]
     for attempt in attempts:
         execution=attempt['state']['status']=='completed' and attempt.get('online_verified',False)
         for audit,metrics in attempt.get('audits',{}).items():
+            benchmark = attempt.get('audit_benchmarks_by_name',{}).get(audit,audit)
+            metric = attempt.get('audit_primary_metrics',{}).get(audit)
             for component,value in metrics.items():
                 leaves=list(metric_leaves(value))
                 missing=[list(path) for path,status in leaves if path and path[-1]=='status' and status=='not_applicable']
                 issues=result_issues(value)
+                if component in binary_components and known_nonbinary(benchmark, metric):
+                    issues += result_issues({'status':'invalid','reason':'Native primary score permits partial credit'})
                 rows.append({'algorithm':attempt['algorithm'],'harness':attempt['harness'],
                     'source_benchmark':attempt['source_benchmark'],
-                    'audit_benchmark':attempt.get('audit_benchmarks_by_name',{}).get(audit,audit),
+                    'audit_benchmark':benchmark,
                     'audit':audit,'component':component,'job_id':attempt['job_id'],'batch':attempt['batch'],
                     'execution_verified':execution,'measurement_status':('execution_not_verified' if not execution else
                         'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
