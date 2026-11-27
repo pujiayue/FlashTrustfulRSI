@@ -2,6 +2,42 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
+## 最新快照 `report-v53`（2026-11-27）
+
+**655 / 3,367 格**完成源任务线上开发小跑，含 **537 格** FlashRSI 原生任务。与上一快照相比新增 15 格，其中 12 格是原生任务。另有 101 格待修、6 格运行中、2,586 格未验证和 19 格在当前原生配置下不适配。快照后的排队项见各批次回执。本轮 35 个已封存作业完成零 API 原生重判及指标复算，结果逐项一致。
+
+### 三项扩展终态
+
+| 基准 | 最新新增通过 | 累计完成格 | 尚待处理 |
+|---|---|---:|---|
+| BFCL | Claude Code 扩展四格全部通过；GEPA、Meta-Harness、SkillOpt 是上一快照之后新增，留出均为 1 / 1 / 1 | 15 | RRSI × MiniAgent 到达 440 次预算。ModularRSI × MiniAgent 有一条 8,192-token 完成明确截断，已用 32,768 窗口复验；私有源码权限导致一次零调用预检失败，桥接脚本权限修复后已真实启动 |
+| LiveMathBench | MiniAgent、Hermes 的 ADAS 和 AHE 均通过；OpenClaw / OpenCode 的扩展又完成三格，另有 Arbor × MiniAgent 续跑通过 | 21 | EvoPrompt × OpenClaw 达 32 轮；Arbor 等其余方法看独立终态 |
+| TravelPlanner | 扩展 ACE × Claude Code、EvoPrompt × MiniAgent、GEPA × MiniAgent 全部完成 | 6 | GEPA 留出初始 1、选中 0、独立无更新 0，55 次调用。初始与选中为同一快照 |
+
+三组分数依次为初始、选中、独立无更新。单题且快照相同的分数变化按重复波动记录。逐题原生分、对应完整轨迹与哈希见 `new-native-audit-scores.csv`。受控调用与上下文配方的失败保留原回执。
+
+### SpreadsheetBench2 交卷与原生评分
+
+`spreadsheetbench2-native-runtime` 在四道固定的 FlashRSI 开发题上接通工作簿读取、修改和提交。MiniAgent 使用原生工具适配，Claude Code 通过 MCP 调用。所得文件按 SHA-256 封存。独立、无网络的 LibreOffice/UNO 容器运行 FlashRSI 原生评分入口，输出 `reward`、未修改区域与目标修改区域准确率。当前开发适配支持 Debugging 的单元格值和公式操作，布局、对象和样式修改还未覆盖。
+
+快照记录了 **12 份实际交卷并判分的工作簿**，来自 ACE × Claude Code、ACE × MiniAgent 和 OPRO × Claude Code。首份是 ACE × Claude Code 在 `debugging-03_07` 的实际产物，原生分为 0，未修改区域正确率 **96.92%**、目标修改正确率 **19.72%**。从同一哈希工作簿重新启动原生判分，零 API 复算一致。另一次 ACE × MiniAgent 的目标修改正确率为 **44.37%**，仍未达到原生通过标准。完整工作簿和原生评分回执见 `spreadsheet-workbooks.csv`。每个作业的 `invocations/` 保留 Harness 请求及轨迹，`provider-chat/` 或 `provider-messages/` 保留官方模型回执。两个优先批次在整格结束前分别出现调用预算和容器时限，后续批次中，ACE 首道留出题交卷成功，第一次因判分容器超时而中断。重新读取同一哈希工作簿，32.581 秒内获得原生分 0、未修改区 99.45%、修改区 0%。该次重判无额外模型调用。运行时恢复原生评分 600 秒配置，ACE 已复用封存快照继续留出审计，优化阶段没有重跑。
+
+### GUARD
+
+归入 PJY 的 T1。接入 `guard-regret-audit`，从执行前冻结的检查表和版本配对，计算遵守率、退步、缺口、优先级及 Soft-HURT 惩罚。作者原实现未核实公开，候选池、语义裁判、规则修复和主动接纳没有作为当前验收的一部分。详情见 `docs/team/PJY_GUARD.md`。[原文](https://arxiv.org/abs/2611.23476)
+
+用本轮在线产生的两组**同题、不同快照源任务**检查回执在 147 零 API 复算。ACE × MiniAgent 的优先级为 1、0、0，平均涨分减惩罚为 0。OPRO × Claude Code 的优先级为 2、1、0，平均涨分减惩罚约为 −66.67 个百分点。两组均为源任务诊断，每组只比较一题。独立留出尚在验收。已将归档的 GUARD 判定和优化输入隔离，早期 `repo-v55` 开发作业允许在源轨迹保留检查事件，后续代码仅把这类事件加入审计轨迹。
+
+飞书已定位到浦嘉越工作表 A18:U18。浏览器写入后重新载入未能读回，保存状态未通过验收。补录 TSV 包含全部 21 列。
+
+### 所在目录及剩余缺口
+
+147 证据根目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/`。本次文件在 `report-v53/`，复算在 `replay-new-native-v9/`，SpreadsheetBench2 作业在 `spreadsheetbench2-native-scan-v1/` 和 `spreadsheetbench2-guard-delivery-pilots-v1/`。本地两版 FlashRSI 各执行 311 项，300 通过、11 跳过。147 启用工作簿依赖后 301 通过、10 跳过。
+
+还缺 15 个原生基准的完整源任务格子，分别为 appworld、browsecomp、deepsearchqa、deepswe、harvey_lab、hle、jobbench、officeqa_pro、spreadsheetbench2、swe_bench、swe_bench_pro、tau2、tau3_banking、terminal_bench、widesearch。tau² retail 的四个开发场景已用原生加载器核验，见 `tau2-retail-dev-v1/`。共同的客服政策文本会触发当前的按题面查重，后续须使用原生场景身份验证隔离，并接通独立官方 DeepSeek 用户模拟和需要的裁判。SpreadsheetBench2 的交卷和单题原生评分已验证，仍按整格终态统计。SEABench 官方冻结标注继续列为外部阻塞。
+
+在线一律使用 DeepSeek 官方 `deepseek-flash`。PACE、SAGE、SGM、REUSE、TRUST 仍只计算指标。本轮均为开发小跑。
+
 ## 最新快照 `report-v51`（2026-11-27）
 
 **640 / 3,367** 个候选格完成源任务在线开发小跑，其中 **525** 格是 FlashRSI 原生任务。相对 `report-v47` 增加 26 格，其中 23 格是原生任务。另有 **98** 格待修、**7** 格运行中、**2,603** 格尚未验证、**19** 格在当前原生配置下不适配。尚未启动的排队项归入相应组合已有状态。BFCL、LiveMathBench、TravelPlanner 分别累计 12、13、5 个源任务完成格。
