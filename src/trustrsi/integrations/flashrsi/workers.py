@@ -88,9 +88,9 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contra
                 sent += ('Escape quotation marks, backslashes and newlines within string values, including quoted code. '
                          'The decoded evidence must still match the source. ')
             sent += 'The JSON is the sole authoritative payload.'
-        restoring = prefix is not None and bool(prefix.pending)
+        restoring = prefix is not None and prefix.replaying_original
         result=await original(sent,working_dir)
-        if result.status!='finished' or (prefix is not None and prefix.pending):return result
+        if result.status!='finished' or (prefix is not None and prefix.replaying_original):return result
         output=(modular_json_envelope(result.output,expected) if envelope
                 else unique_json_suffix(result.output,expected))
         if replay_contract:

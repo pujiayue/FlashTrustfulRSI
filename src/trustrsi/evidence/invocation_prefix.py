@@ -104,6 +104,7 @@ class InvocationPrefix:
         if calls or not self.pending:
             raise ValueError("Unmatched original call receipts")
 
+        self.original_names = frozenset(self.pending)
         self.extra, self.tails = {}, {}
         self.restored_turns = set()
         self.history = self.source
@@ -117,6 +118,10 @@ class InvocationPrefix:
             self.tails[terminal] = EditorFinalAnswer(self.source, terminal, count)
         if binding.get("extension"):
             extend_prefix(self, binding["extension"], recipe)
+
+    @property
+    def replaying_original(self):
+        return not self.original_names.isdisjoint(self.pending)
 
     def original_editor_instruction(self, name):
         if name not in self.pending:
