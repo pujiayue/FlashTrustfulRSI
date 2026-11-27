@@ -4,7 +4,7 @@
 
 ## 当前回执与两个优先故障（2026-11-27）
 
-截至 147 的 `report-v43`，3,367 个候选组合中有 **589 格完成线上源任务开发小跑**，其中 479 格属于 FlashRSI 原生任务。79 格待修、4 格运行中、2680 格尚未验证，15 格因当前原生配置缺少方法所需的组件而拒绝。
+截至 147 的 `report-v44`，3,367 个候选组合中有 **591 格完成线上源任务开发小跑**，其中 481 格属于 FlashRSI 原生任务。78 格待修、4 格运行中、2679 格尚未验证，15 格因当前原生配置缺少方法所需的组件而拒绝。
 
 WorkBench 已用 Claude Code SDK 逐个注册 **27 个原生 MCP 工具**。两组各形成 9 份原生环境执行回执，无原生工具错误，零 API 复算全部指标一致。评分使用原始模拟器和冻结开发题。首轮通用 MCP 说明被截断时，模型曾尝试不存在的工具名，两组最终到达轮数上限。逐工具注册后的结果如下。
 
@@ -13,7 +13,9 @@ WorkBench 已用 Claude Code SDK 逐个注册 **27 个原生 MCP 工具**。两�
 | ACE | 1 | 1 | 1 | 不同快照 | 69 |
 | OPRO | 1 | 1 | 1 | 同一快照 | 48 |
 
-MuSiQue × ModularRSI × MiniAgent 的旧失败回复是有效 JSON 加空行和解释。新配方 `modular_json_envelope` 只在分析与审查阶段提取开头的原始 JSON 值，保留完整回执，继续使用原生数据和接纳校验。在 147 对旧失败回复零调用复算得到原始 `[]`，新在线作业亦已有审查格式转换回执。报告冻结时已成功调用 181 次，整格仍在运行。
+MuSiQue × ModularRSI × MiniAgent 的旧失败回复是有效 JSON 加空行和解释。新配方 `modular_json_envelope` 只在分析与审查阶段提取开头的原始 JSON 值，保留完整回执，继续使用原生数据和接纳校验。在 147 对旧失败回复零调用复算得到原始 `[]`，新在线作业亦已有审查格式转换回执。整格已完成原生演化、选版和独立留出，使用 308 次成功官方调用，12 项输出逐项复算一致。实际换了快照，初始版、选中版和独立无更新版分别为 0、0、0 分。
+
+WorkBench × ACE × Pi 额外通过了独立工具目录配方，观察了不同快照，初始和选中都为 1 分，90 次成功官方调用，复算一致。Hermes 和 OpenClaw 的 ACE 复验仍触发 48 次原生工具调用上限。Claude Code 余下 11 种方法已排入真实运行，Pi 后续根据已通过配方顺序扩展。
 
 既有 WorkBench 28 格的封存指标逐项一致。ALFWorld 剩余批次的 75 格原有指标全部一致，重算报告额外补充快照关系说明。DTap 只读复算维持 31 个既有完整配对。PACE、SAGE、SGM、REUSE、TRUST 均只计算被动指标。
 
@@ -21,9 +23,9 @@ MuSiQue × ModularRSI × MiniAgent 的旧失败回复是有效 JSON 加空行和
 
 当前 18 个原生任务暂无完整源任务格子：appworld, bfcl, browsecomp, deepsearchqa, deepswe, harvey_lab, hle, jobbench, livemathbench, officeqa_pro, spreadsheetbench2, swe_bench, swe_bench_pro, tau2, tau3_banking, terminal_bench, travelplanner, widesearch。各项需要单独核实原始数据、执行环境和评分入口。
 
-147 运行根目录 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。新版 WorkBench 回执在 `workbench-claude-typed-mcp-v2/`，逐项复算在 `replay-workbench-claude-typed-v2/`。MiniAgent 格在 `musique-modular-json-envelope-v1/`，格式转换回执位于作业的 `worker-normalizations/`。组合结果的原始文件和 SHA-256 见 `report-v43/coverage.json`。其他 WorkBench 工具绑定在 `workbench-typed-shell-ace-v1/` 继续验证，后续扩展由 `continue-workbench-typed-v1.py` 按通过的 Harness 启动。
+147 运行根目录 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。新版 WorkBench 回执在 `workbench-claude-typed-mcp-v2/`，逐项复算在 `replay-workbench-claude-typed-v2/`。MiniAgent 格在 `musique-modular-json-envelope-v1/`，格式转换回执位于作业的 `worker-normalizations/`，复算在 `replay-musique-modular-json-envelope-v1/`。组合结果的原始文件和 SHA-256 见 `report-v44/coverage.json`。其他 WorkBench 工具绑定在 `workbench-typed-shell-ace-v1/` 继续验证，后续扩展由 `continue-workbench-typed-v1.py` 按通过的 Harness 启动。
 
-两版 FlashRSI 各运行 299 项测试，289 项通过、10 项跳过。147 在实现提交 `6c02bc1` 上结果一致，该提交的[四项 CI 检查](https://github.com/pujiayue/TrustRSI/actions/runs/45925844794)通过。
+两版 FlashRSI 各运行 299 项测试，289 项通过、10 项跳过。147 在实现提交 `6c02bc1` 上结果一致，最新版实现 `e3f311c` 在 147 同样通过 289 项、跳过 10 项。[四项必需 CI 检查](https://github.com/pujiayue/TrustRSI/actions/runs/45926452478)均通过。
 
 ## 历史批次与早期证据
 
