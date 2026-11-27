@@ -1,8 +1,41 @@
 # PJY 全组合扩展：开发验收记录
 
+<!-- pjymatrix-latest -->
+## 最新快照 `report-v55`（2026-11-27）
+
+**664 / 3,367 格**完成源任务开发小跑，其中 **545 格**属于 FlashRSI 原生基准。另有 107 格待修、3 格运行中、2,574 格尚未验证及 19 格在当前原生配置下不适配。
+
+| 任务 | 147 实测结果 | 完整证据位置 |
+| --- | --- | --- |
+| SpreadsheetBench2 · ACE 原留出 | 初始两次原生分均为 0。原选中版交卷后判分超时，独立原生判分复算得到 0、未改区 100.00%、目标区 4.08%。同一提交的重判用时 31.81 秒，额外模型调用为 0。原配方的选中第二重复和独立无更新仍缺。 | `spreadsheet-ace-independent-regrade-v2/result.json`，指向原回执、提交、轨迹和哈希 |
+| GUARD · ACE × MiniAgent | 两份不同的封存快照在同一独立留出各执行一次。68 次官方调用成功。原生分 0 / 0，目标区 4.08% / 6.46%，检查表平均差与 Soft-HURT 均为 0。候选来自原进化归档，本次审计只读取。 | `spreadsheet-guard-ace-distinct-audit-v1/runs/dev-dsflash-compose-ace-guard-distinct/` |
+| GUARD · OPRO × Claude Code | 独立留出两臂每版两次，快照相同。原生分、检查表平均差和 Soft-HURT 均为 0。两种方法均通过冻结检查表接口。 | `spreadsheetbench2-guard-delivery-pilots-v1/runs/dev-dsflash-compose-opro-claude-code-234783f1/` |
+| BFCL · ModularRSI × MiniAgent | 32,768 输出窗的复跑耗满 440 次成功调用。执行了 26 次源调用和 18 次 Worker 调用入口，留出未启动，账本无 pending。 | `bfcl-native-modular-wide-retry-v2/runs/` |
+| LiveMathBench 扩展 | 本批 9 个已完成、1 个失败、1 个运行中。Arbor × Hermes 的失败来自容器时限。 | `livemath-native-remaining-v1/runs/` |
+
+### τ 文本任务
+
+τ² Retail 冻结原生开发题 34、35 训练，16 选版，112 和 2 独立留出。初始、选中、独立无更新三臂使用同一留出题。源和审计任务目录独立。运行时核对原始题目、规则、工具数据库和模拟提示的哈希，并以原始用户场景校验题集隔离。用户模拟器和判分员通过不同账本调用官方 DeepSeek Flash，被测智能体使用原生 Harness。原生提前结束按其规定记 0，Judge 未执行会留原因。
+
+τ³ Banking 使用作者原生 `grep_only` 检索作为开发配方。默认 `alltools` 在初始化时要求 OpenAI 向量服务，首次探针无模型调用。后续复验将模拟器工具操作限定为原生的单行文本协议。Banking 的源题和留出同样来自 FlashRSI 已发布开发切分。
+
+| 原生基准 × 方法 × Harness | 终态和成功调用 | 原生结果 | 作业目录 |
+| --- | --- | --- | --- |
+| tau2 × ace × miniagent | 完成，169 次 | initial 112=0、2=1；selected 112=0、2=1；frozen 112=0、2=0。留出裁判 2 次，原生提前终止跳过 1 次 | `tau2-retail-ace-v3/runs/dev-dsflash-compose-ace-miniagent-9cc1d2c8/` |
+| tau2 × opro × miniagent | 完成，212 次 | initial 112=0、2=1；selected 112=0、2=0；frozen 112=0、2=1。留出裁判 2 次，原生提前终止跳过 1 次 | `tau2-retail-opro-v2/runs/dev-dsflash-compose-opro-miniagent-49129baf/` |
+| tau3_banking × opro × miniagent | 完成，138 次 | initial task_102=0；selected task_102=0；frozen task_102=0。留出裁判 0 次，原生提前终止跳过 3 次 | `tau3-banking-online-v4/runs/dev-dsflash-compose-opro-miniagent-c2449e87/` |
+
+本轮文件位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v55/`。本地两版 FlashRSI 各执行 312 项，301 通过、11 跳过。147 固定版执行 312 项，302 通过、10 跳过。模型均为 DeepSeek 官方 `deepseek-flash`，全部是开发小跑。PACE、SAGE、SGM、REUSE、TRUST 只有指标，SEABench 官方冻结标注继续列为外部阻塞。
+
+另有 12 个已封存作业重复调用原生判分和指标，全部与原结果一致，模型调用 0 次。Banking 的三臂原生评分都收齐，留出裁判还需取得一条实际执行回执。
+
+仍没有完整源任务格的原生基准为 appworld, browsecomp, deepsearchqa, deepswe, harvey_lab, hle, jobbench, officeqa_pro, swe_bench, swe_bench_pro, terminal_bench, widesearch。其它进度以逐组件工作簿中的组合证据为准。几组初始与选中版使用同一快照，分数差按独立执行波动记录。
+
+GUARD 已写入飞书浦嘉越页第 18 行，重开后逐格核对 A18:U18。跨方法小跑完成后已更新 R18，重新打开确认保留了最新的 ACE 和 OPRO 留出结果。
+<!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
-## 最新快照 `report-v54`（2026-11-27）
+## 历史快照 `report-v54`（2026-11-27）
 
 **656 / 3,367 格**完成源任务线上开发小跑，含 **538 格** FlashRSI 原生任务。与上一快照相比新增 16 格，其中 13 格是原生任务。另有 101 格待修、5 格运行中、2,586 格未验证和 19 格在当前原生配置下不适配。快照后的排队项见各批次回执。本轮 36 个已封存作业完成零 API 原生重判及指标复算，结果逐项一致。
 
@@ -40,7 +73,7 @@
 
 在线一律使用 DeepSeek 官方 `deepseek-flash`。PACE、SAGE、SGM、REUSE、TRUST 仍只计算指标。本轮均为开发小跑。
 
-## 最新快照 `report-v51`（2026-11-27）
+## 历史快照 `report-v51`（2026-11-27）
 
 **640 / 3,367** 个候选格完成源任务在线开发小跑，其中 **525** 格是 FlashRSI 原生任务。相对 `report-v47` 增加 26 格，其中 23 格是原生任务。另有 **98** 格待修、**7** 格运行中、**2,603** 格尚未验证、**19** 格在当前原生配置下不适配。尚未启动的排队项归入相应组合已有状态。BFCL、LiveMathBench、TravelPlanner 分别累计 12、13、5 个源任务完成格。
 

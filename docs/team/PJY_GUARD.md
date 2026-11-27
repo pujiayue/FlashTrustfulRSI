@@ -23,4 +23,4 @@ ACE × MiniAgent 使用原生进化留下的不同初始版与候选版，在相
 - 在 147 用官方 DeepSeek Flash 对 OPRO 与 ACE 的冻结开发配方分别核对检查表哈希、逐条判定、原生分与全部轨迹。
 - 原论文完整的语义审查、候选池、规则范围修复和晋级机制另行验收。
 
-已在 [TrustRSI 分工与进展记录 · 浦嘉越](https://dcnlu47cuxtl.feishu.cn/wiki/FTgTw6Ni8iv54AkqDwhc2Srtnyg?sheet=f67686) 写入 GUARD 第 18 行，重开后逐格核对了 A18:U18。飞书末次留出描述记录的是写入当时的状态。更新后的 ACE 证据见本页。
+已在 [TrustRSI 分工与进展记录 · 浦嘉越](https://dcnlu47cuxtl.feishu.cn/wiki/FTgTw6Ni8iv54AkqDwhc2Srtnyg?sheet=f67686) 写入 GUARD 第 18 行，重开后逐格核对了 A18:U18。后续将 ACE 和 OPRO 的最终独立留出结果写入 R18，再次重开后已读回。
