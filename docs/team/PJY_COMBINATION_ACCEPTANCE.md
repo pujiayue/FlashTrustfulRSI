@@ -2,7 +2,44 @@
 
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
-## 当前回执与两个优先故障（2026-11-27）
+## 当前开发验收（2026-11-27）
+
+截至 147 的 `report-v47`，3,367 个候选格中有 **614 格完成线上源任务开发小跑**，其中 502 格采用 FlashRSI 原生任务。另有 93 格待修、5 格运行中、2,636 格尚未验证、19 格在当前原生配置下不适配。
+
+## 本轮新增执行和判分
+
+**LiveMathBench** 复用 202505 EN 的 FlashRSI 原始题目、答案提取、裁判提示和 G-Pass 指标。四道发布版开发题固定为两道训练、一题选版、一题留出。每次任务独立采样两次，以两次均正确的 `G-Pass@2_1.0` 为主分，原生准确率和其他阈值分数同时保留。裁判用同一个官方 DeepSeek Flash 模型、独立会话与 `provider-judge/` 账本，每格 18 条成功裁判调用。此配置使用开发采样数及替换裁判。
+
+**BFCL** 在项目专用的无网络容器运行原生多轮模拟，以原始状态、响应与相关性检查作回放判分。从固定开发划分取四条对话并隔离训练、选版和留出。MiniAgent 的首次试跑在首轮回复后提前退出。新的 `finish_on_final` 配方通过原生 `finish_turn` 释放下一条用户消息，并记录后续模型执行。ACE 和 OPRO 分别观察到 9 次和 5 次宿主交接。独立的零模型探针确认原始参考动作可以得到预期分数，未完成对话会被拒绝。
+
+| 基准 | 方法 | Harness | 初始版 | 选中版 | 独立无更新 | 成功模型调用 |
+|---|---|---|---:|---:|---:|---:|
+| bfcl | ACE | claude_code | 1 | 1 | 1 | 185 |
+| bfcl | ACE | miniagent | 1 | 1 | 1 | 152 |
+| bfcl | OPRO | miniagent | 1 | 1 | 1 | 150 |
+| livemathbench | ACE | codex | 0 | 0 | 0 | 57 |
+| livemathbench | ACE | miniagent | 1 | 1 | 1 | 85 |
+| livemathbench | OPRO | claude_code | 0 | 0 | 0 | 77 |
+| livemathbench | OPRO | miniagent | 1 | 1 | 1 | 97 |
+
+上述 7 格的原生评分及可信指标均已完成零 API 复算。两个基准分别完成 91 格无模型预检，均为 89 格通过、2 格在原生 OpenCode 缺少 skill 时拒绝。无模型预检与实际线上通过分别统计。续跑还补齐了 WorkBench 12 格和 ModularRSI 4 格。
+
+## 接续与剩余缺口
+
+- LiveMathBench 的 Claude Code 曾把 Read 分页说明单独放进系统消息。修复只将严格匹配的分页说明附回对应工具结果，保留先后顺序及原始日志。旧失败请求通过零 API 重放，OPRO × Claude Code 的新配方整格通过。ACE × Claude Code 的旧回执是模型返回未声明工具。OPRO × Codex 的旧回执是 Responses 结果不完整，两项仍按定向复跑终态核验。
+- BFCL × OPRO × Claude Code 的续跑曾触发原生调用上限，本次保留为失败。BFCL 剩余 11 个 MiniAgent 方法已进入扩展批次。LiveMathBench 的其余 Harness 先跑 OPRO 与 ACE，再按实际通过结果扩展适配方法。
+- 其余缺口包括环境与评分适配、已失败格子的调试和专用协议的全组合证据。Fragility 仍需独立完整循环复跑，Rethinking 仍需等预算重试，RSE 仍需噪声实际暴露记录。SEABench 官方冻结标注仍缺失。
+- 调试一律使用 DeepSeek 官方 `deepseek-flash`。五篇门控只计算指标。本期均为开发小跑。
+
+目前 16 个原生任务暂无完整源任务格子：appworld, browsecomp, deepsearchqa, deepswe, harvey_lab, hle, jobbench, officeqa_pro, spreadsheetbench2, swe_bench, swe_bench_pro, tau2, tau3_banking, terminal_bench, travelplanner, widesearch。具体适配条件和已发现的阻塞以逐格记录为准。
+
+147 原始证据根目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。LiveMathBench 冻结配置在 `livemath-dev-v1/`，首批与修复批次为 `livemath-native-six-v1/`、`livemath-claude-read-notice-v1/`。BFCL 配置在 `bfcl-dev-v1/`，首批与交接配方运行在 `bfcl-native-four-v1/`、`bfcl-native-handoff-v1/`，原生镜像摘要在 `bfcl-image-v1/image-id.txt`。七格复算在 `replay-new-native-v3/`。组合证据与文件哈希在 `report-v47/`。
+
+两版 FlashRSI 及 147 各运行 304 项测试，294 项通过、10 项跳过。实现提交 `81d05a6` 的[四项必需 CI 检查](https://github.com/pujiayue/TrustRSI/actions/runs/45937170603)通过。
+
+## 历史回执
+
+## 上轮回执与两个优先故障（2026-11-27）
 
 截至 147 的 `report-v44`，3,367 个候选组合中有 **591 格完成线上源任务开发小跑**，其中 481 格属于 FlashRSI 原生任务。78 格待修、4 格运行中、2679 格尚未验证，15 格因当前原生配置缺少方法所需的组件而拒绝。
 

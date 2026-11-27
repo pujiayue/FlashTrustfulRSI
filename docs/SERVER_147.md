@@ -17,6 +17,10 @@
     └── wzh/                      dev/wzh，.venv，wzh个人开发
 ```
 
+## 新增执行环境
+
+147 原始证据根目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm`。LiveMathBench 冻结配置在 `livemath-dev-v1/`，首批与修复批次为 `livemath-native-six-v1/`、`livemath-claude-read-notice-v1/`。BFCL 配置在 `bfcl-dev-v1/`，首批与交接配方运行在 `bfcl-native-four-v1/`、`bfcl-native-handoff-v1/`，原生镜像摘要在 `bfcl-image-v1/image-id.txt`。七格复算在 `replay-new-native-v3/`。组合证据与文件哈希在 `report-v47/`。
+
 ## WorkBench 开发验收
 
 147 项目范围内的新数据和运行目录在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/`。其中 `workbench-simulator-env/` 是独立的 NumPy 1.26.4 / pandas 2.2.3 环境，`workbench-dev-data-v1/recipe-pinned.json` 是冻结配置，`workbench-native-four-v1/` 包含首批作业，`workbench-regrade-v1/` 保存零 API 复算。`report-v44/` 提供覆盖、得分和逐组件指标。活动 WorkBench 批次使用各自固定的 `repo-v41/` 或 `repo-v42/`，团队开发可在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/worktrees/pjy-combination-coverage` 查看实现。
