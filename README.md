@@ -209,8 +209,10 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 | 编程 | `swe_bench`, `swe_bench_pro`, `deepswe`, `terminal_bench` | 原任务容器、测试与提交物；不能用最终文本代替代码执行 |
 | 检索 | `browsecomp`, `deepsearchqa`, `widesearch` | 检索资源、Judge 与网络边界 |
 | 文档 | `officeqa_pro`, `harvey_lab`, `jobbench`, `spreadsheetbench2` | 文档/工作簿资产和专用判分器 |
-| 工具 | `appworld`, `bfcl`, `workbench`, `travelplanner` | 独立应用状态、工具结果和约束判分 |
+| 工具 | `appworld`, `bfcl`, `workbench`, `travelplanner` | BFCL 复用多轮模拟与回放判分，TravelPlanner 复用原题和行程约束判分。已验收的开发组合见下文 |
 | 交互 | `tau2`, `tau3_banking`, `alfworld` | 可重置的会话/模拟环境和原生成功判定 |
+
+原生任务的开发配方在 `scripts/pjy_freeze_*.py`。BFCL 的 Claude Code 可用 `bfcl-native-runtime` 的 `claude_transport: mcp`，由运行时注册三个任务工具并保留原生调用上限。TravelPlanner 的 `travelplanner-native-runtime` 使用冻结的 `database_path` 与 `database_checksum`，目标完成行程后由独立的 DeepSeek Flash 会话转换格式，再交给 FlashRSI 原生约束判分。完整配方、分数与限制见 [PJY 组合验收](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
 
 TrustRSI 新增的可信任务适配独立于上述原生注册表：
 

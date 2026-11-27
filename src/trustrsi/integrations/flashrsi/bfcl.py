@@ -44,6 +44,7 @@ class BFCLTools(ToolOverlay):
             self.system_prompt += (
                 ' If you give a final reply before the conversation is complete, the host '
                 'will end the current turn and deliver the next original user message.')
+        self.claude_mcp = identity.get('claude_transport') == 'mcp'
         self.lock = Lock()
         self.schemas = {}
         definitions = {
@@ -57,6 +58,13 @@ class BFCLTools(ToolOverlay):
             self.schemas[name] = {'name': name, 'description': description, 'parameters': {
                 'type': 'object', 'properties': properties, 'required': required,
                 'additionalProperties': False}}
+        self.claude_schemas = self.schemas
+        self.claude_prompt = (
+            self.system_prompt + ' Call the corresponding task MCP tools directly. '
+            'Use actual parameters from the user request or previous tool observations. '
+            'Treat a negative result as an observation you can report. Avoid testing a series '
+            'of hypothetical values unless the user specifically asks for that exploration. '
+            'Resolve each current request before moving to the next turn.')
 
     def call(self, body):
         if not isinstance(body, dict) or set(body) != {'name', 'arguments'}:
@@ -108,15 +116,19 @@ class BFCLEnvironment:
         self.max_calls = self.config.get('max_calls_per_turn', 32)
         max_rpc = self.config.get('max_rpc_calls', 128)
         self.finish_on_final = self.config.get('finish_on_final', False)
+        claude_transport = self.config.get('claude_transport', 'shell')
         if type(self.max_calls) is not int or self.max_calls < 1:
             raise ValueError('BFCL max_calls_per_turn must be a positive integer')
         if type(max_rpc) is not int or max_rpc < 1:
             raise ValueError('BFCL max_rpc_calls must be a positive integer')
         if type(self.finish_on_final) is not bool:
             raise ValueError('BFCL finish_on_final must be a boolean')
+        if claude_transport not in ('shell', 'mcp'):
+            raise ValueError('BFCL claude_transport must be shell or mcp')
         self.identity = {'source_revision': _REVISION, 'max_calls_per_turn': self.max_calls,
                          'max_rpc_calls': max_rpc,
                          'finish_on_final': self.finish_on_final,
+                         'claude_transport': claude_transport,
                          'simulator_image': self.image, 'simulator_network': 'none',
                          'implementation_sha256': digest(Path(__file__)), 'bridge_sha256': digest(self.script)}
         assets = {}
@@ -159,6 +171,10 @@ class BFCLEnvironment:
         shutil.copyfile(upstream / 'utils.py', entry / 'utils.py')
         for path in ('constants', 'eval_checker/multi_turn_eval', 'data/multi_turn_func_doc'):
             shutil.copytree(upstream / path, entry / path, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        # The mount contains public simulator code only. The non-root container
+        # must read it even when the host creates private receipts with umask 077.
+        for path in (native, *native.rglob('*')):
+            path.chmod(0o755 if path.is_dir() else 0o644)
         name = f'trustrsi-bfcl-{uuid4().hex}'
         command = ['docker', 'run', '--pull=never', '--rm', '--interactive', '--name', name,
                    '--label', 'org.trustrsi.owner=TrustRSI', '--network=none', '--read-only',

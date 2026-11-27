@@ -11,7 +11,9 @@ class BFCLToolTests(unittest.TestCase):
     def test_only_public_conversation_operations_reach_the_native_simulator(self):
         process = Mock()
         process.request.return_value = {'event': 'user_turn', 'messages': [{'content': 'next turn'}]}
-        tools = BFCLTools(process, {})
+        tools = BFCLTools(process, {'claude_transport': 'mcp'})
+        self.assertTrue(tools.claude_mcp)
+        self.assertEqual(set(tools.claude_schemas), {'bfcl_current', 'bfcl_call', 'bfcl_finish_turn'})
         with self.assertRaisesRegex(ValueError, 'declared BFCL'):
             tools.call({'name': 'grade', 'arguments': {}})
         with self.assertRaises(ValueError):

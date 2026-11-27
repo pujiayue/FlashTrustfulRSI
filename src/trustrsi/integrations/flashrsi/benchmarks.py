@@ -27,6 +27,10 @@ class BenchmarkAdapter:
         name = settings['name']
         if name in entries:
             benchmark = entries[name](settings)
+            if name == 'travelplanner' and 'database_checksum' in settings:
+                from .travelplanner import bind_database
+
+                bind_database(benchmark)
         else:
             services = Services(Path(directory), component_root, settings)
             benchmark = create_plugin(name, 'benchmark', services)
