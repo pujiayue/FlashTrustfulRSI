@@ -72,9 +72,6 @@ class SourceFiles(ToolOverlay):
             },
         }
     }
-    claude_mcp = True
-    claude_prompt = system_prompt
-    claude_schemas = schemas
 
     def __init__(self, container, task, extensions=(".go", ".js", ".ts", ".mjs")):
         self.container = container

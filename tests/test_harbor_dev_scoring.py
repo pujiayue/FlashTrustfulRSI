@@ -7,7 +7,7 @@ import unittest
 
 from trustrsi.experiments.reports.coverage import file_receipt
 from trustrsi.experiments.reports.replay import attach_passive_replays
-from trustrsi.integrations.flashrsi.runtime.library_files import source_path
+from trustrsi.integrations.flashrsi.runtime.library_files import SourceFiles, source_path
 from trustrsi.integrations.flashrsi.runtime.submission import unpack_submission
 
 
@@ -52,6 +52,13 @@ class DeveloperArtifactTests(unittest.TestCase):
         self.assertEqual(runner.records[0]["tool"], "shell")
 
     def test_library_editor_is_limited_to_source_files(self):
+        editor = object.__new__(SourceFiles)
+        self.assertFalse(getattr(editor, "claude_mcp", False))
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory) / "environment"
+            editor.install_bundle(bundle)
+            self.assertEqual(set(json.loads((bundle / "catalog.json").read_text())), {"library_files"})
+            self.assertIn("/workspace/environment/tool.py", editor.task_prompt("Edit the source"))
         self.assertTrue(source_path("src/new-feature.js"))
         self.assertTrue(source_path("xml.go"))
         for path in ("/app/a.go", "../src/a.go", ".git/hook.js", "tests/a.ts", "feature_test.go", "-x.go"):
