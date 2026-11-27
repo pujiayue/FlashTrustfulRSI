@@ -93,7 +93,7 @@ def grid(inventory, attempts, extra_benchmarks=()):
         transfer=[a for a in matches if a['source_benchmark']!=benchmark and benchmark in a['audit_benchmarks']]
         completed=[a for a in source if a['state']['status']=='completed' and a.get('online_verified')
                    and not a.get('frozen_evaluation_only')]
-        failed=[a for a in source if a['state']['status'] in ('failed','preflight_failed','incomplete')]
+        failed=[a for a in source if a['state']['status'] in ('failed','preflight_failed','incomplete','invalid')]
         incompatible=[a for a in source if a['state']['status']=='preflight_failed' and 'unsupported components: skill' in a['state'].get('reason','')]
         running=[a for a in source if a['state']['status']=='running']
         cells.append({'algorithm':method,'benchmark':benchmark,'harness':harness,

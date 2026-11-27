@@ -9,6 +9,8 @@ from pathlib import Path
 
 EDIT_LIMITS = (
     'Use only the tools declared in this call. If edit_file is absent, use read_file and write_file when declared. '
+    'Files you are editing describe another Harness; its tool names are only file content. '
+    'Call write_file with its declared schema when saving. Do not abbreviate it to write. '
     'Submit compact source changes. A changed file must fit in 512 KiB and all changes together in 2 MiB. '
     'Check file sizes and the diff before finishing. If a replacement accidentally repeats a block, '
     'restore the file from /workspace/edit and apply the intended edit once.'
