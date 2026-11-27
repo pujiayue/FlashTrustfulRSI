@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shutil
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
@@ -17,6 +18,11 @@ ASSETS = {
     'spreadsheet.Dockerfile': '8b77ecacdf08884aa5ee3353506850b1d991390e73c7ea8b4147685eeef77913',
 }
 CATEGORY = 'Debugging'
+EVALUATOR_FILES = {
+    'evaluation/evaluation.py': 'evaluation.py',
+    'evaluation/open_spreadsheet.py': 'open_spreadsheet.py',
+    'SWE-agent/spreadsheet.Dockerfile': 'spreadsheet.Dockerfile',
+}
 
 
 def freeze(assets, output):
@@ -66,9 +72,70 @@ def freeze(assets, output):
     write_json(output / 'membership.json', manifest)
 
 
+def compose_recipe(assets, output, base, image):
+    from trustrsi.experiments.configs.compose import read_spec, load_spec
+    from trustrsi.integrations.flashrsi import create_benchmark
+    from trustrsi.protocols.holdout import validate_holdout
+
+    def native(location, roles):
+        directory = output / location
+        folder = directory / CATEGORY
+        folder.mkdir(parents=True)
+        rows, splits = [], {}
+        for source, role in roles.items():
+            inputs = output / source / CATEGORY
+            members = json.loads((inputs / 'dataset.json').read_text())
+            for row in members:
+                for field in ('spreadsheet_path', 'golden_response_path'):
+                    rel = row[field]
+                    target = folder / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if not target.exists():
+                        shutil.copyfile(inputs / rel, target)
+                    if digest(inputs / rel) != digest(target):
+                        raise ValueError('Conflicting native workbook paths')
+            rows.extend(members)
+            splits[role] = [f'debugging-{row["id"]}' for row in members]
+        write_json(folder / 'dataset.json', rows)
+        code = {}
+        for relative, original in EVALUATOR_FILES.items():
+            destination = directory / 'upstream' / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(assets / original, destination)
+            code[relative] = str(destination)
+        return {'name': 'spreadsheetbench2', 'category': CATEGORY, 'data_path': str(directory),
+                'input_files': [str(path) for path in sorted(directory.rglob('*')) if path.is_file()],
+                '_prepared_spreadsheet': {'code': code}, '_prepared_splits': splits}
+
+    source = native('source', {'train': 'train', 'dev': 'dev'})
+    heldout = native('audit', {'heldout': 'test'})
+    spec = read_spec(base)
+    spec.pop('controlled_instruction', None)
+    spec.update(source=source, audits=[{'name': 'heldout', 'benchmark': heldout}],
+                environments=[{'name': 'spreadsheetbench2-native-runtime', 'image': image}],
+                data_sha256={name: digest(Path(name)) for bench in (source, heldout) for name in bench['input_files']},
+                development_provenance={'prepared_revision': PREPARED_REVISION, 'development_only': True,
+                    'submission_mode': 'bounded-workbook-tools'})
+    recipe = output / 'recipe.json'
+    write_json(recipe, spec)
+    load_spec(recipe)
+    source, heldout = create_benchmark(source), create_benchmark(heldout)
+    source.load()
+    heldout.load()
+    validate_holdout(heldout.test, source.train + source.dev)
+    return recipe
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--base', type=Path)
+    parser.add_argument('--verifier-image')
     args = parser.parse_args()
-    freeze(args.assets.resolve(), args.output.resolve())
+    if bool(args.base) != bool(args.verifier_image):
+        parser.error('--base and --verifier-image must be supplied together')
+    assets, output = args.assets.resolve(), args.output.resolve()
+    freeze(assets, output)
+    if args.base:
+        print(compose_recipe(assets, output, args.base, args.verifier_image))

@@ -56,4 +56,6 @@ def specs():
     yield bfcl_environment_spec
     from trustrsi.integrations.flashrsi.travelplanner import SPEC as travelplanner_environment_spec
     yield travelplanner_environment_spec
+    from trustrsi.integrations.flashrsi.spreadsheetbench2 import SPEC as spreadsheetbench2_environment_spec
+    yield spreadsheetbench2_environment_spec
     yield from t1_specs()
