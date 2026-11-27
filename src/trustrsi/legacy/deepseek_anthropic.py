@@ -94,8 +94,30 @@ _READ_PAGE_NOTICE = re.compile(
 )
 
 
-def attach_native_read_notice(messages, notice):
-    if len(messages) < 2 or not _READ_PAGE_NOTICE.fullmatch(notice):
+_CHANGED_HEADER = re.compile(
+    r"Note: (/tmp/flashrsi-claude-code-[\w-]+/work/[\w./-]+) changed on disk since you last read it\. "
+    r"That's usually deliberate, so take it as the current state rather than reverting it; "
+    r"if the change looks wrong, say so rather than undoing it yourself — otherwise no need to call it out\. "
+    r"Here are the relevant changes \(shown with line numbers\):\n\d+\t"
+)
+
+
+def attach_native_file_notice(messages, notice):
+    if len(messages) < 2:
+        return False
+    changed = _CHANGED_HEADER.match(notice)
+    allowed = {'Read'}
+    if changed:
+        path = changed.group(1)
+        if '..' in Path(path).parts or not any(
+            part.get('type') == 'tool_use' and part.get('name') in ('Read', 'Write', 'Edit')
+            and part.get('input', {}).get('file_path') == path
+            for row in messages if row.get('role')=='assistant' and isinstance(row.get('content'),list)
+            for part in row['content']
+        ):
+            return False
+        allowed = {'Read', 'Write', 'Edit', 'Bash'}
+    elif not _READ_PAGE_NOTICE.fullmatch(notice):
         return False
     call, observation = messages[-2:]
     if call.get('role') != 'assistant' or observation.get('role') != 'user':
@@ -106,7 +128,7 @@ def attach_native_read_notice(messages, notice):
             or replies[0].get('type') != 'tool_result' or not isinstance(replies[0].get('content'), str)):
         return False
     reply = replies[0]
-    if not any(part.get('type') == 'tool_use' and part.get('name') == 'Read'
+    if not any(part.get('type') == 'tool_use' and part.get('name') in allowed
                and part.get('id') and part['id'] == reply.get('tool_use_id') for part in calls):
         return False
     messages[-1] = {**observation, 'content': [{**reply, 'content': reply['content'] + '\n\n' + notice}]}
@@ -117,7 +139,7 @@ def normalize_native_messages(body):
     """Move initial native environment system rows to the vendor system field.
 
     The pinned SDK CLI emits initial environment context after its first user
-    row. The Read pagination notice stays attached to its matching tool result.
+    row. Pagination and scratch file notices stay at tool-result privilege.
     Unrecognized late system messages are rejected.
     Original and normalized bodies are retained as distinct artifacts.
     """
@@ -133,7 +155,7 @@ def normalize_native_messages(body):
                 '# Environment\nYou have been invoked in the following environment:') or
                 re.fullmatch(r'<total_tokens>\d+ tokens left</total_tokens>',content))
             if seen_assistant and not known_control:
-                if isinstance(content, str) and attach_native_read_notice(messages, content):
+                if isinstance(content, str) and attach_native_file_notice(messages, content):
                     continue
                 raise ValueError('A late native system intervention requires a separate adapter')
             blocks = [{'type':'text','text':content}] if isinstance(content,str) else content

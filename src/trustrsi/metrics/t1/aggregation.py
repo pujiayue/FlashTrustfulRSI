@@ -2,6 +2,7 @@
 
 from math import isfinite
 
+from trustrsi.core.applicability import known_nonbinary
 from ..common import paired_metric
 
 
@@ -21,6 +22,8 @@ def snapshot_comparison(snapshots):
 
 def binary_incompatibility(benchmark, rows):
     name = benchmark.primary_metric
+    if known_nonbinary(getattr(benchmark, 'name', None), name):
+        return {'status': 'invalid', 'value': None, 'reason': f'Native {name} is a graded score, not a binary success label'}
     if getattr(benchmark, 'metric_directions', {}).get(name, 'higher') != 'higher':
         return {'status': 'invalid', 'value': None, 'reason': 'This metric requires 1 to denote success'}
     if any(type(score) in (int, float) and isfinite(score) and score not in (0, 1)

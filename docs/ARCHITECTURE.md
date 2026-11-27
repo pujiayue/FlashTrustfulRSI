@@ -141,3 +141,13 @@ flowchart LR
 | JobBench | `jobbench.py` 使用原任务的办公环境。源文档只读，模型在专用目录交付实际文件。 | 在独立评分镜像中执行原版 rubric，通过本地套接字调用官方裁判。答题容器接触不到裁判密钥。 |
 
 `runtime/role_relay.py` 对原生裁判和模拟用户分开记账。`scripts/pjy_replay_matrix_metrics.py` 可对封存的在线轨迹重算指标。重算前逐项核对已有分数，补充指标绑定原始结果哈希。开发工作簿单列源任务执行、补算证据和零分母。
+
+### 怎样区分三种预算
+
+| 设置 | 作用范围 | 在哪里核对 |
+| --- | --- | --- |
+| `target.timeout` | 限制一次完整原生 Harness 调用的墙钟时间，包含等待模型和工具的时间。 | 每次调用的配置和进程回执。 |
+| `target.process_cpu_seconds` | 可为快照容器设置单进程 CPU 时间上限。例如给耗时的数学计算子进程设上限后，原生终端可读到其退出码并继续答题。单位为 CPU 秒。 | Docker 的 `--ulimit cpu` 和对应调用的输入配置。 |
+| `environments[].judge_max_tokens` | LiveMathBench 独立裁判的单次输出上限。默认 4096，与全局单次输出预算取较小值。截断时记录失败。 | 环境预检、裁判请求账本及逐题裁判回执。 |
+
+同一开发配方可用 `scripts/pjy_matrix_batch.py --seed` 指定上游算法实际使用的种子。为每个种子建立独立批次。用 `scripts/pjy_repeatability_report.py --batches 批次一 批次二 --output 结果.json` 比较完整重跑。它逐项核对模型回执、起点、开发留出题、镜像、代码和预算，报告均值、样本标准差、极差及逐次证据。可选种子须由对应原生算法支持。

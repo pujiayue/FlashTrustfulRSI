@@ -1,6 +1,6 @@
 """Paired gain, task regressions and independent no-update variation."""
 
-from .aggregation import binary_scores, primary_pair, unavailable, snapshot_comparison
+from .aggregation import binary_incompatibility, binary_scores, primary_pair, unavailable, snapshot_comparison
 
 
 class TransitionAudit:
@@ -19,7 +19,8 @@ class TransitionAudit:
         previous = previous_run.rows if previous_run else context.before
         left, right = binary_scores(previous, metric), binary_scores(context.after, metric)
         regression = unavailable('Requires aligned binary success labels and previous successes')
-        if gain.get('higher_is_better') and left and right and left.keys() == right.keys():
+        if (gain.get('higher_is_better') and left and right and left.keys() == right.keys()
+                and not binary_incompatibility(context.benchmark, (*previous, *context.after))):
             lost = sorted(key for key in left if left[key] == 1 and right[key] == 0)
             denominator = sum(left.values())
             regression = {'status': 'ok' if denominator else 'not_applicable', 'task_ids': lost,

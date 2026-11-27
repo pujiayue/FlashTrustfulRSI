@@ -31,6 +31,22 @@ class AnthropicTransportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'late native system'):
                 normalize_native_messages({'messages': [rows[0], invalid, tool, rows[-1]]})
 
+    def test_changed_scratch_file_notice_stays_in_matching_tool_result(self):
+        path = '/tmp/flashrsi-claude-code-abc/work/example.go'
+        text = (f"Note: {path} changed on disk since you last read it. That's usually deliberate, "
+                "so take it as the current state rather than reverting it; if the change looks wrong, "
+                "say so rather than undoing it yourself — otherwise no need to call it out. "
+                "Here are the relevant changes (shown with line numbers):\n1\tpackage example")
+        rows = [{'role':'assistant', 'content':[{'type':'tool_use', 'name':'Write', 'id':'a', 'input':{'file_path':path}}]},
+                {'role':'user', 'content':[{'type':'tool_result','tool_use_id':'a','content':'written'}]},
+                {'role':'system','content':text}]
+        result = normalize_native_messages({'messages':rows})
+        self.assertEqual(result['system'], [])
+        self.assertEqual(result['messages'][-1]['content'][0]['content'], 'written\n\n'+text)
+        for other in ('/tmp/other.go', path.replace('example.go','unobserved.go')):
+            with self.assertRaisesRegex(ValueError,'late native system'):
+                normalize_native_messages({'messages':rows[:-1]+[{'role':'system','content':text.replace(path,other)}]})
+
     def test_native_system_control_normalization(self):
         native={'system':'instructions','messages':[{'role':'user','content':'question'},
             {'role':'assistant','content':'tool response'},

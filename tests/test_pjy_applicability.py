@@ -48,6 +48,16 @@ class ApplicabilityTests(unittest.TestCase):
         self.assertEqual(result['status'], 'invalid')
         self.assertIsNone(result['value'])
 
+    def test_fractional_native_contract_even_for_a_sample_of_zeros_and_ones(self):
+        from trustrsi.core.applicability import known_nonbinary
+        from trustrsi.metrics.t1.aggregation import binary_incompatibility
+        row = SimpleNamespace(status='finished', metrics={'reward':1.0, 'f1_score':0.0})
+        for name, metric in [('deepsearchqa','f1_score'), ('jobbench','reward')]:
+            bench = SimpleNamespace(name=name, primary_metric=metric)
+            self.assertTrue(known_nonbinary(name, None))
+            self.assertEqual(binary_incompatibility(bench, [row])['status'], 'invalid')
+            self.assertFalse(known_nonbinary(name, 'accuracy'))
+
     def test_session_checks_before_evolution_and_snapshot_writes(self):
         benchmark = SimpleNamespace(name='hotpotqa', primary_metric='em', train=(), dev=(), test=())
         algorithm = SimpleNamespace(name='opro', benchmark=benchmark, evolve=Mock())

@@ -12,6 +12,7 @@ MODES = {'metric': 'session', 'report': 'session', 'protocol': 'recorded',
 _NATIVE_GATE_BINDINGS = frozenset({'pace-paired-decision', 'sage-paired-decision'})
 _FRACTIONAL_NATIVE_GRADES = {
     ('hotpotqa', 'joint_f1'), ('musique', 'answer_f1'),
+    ('deepsearchqa', 'f1_score'), ('jobbench', 'reward'),
     ('evopath-finance-subset', 'episode_score'), ('evoagentbench-gdpval-subset', 'reward'),
 }
 
@@ -99,7 +100,7 @@ def check_compatibility(component, *, mode=None, algorithm=None, benchmark=None,
 
 def known_nonbinary(benchmark, metric):
     return (benchmark, metric) in _FRACTIONAL_NATIVE_GRADES or (
-        benchmark in ('evopath-finance-subset', 'evoagentbench-gdpval-subset') and metric is None)
+        benchmark in ('evopath-finance-subset', 'evoagentbench-gdpval-subset', 'deepsearchqa', 'jobbench') and metric is None)
 
 
 def validate_session(evaluators, schedule, benchmarks, *, independent_holdout, algorithm=None):
