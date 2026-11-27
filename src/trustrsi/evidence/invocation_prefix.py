@@ -1,6 +1,9 @@
 """Verify a terminal run's ordered source and worker calls before native evolution continues."""
 
 from collections import Counter
+from contextlib import closing
+from dataclasses import replace
+import sqlite3
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -14,6 +17,16 @@ def signature(payload):
     return sha256(
         json.dumps(payload, sort_keys=True, default=dict).encode()
     ).hexdigest()
+
+
+def settled_spend(source, requests):
+    ledger = source/'accounting/cny-scope.sqlite3'
+    with closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True)) as db:
+        halted, = db.execute('select halted from policy').fetchone()
+        count, spent = db.execute('select count(*),sum(accounted) from calls').fetchone()
+    if halted is not None or count != requests or spent is None or spent < 0:
+        raise ValueError('Original cash ledger does not match settled requests')
+    return spent
 
 
 class InvocationPrefix:
@@ -59,7 +72,7 @@ class InvocationPrefix:
         ):
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
-        final_only = (old["algorithm"]["name"], old["harness"]) == ("adas", "miniagent")
+        final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
         if not final_only and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
@@ -105,17 +118,50 @@ class InvocationPrefix:
             raise ValueError("Unmatched original call receipts")
 
         self.original_names = frozenset(self.pending)
+        self.legacy_modular_contract = True
+        if old.get("worker", {}).get("output_format") == "modular_json_envelope":
+            for name in sorted(k for k in self.pending if k.startswith("worker-")):
+                archived = json.loads((self.source/"invocations"/name/"input.json").read_bytes())["prompt"]
+                if archived.startswith(("[ModularRSI: analyze]", "[ModularRSI: review]")):
+                    self.legacy_modular_contract = not archived.endswith(
+                        "The decoded evidence must still match the source. The JSON is the sole authoritative payload.")
+                    break
         self.extra, self.tails = {}, {}
         self.restored_turns = set()
         self.history = self.source
         self.image, self.upstream = image, upstream
         if final_only:
-            from .final_answer import EditorFinalAnswer
+            from .final_answer import AnalysisFinalAnswer, EditorFinalAnswer
             terminal = f"worker-{grouped['worker']:06d}"
             count = sum(
                 c["call_id"].startswith(terminal + "-") for c in ledger["calls"]
             )
-            self.tails[terminal] = EditorFinalAnswer(self.source, terminal, count)
+            finalizer = AnalysisFinalAnswer if old["algorithm"]["name"] == "modular_rsi" else EditorFinalAnswer
+            self.tails[terminal] = finalizer(self.source, terminal, count)
+            if finalizer is AnalysisFinalAnswer:
+                self.usage = dict(requests=len(ledger["calls"]), input_tokens=ledger["accounted_input"],
+                                  output_tokens=ledger["accounted_output"])
+                self.spent = settled_spend(self.source, self.usage['requests'])
+                if binding.get("failed_final_attempt"):
+                    attempt = binding["failed_final_attempt"]
+                    prior = Path(attempt["directory"]).resolve()
+                    plan = json.loads((prior/"manifest.json").read_bytes())
+                    expected = {k:v for k,v in binding.items() if k != "failed_final_attempt"}
+                    if (digest(prior/"manifest.json") != attempt["manifest_sha256"]
+                            or plan.get("invocation_prefix") != expected or plan["runs_formal_eval"]
+                            or json.loads((prior/"status.json").read_bytes())["status"] != "failed"
+                            or (prior/"trust/selection.json").exists()
+                            or list(prior.glob("provider-*/*.sqlite3")) != [prior/"provider-chat/deepseek-debug.sqlite3"]):
+                        raise ValueError("Unrelated final-answer retry")
+                    retry = ledger_status(prior/"provider-chat")
+                    if (retry["model"] != ledger["model"] or retry["endpoint"] != ledger["endpoint"]
+                            or len(retry["calls"]) != 1 or retry["calls"][0]["state"] != "success"
+                            or retry["calls"][0]["call_id"] != terminal + "-0001"):
+                        raise ValueError("Unexpected billed final-answer retry")
+                    self.usage['requests'] += 1
+                    self.usage['input_tokens'] += retry['accounted_input']
+                    self.usage['output_tokens'] += retry['accounted_output']
+                    self.spent += settled_spend(prior, 1)
         if binding.get("extension"):
             extend_prefix(self, binding["extension"], recipe)
 
@@ -151,6 +197,9 @@ class InvocationPrefix:
                 "reused_invocations": len(self.used),
             },
         )
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{k: getattr(budget, k)-v for k,v in self.usage.items()})
 
     def original_location(self, name):
         origin = self.extra.get(name, self.source)

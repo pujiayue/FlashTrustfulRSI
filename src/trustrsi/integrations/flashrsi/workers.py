@@ -72,6 +72,42 @@ def _has_native_fields(text, expected):
     return set(value) == {'accept','reason'}
 
 
+def encode_quoted_tool_evidence(response, prompt):
+    """Protect a literal marker quoted inside complete ModularRSI JSON from MiniAgent's cleanup."""
+    kind = {'[ModularRSI: analyze]': list, '[ModularRSI: review]': dict}.get(prompt.splitlines()[0] if prompt else '')
+    choices = response.get('choices', [])
+    if not kind or len(choices) != 1 or choices[0].get('finish_reason') != 'stop':
+        return response
+    message = choices[0].get('message', {})
+    raw = message.get('content')
+    if message.get('tool_calls') or not isinstance(raw, str) or '<｜｜DSML｜｜' not in raw:
+        return response
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return response
+    if not isinstance(value, kind) or not _has_native_fields(raw, kind):
+        return response
+    # Replace only the opening delimiter, keeping every decoded string and every other source byte.
+    encoded = raw.replace('<｜｜DSML｜｜', r'\u003c｜｜DSML｜｜')
+    return {**response, 'choices': [{**choices[0], 'message': {**message, 'content': encoded}}]}
+
+
+def bind_quoted_tool_evidence(invoke, prompt, out):
+    def wrapped(protocol, body, request_id=None):
+        result = invoke(protocol, body, request_id=request_id)
+        if protocol != 'chat' or body.get('tools') or body.get('tool_choice') != 'none':
+            return result
+        encoded = encode_quoted_tool_evidence(result, prompt)
+        if encoded is not result:
+            write_json(out / (request_id + '-json-encoding.json'), {
+                'response_id': result['id'], 'mode': 'lossless_json_string_encoding',
+                'raw_content_sha256': sha256(result['choices'][0]['message']['content'].encode()).hexdigest(),
+                'encoded_content_sha256': sha256(encoded['choices'][0]['message']['content'].encode()).hexdigest()})
+        return encoded
+    return wrapped
+
+
 def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False, prefix=None):
     original=worker._run;sequence=0;directory=Path(directory)
 

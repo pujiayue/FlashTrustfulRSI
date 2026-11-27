@@ -121,7 +121,7 @@ def apply_export(directory,files):
         target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data);target.chmod(mode)
 
 
-def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
+def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_worker=False):
     from flashrsi.core import Trajectory
     if agent.config['llm'].get('api_key')!='no-secret' or agent.config['llm'].get('base_url')!='http://model-gateway/v1':
         raise ValueError('Container config must use the credential-free local gateway')
@@ -176,6 +176,9 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None):
                         mode&=~0o222
                     path.chmod(mode)
                 invoke = tail.bind(provider.invoke,out) if tail else provider.invoke
+                if modular_worker and not tail and working_dir is None:
+                    from trustrsi.integrations.flashrsi.workers import bind_quoted_tool_evidence
+                    invoke = bind_quoted_tool_evidence(invoke, prompt, out)
                 with InferenceSocket(root/'model.sock',invoke,call,model=config['llm']['model_name'],
                                      tool_handler=environment.call if environment is not None else None) as server:
                     sandbox=NativeSandbox(image=image,model_socket=root/'model.sock')

@@ -1,13 +1,12 @@
 """Resume stateless Codex source work with a separately witnessed native terminal trajectory."""
 from collections import Counter
 from contextlib import closing
-from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
 
-from trustrsi.evidence.invocation_prefix import InvocationPrefix
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
 from trustrsi.evidence.provenance import digest
 
 
@@ -117,19 +116,12 @@ class CodexSourcePrefix(InvocationPrefix):
                 'Extra execution outside provider receipts')
         self.original_names = frozenset(self.pending)
         self.worker_ids = frozenset(self.worker_calls)
-        accounting = self.source/'accounting/cny-scope.sqlite3'
-        with closing(sqlite3.connect(accounting.as_uri()+'?mode=ro',uri=True)) as db:
-            require(db.execute('select halted from policy').fetchone() == (None,), 'Original cash ledger is halted')
-            count, self.spent = db.execute('select count(*),sum(accounted) from calls').fetchone()
-            require(count == self.usage['requests'] and self.spent >= 0, 'Original billing counts differ')
+        self.spent = settled_spend(self.source, self.usage['requests'])
 
     def original_location(self, name):
         if name == self.recovered_name:
             return self.recovery, self.recovery/'invocations/source-000001'
         return super().original_location(name)
-
-    def remaining_budget(self, budget):
-        return replace(budget, **{k: getattr(budget, k)-v for k,v in self.usage.items()})
 
     def worker_transport(self, provider):
         from types import SimpleNamespace

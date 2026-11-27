@@ -177,13 +177,14 @@ async def execute(args):
         if 'reconstruction' in binding:
             from trustrsi.evidence.codex_prefix import CodexSourcePrefix
             codex_prefix = prefix = CodexSourcePrefix(binding, spec, args.image, version.commit)
+        else:
+            prefix = InvocationPrefix(binding, spec, args.image, version.commit)
+        if hasattr(prefix, 'usage'):
             budget = prefix.remaining_budget(budget)
             cap_units -= prefix.spent
             if cap_units <= 0 or min(budget.requests, budget.input_tokens, budget.output_tokens) <= 0:
                 raise ValueError('Original development budget is exhausted')
             plan['replayed_usage'] = {**prefix.usage, 'accounted_units': prefix.spent}
-        else:
-            prefix = InvocationPrefix(binding, spec, args.image, version.commit)
     if args.image:
         from trustrsi.integrations.flashrsi.runtime.validation import preflight_native_image
         if spec['harness']=='codex' and spec.get('target',{}).get('container_sandbox') is not True:
@@ -297,12 +298,14 @@ async def execute(args):
                             'max_turns':worker_spec.get('max_turns',22),'timeout':worker_spec.get('timeout',1200),
                             'llm':{**llm,'llm_max_retries':1}}
                 worker = bind_miniagent(native_adapter.create_agent('miniagent', settings),image=worker_spec['image'],
-                         provider=wire,artifact_dir=directory/'invocations',role='worker',prefix=prefix)
+                         provider=wire,artifact_dir=directory/'invocations',role='worker',prefix=prefix,
+                         modular_worker=spec['algorithm']['name']=='modular_rsi')
             recover_native_json = prefix is not None and spec['algorithm']['name']=='modular_rsi' and output_format=='native'
             if output_format!='native' or recover_native_json:
                 from trustrsi.integrations.flashrsi.workers import bind_modular_json_suffix
                 worker=bind_modular_json_suffix(worker,directory/'worker-normalizations',
-                                                envelope=output_format=='modular_json_envelope', replay_contract=prefix is not None,
+                                                envelope=output_format=='modular_json_envelope',
+                                                replay_contract=prefix is not None and prefix.legacy_modular_contract,
                                                 prefix=prefix if recover_native_json else None)
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],

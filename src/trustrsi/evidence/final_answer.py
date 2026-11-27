@@ -9,7 +9,7 @@ import sqlite3
 from trustrsi.provider import write_json
 
 
-class EditorFinalAnswer:
+class _FinalAnswer:
     remaining = 0  # Native MiniAgent skips the tool loop and enters its finalizer.
 
     def __init__(self, run, name, count):
@@ -28,11 +28,12 @@ class EditorFinalAnswer:
         request, response = map(json.loads, row)
         choice = response["choices"][0]
         self.messages = request["messages"]
+        self.response = response
+        self.original_prompt = original.get("prompt", "")
         self.files = document["edited_files"]
         if (
-            not original["editing"]
+            not self.supports(original, native)
             or native["stop_reason"] != "llm_error: model returned no final answer text"
-            or native["turns"] != original["config"]["max_turns"]
             or native["messages"][-1] != {"role": "assistant", "content": ""}
             or native["messages"][-2] != self.messages[-1]
             or native["usage"][-1]["call_id"] != response["id"]
@@ -53,11 +54,6 @@ class EditorFinalAnswer:
             "terminal_response_sha256": sha256(row[1].encode()).hexdigest(),
         }
 
-    def restore(self, checkout):
-        from trustrsi.legacy.native_container import apply_export
-
-        apply_export(checkout, self.files)
-
     def bind(self, invoke, out):
         write_json(out / "continued-final.json", self.receipt)
 
@@ -69,10 +65,7 @@ class EditorFinalAnswer:
                 or body["messages"] != self.messages[:2] + self.messages[-1:]
             ):
                 raise ValueError("Native finalizer differs from the recorded request")
-            final = self.messages[-1]["content"] + (
-                " End after the closing design tag. Do not append or quote tool markup, "
-                "commands or a simulated tool invocation."
-            )
+            final = self.messages[-1]["content"] + self.instruction
             return invoke(
                 protocol,
                 {
@@ -84,6 +77,46 @@ class EditorFinalAnswer:
             )
 
         return final_only
+
+
+
+class AnalysisFinalAnswer(_FinalAnswer):
+    instruction = " Return only the requested JSON object. End at its closing brace. Do not emit tool markup."
+
+    def bind(self, invoke, out):
+        from trustrsi.integrations.flashrsi.workers import encode_quoted_tool_evidence
+        encoded = encode_quoted_tool_evidence(self.response, self.original_prompt)
+        if encoded is self.response:
+            return super().bind(invoke, out)
+
+        def witnessed(protocol, body, request_id=None):
+            if (protocol != 'chat' or body.get('tools') or body.get('tool_choice') != 'none'
+                    or body['messages'] != self.messages[:2] + self.messages[-1:]):
+                raise ValueError('Native finalizer differs from the sealed format-only replay')
+            write_json(out/'continued-final.json', {**self.receipt, 'mode':'lossless_json_string_encoding',
+                'new_model_calls':0})
+            return encoded
+        return witnessed
+
+    @staticmethod
+    def supports(original, native):
+        return (original["editing"] is False and original.get("edit_inputs") is None
+                and original["prompt"].startswith(("[ModularRSI: analyze]", "[ModularRSI: review]"))
+                and 0 < native["turns"] <= original["config"]["max_turns"])
+
+
+class EditorFinalAnswer(_FinalAnswer):
+    instruction = (" End after the closing design tag. Do not append or quote tool markup, "
+                   "commands or a simulated tool invocation.")
+
+    @staticmethod
+    def supports(original, native):
+        return original["editing"] and native["turns"] == original["config"]["max_turns"]
+
+    def restore(self, checkout):
+        from trustrsi.legacy.native_container import apply_export
+
+        apply_export(checkout, self.files)
 
     def verify_export(self, document):
         # The container's new baseline is the sealed post-edit filesystem.
