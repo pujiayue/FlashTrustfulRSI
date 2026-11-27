@@ -6,6 +6,12 @@ from pathlib import Path
 import sys
 
 
+def public_reply(conversation, response, report_remaining):
+    if report_remaining and response.get('event') in ('user_turn', 'tool_results'):
+        return {**response, 'remaining_function_calls': conversation.limit - conversation.calls}
+    return response
+
+
 def main():
     setup = json.loads(sys.stdin.readline())
     sys.path.insert(0, setup['flashrsi_root'])
@@ -18,7 +24,8 @@ def main():
         package = Path(setup['package'])
         conversation = Conversation(package, setup['row'], setup['max_calls_per_turn'])
     try:
-        print(json.dumps(conversation.public()), flush=True)
+        report_remaining = setup.get('report_remaining_calls', False)
+        print(json.dumps(public_reply(conversation, conversation.public(), report_remaining)), flush=True)
         for line in sys.stdin:
             value = json.loads(line)
             try:
@@ -34,7 +41,7 @@ def main():
                                       'irrelevance_valid': grade['irrelevance_valid'],
                                       'protocol_valid': evidence['protocol_valid'], 'evidence': evidence}
                     else:
-                        result = conversation.respond(value)
+                        result = public_reply(conversation, conversation.respond(value), report_remaining)
             except (PermissionError, TypeError, ValueError):
                 result = {'error': 'invalid_BFCL_operation'}
             print(json.dumps(result, allow_nan=False), flush=True)

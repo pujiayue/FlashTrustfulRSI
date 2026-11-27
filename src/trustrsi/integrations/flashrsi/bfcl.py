@@ -44,6 +44,11 @@ class BFCLTools(ToolOverlay):
             self.system_prompt += (
                 ' If you give a final reply before the conversation is complete, the host '
                 'will end the current turn and deliver the next original user message.')
+        if identity.get('report_remaining_calls'):
+            self.system_prompt += (
+                ' Each observation reports remaining_function_calls for this user turn. '
+                'Use the requested values. When the request is resolved or the allowance is '
+                'exhausted, use bfcl_finish_turn. It costs no function call.')
         self.claude_mcp = identity.get('claude_transport') == 'mcp'
         self.lock = Lock()
         self.schemas = {}
@@ -125,12 +130,17 @@ class BFCLEnvironment:
             raise ValueError('BFCL finish_on_final must be a boolean')
         if claude_transport not in ('shell', 'mcp'):
             raise ValueError('BFCL claude_transport must be shell or mcp')
+        report_remaining = self.config.get('report_remaining_calls', False)
+        if type(report_remaining) is not bool:
+            raise ValueError('BFCL report_remaining_calls must be a boolean')
         self.identity = {'source_revision': _REVISION, 'max_calls_per_turn': self.max_calls,
                          'max_rpc_calls': max_rpc,
                          'finish_on_final': self.finish_on_final,
                          'claude_transport': claude_transport,
                          'simulator_image': self.image, 'simulator_network': 'none',
                          'implementation_sha256': digest(Path(__file__)), 'bridge_sha256': digest(self.script)}
+        if report_remaining:
+            self.identity['report_remaining_calls'] = True
         assets = {}
         for task in tasks:
             package = Path(task.env).resolve()
@@ -194,7 +204,8 @@ class BFCLEnvironment:
 
         return NativeProcess(None, None, {
             'package': '/native', 'row': row, 'reference': reference, 'flashrsi_root': '/upstream',
-            'max_calls_per_turn': self.max_calls}, work, command=command, cleanup=cleanup)
+            'max_calls_per_turn': self.max_calls,
+            'report_remaining_calls': self.identity.get('report_remaining_calls', False)}, work, command=command, cleanup=cleanup)
 
     async def _conversation(self, agent, task, tools):
         process = tools.process
@@ -261,7 +272,8 @@ class BFCLEnvironment:
                 verdict = await asyncio.to_thread(process.request, {'operation': 'grade'})
                 fields = ('state_and_response_valid', 'irrelevance_valid', 'protocol_valid')
                 if any(type(verdict.get(field)) is not bool for field in fields):
-                    raise ValueError('BFCL conversation has no complete native replay verdict')
+                    detail = verdict.get('evidence', {}).get('interrupted') or verdict.get('error', 'missing_fields')
+                    raise ValueError(f'BFCL conversation has no complete native replay verdict ({detail})')
             except Exception as exc:
                 write_json(receipt, {'status': 'failed', 'error_type': type(exc).__name__,
                     'task_id': task.task_id, 'tools': tools.records, 'handoffs': tools.handoffs, 'native': verdict})

@@ -8,6 +8,18 @@ from trustrsi.core.plugins import Services
 
 
 class BFCLToolTests(unittest.TestCase):
+    def test_visible_allowance_uses_native_counts_without_changing_verdict_or_raw_result(self):
+        from trustrsi.integrations.flashrsi._bfcl_process import public_reply
+
+        state = SimpleNamespace(limit=24, calls=24)
+        raw = {'event': 'tool_results', 'results': ['observed']}
+        self.assertIs(public_reply(state, raw, False), raw)
+        self.assertEqual(public_reply(state, raw, True), {**raw, 'remaining_function_calls': 0})
+        state.calls = 0
+        self.assertEqual(public_reply(state, {'event': 'user_turn'}, True)['remaining_function_calls'], 24)
+        for terminal in ({'event': 'conversation_complete'}, {'error': 'incomplete_conversation'}):
+            self.assertIs(public_reply(state, terminal, True), terminal)
+
     def test_only_public_conversation_operations_reach_the_native_simulator(self):
         process = Mock()
         process.request.return_value = {'event': 'user_turn', 'messages': [{'content': 'next turn'}]}

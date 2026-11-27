@@ -12,6 +12,7 @@ import yaml
 from trustrsi.legacy.native_container import InferenceSocket, NativeSandbox
 from trustrsi.provider import write_json
 from . import SNAPSHOT_HARNESSES, prompt_with_tool_contract
+from .trajectory_wire import decode_trajectory
 from .validation import infrastructure_issues,preflight_native_image
 
 
@@ -79,6 +80,7 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             shutil.copytree(Path(upstream) / 'flashrsi', bundle / 'flashrsi',
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             shutil.copyfile(Path(__file__).with_name('entry.py'), bundle / 'entry.py')
+            shutil.copyfile(Path(__file__).with_name('trajectory_wire.py'), bundle / 'trajectory_wire.py')
             from trustrsi.legacy import claude_entry
             shutil.copyfile(claude_entry.__file__, bundle / 'relay.py')
             # Per-task tools live outside the inherited snapshot. Its complete
@@ -103,7 +105,7 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             raise RuntimeError('Native snapshot container failed: ' + result.stderr[-1500:])
         if first_call and sequence == 1 and not first_call.used:
             raise ValueError('First source trajectory ended before all settled tool calls matched')
-        document = json.loads(result.stdout)
+        document = decode_trajectory(result.stdout)
         write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
                                             'document': document})
         return checked_trajectory(instance, document)

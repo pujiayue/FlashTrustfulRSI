@@ -12,6 +12,7 @@ import threading
 import time
 from http.server import ThreadingHTTPServer
 from relay import Relay
+from trajectory_wire import encode_trajectory
 
 
 async def main():
@@ -36,7 +37,7 @@ async def main():
         record = _trajectory_record(result)
         record['usage']['trustrsi_materialized_files'] = files
         record['usage']['wall_seconds'] = elapsed
-        print(json.dumps(record, ensure_ascii=False, default=dict))
+        print(encode_trajectory(record))
     finally:
         relay.shutdown()
         relay.server_close()
