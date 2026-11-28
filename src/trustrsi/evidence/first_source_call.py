@@ -1,4 +1,4 @@
-"""Reopen a stateless target interrupted during its first source task."""
+"""Reopen a stateless source task at a settled, interrupted tool request."""
 
 from contextlib import closing
 from hashlib import sha256
@@ -9,6 +9,7 @@ import re
 
 from trustrsi.evidence.provenance import digest
 from trustrsi.provider import write_json
+from .invocation_prefix import settled_spend
 
 
 def checkout_request(request):
@@ -57,8 +58,6 @@ def hermes_request(request):
 class FirstSourceCall:
     """Replay the settled tool turns in order, then bill only new turns."""
 
-    call = "source-000001-0001"
-
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
         manifest = self.source / "manifest.json"
@@ -101,16 +100,34 @@ class FirstSourceCall:
         ):
             if recipe.get(key) != old.get(key):
                 raise ValueError(f"Source continuation changed {key}")
-        invocation = self.source / "invocations/source-000001"
+        self.invocation = binding.get("invocation", "source-000001")
+        if not re.fullmatch(r"source-[0-9]{6}", self.invocation):
+            raise ValueError("Invalid interrupted source invocation")
+        invocations = self.source / "invocations"
+        invocation = invocations / self.invocation
+        preceding = sorted(path for path in invocations.iterdir() if path != invocation)
         if (
-            list((self.source / "invocations").iterdir()) != [invocation]
-            or list(invocation.iterdir()) != [invocation / "input.json"]
+            list(invocation.iterdir()) != [invocation / "input.json"]
             or (self.source / "trust/selection.json").exists()
-            or (self.source / "trust/events.json").exists()
+            or bool(preceding) != (self.source / "trust/events.json").is_file()
         ):
             raise ValueError(
-                "Resume requires a single unfinished first source invocation"
+                "Resume requires a single unfinished source invocation before selection"
             )
+        self.prior = None
+        if preceding:
+            expected = [f"source-{i:06d}" for i in range(1, len(preceding)+2)]
+            if (
+                [path.name for path in preceding] + [self.invocation] != expected
+                or old["harness"] != "opencode" or old["algorithm"]["name"] != "gepa"
+                or old["worker"]["type"] != "llm"
+            ):
+                raise ValueError("Expected a contiguous native GEPA/OpenCode source prefix")
+            from .source_call_prior import CompletedChatSource
+
+            self.prior = CompletedChatSource(self.source, preceding, self.invocation, limit)
+        elif self.invocation != "source-000001":
+            raise ValueError("Source prefix must begin with the first invocation")
         self.input = json.loads((invocation / "input.json").read_bytes())
         db = self.source / "provider-chat/deepseek-debug.sqlite3"
         if list(self.source.glob("provider-*/*.sqlite3")) != [db]:
@@ -131,24 +148,30 @@ class FirstSourceCall:
         self.input_tokens = self.output_tokens = 0
         self.seal = {"original": str(invocation), "input_sha256": digest(invocation / "input.json"),
                      "process_cpu_seconds": limit}
-        for number, (call, status, checksum, q, a) in enumerate(rows, 1):
-            if (call != f"source-000001-{number:04d}" or status != "success"
-                    or sha256((endpoint + "\0" + q).encode()).hexdigest() != checksum):
+        for call, status, checksum, q, a in rows:
+            if (status != "success" or sha256((endpoint + "\0" + q).encode()).hexdigest() != checksum):
                 raise ValueError("Unmatched or unsettled source request")
             request, response = json.loads(q), json.loads(a)
-            if (request["model"] != "deepseek-flash" or response["choices"][0]["finish_reason"] != "tool_calls"
-                    or not response["choices"][0]["message"].get("tool_calls") or "/tmp/checkout-" in a
-                    or (self.harness == "hermes" and "/tmp/flashrsi-hermes-" in a)):
-                raise ValueError("Expected a settled official tool request")
             usage = response["usage"]
             for key in ("prompt_tokens", "completion_tokens"):
                 if type(usage.get(key)) is not int or usage[key] < 0:
                     raise ValueError("Missing original token accounting")
             self.input_tokens += usage["prompt_tokens"]
             self.output_tokens += usage["completion_tokens"]
+            if self.prior is not None and call.rsplit("-", 1)[0] != self.invocation:
+                continue
+            if (call != f"{self.invocation}-{len(self.replies)+1:04d}"
+                    or request["model"] != "deepseek-flash" or response["choices"][0]["finish_reason"] != "tool_calls"
+                    or not response["choices"][0]["message"].get("tool_calls") or "/tmp/checkout-" in a
+                    or (self.harness == "hermes" and "/tmp/flashrsi-hermes-" in a)):
+                raise ValueError("Expected a settled official tool request")
             self.replies.append((call, request, response, {**self.seal, "call_id": call,
                                  "provider_request_sha256": checksum,
                                  "provider_response_sha256": sha256(a.encode()).hexdigest()}))
+        if not self.replies:
+            raise ValueError("Missing settled tool requests for the interrupted invocation")
+        self.request_count = len(rows)
+        self.spent = settled_spend(self.source, self.request_count) if self.prior else 0
 
     @property
     def used(self):
@@ -156,7 +179,7 @@ class FirstSourceCall:
 
     def remaining_budget(self, budget):
         from dataclasses import replace
-        return replace(budget, requests=budget.requests - len(self.replies),
+        return replace(budget, requests=budget.requests - self.request_count,
                        input_tokens=budget.input_tokens - self.input_tokens,
                        output_tokens=budget.output_tokens - self.output_tokens)
 

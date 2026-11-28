@@ -57,9 +57,16 @@ def main():
     parser.add_argument('--unfinished-travelplanner-target',metavar='INVOCATION',
                         help='Resume the last target invocation that failed before native TravelPlanner grading')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
+    parser.add_argument('--interrupted-source-invocation',
+                        help='Resume a later interrupted source tool and retain complete preceding invocations')
     parser.add_argument('--codex-call-limit', type=int,
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
+    if args.interrupted_source_invocation is not None and (
+        args.first_tool_cpu_seconds is None
+        or not re.fullmatch(r'source-[0-9]{6}', args.interrupted_source_invocation)
+    ):
+        parser.error('A native source invocation ID and a per-process tool CPU bound are required')
     if args.travelplanner_editor is not None and not re.fullmatch(r'worker-[0-9]{6}', args.travelplanner_editor):
         parser.error('TravelPlanner continuation requires a native worker invocation ID')
     if args.withhold_full_file_write and (args.travelplanner_editor is None or not args.interrupted_continuation):
@@ -117,6 +124,8 @@ def main():
         if args.reconciled_index or args.interrupted_continuation or args.livemath_judge or args.codex_call_limit is not None or args.reconcile_retail_judge:
             parser.error('First tool recovery cannot be combined with other recovery options')
         spec['first_source_call'] = bind_manifest(source)
+        if args.interrupted_source_invocation:
+            spec['first_source_call']['invocation'] = args.interrupted_source_invocation
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
     elif (source/'trust/selection.json').exists():
         if args.interrupted_continuation or args.codex_call_limit is not None or args.codex_reconstruction or environment_source:

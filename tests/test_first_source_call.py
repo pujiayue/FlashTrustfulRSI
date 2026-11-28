@@ -60,7 +60,8 @@ class FirstSourceTests(unittest.TestCase):
             first.harness = "opencode"
             first.source, first.position = old, 0
             request, response = body("11111111", "q"), {"id":"original"}
-            first.replies = [(first.call, request, response, {})]
+            call = "source-000001-0001"
+            first.replies = [(call, request, response, {})]
             first.seal = {"process_cpu_seconds": 12}
             first.input = {"config": {"source_dir": str(old / "seed")}}
             invoke = first.bind(
@@ -74,19 +75,19 @@ class FirstSourceTests(unittest.TestCase):
                 lambda *a, **kw: {"id": "next"},
             )
             with self.assertRaises(ValueError):
-                invoke("chat", body("22222222", "other"), first.call)
+                invoke("chat", body("22222222", "other"), call)
             self.assertFalse(first.used)
             self.assertEqual(
-                invoke("chat", body("22222222", "q"), first.call), response
+                invoke("chat", body("22222222", "q"), call), response
             )
             with self.assertRaises(ValueError):
-                invoke("chat", body("22222222", "q"), first.call)
+                invoke("chat", body("22222222", "q"), call)
             self.assertEqual(invoke("chat", {}, "source-000001-0002"), {"id": "next"})
             first.harness, first.position = "openclaw", 0
             with self.assertRaises(ValueError):
-                invoke("chat", body("22222222", "q"), first.call)
+                invoke("chat", body("22222222", "q"), call)
             first.replies.append(("source-000001-0002", body("11111111","tool result"), {"id":"original2"}, {}))
-            self.assertEqual(invoke("chat", request, first.call), response)
+            self.assertEqual(invoke("chat", request, call), response)
             with self.assertRaises(ValueError):
                 invoke("chat", body("11111111","changed tool result"), "source-000001-0002")
             self.assertFalse(first.used)
@@ -94,5 +95,6 @@ class FirstSourceTests(unittest.TestCase):
             self.assertTrue(first.used)
             from trustrsi.deepseek_debug import DebugBudget
             first.input_tokens, first.output_tokens = 100, 12
+            first.request_count = len(first.replies)
             budget = first.remaining_budget(DebugBudget())
             self.assertEqual((budget.requests, budget.input_tokens, budget.output_tokens), (2, 63900, 1012))

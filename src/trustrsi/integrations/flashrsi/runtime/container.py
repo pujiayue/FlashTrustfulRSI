@@ -89,7 +89,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             write_json(bundle / 'request.json', payload)
             for path in [bundle, *bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
-            invoke = first_call.bind(output,payload,provider.invoke) if first_call and sequence==1 else provider.invoke
+            continuation = first_call and ident == first_call.invocation
+            invoke = first_call.bind(output,payload,provider.invoke) if continuation else provider.invoke
             limits = getattr(prefix, 'call_limits', {})
             socket_options = {'max_calls': limits[ident]} if ident in limits else {}
             with InferenceSocket(root / 'model.sock', invoke, ident, model='deepseek-flash',
@@ -106,8 +107,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
                                                  'buffered_chat_requests': wire.buffered_requests})
         if result.returncode:
             raise RuntimeError('Native snapshot container failed: ' + result.stderr[-1500:])
-        if first_call and sequence == 1 and not first_call.used:
-            raise ValueError('First source trajectory ended before all settled tool calls matched')
+        if continuation and not first_call.used:
+            raise ValueError('Source trajectory ended before all settled tool calls matched')
         document = decode_trajectory(result.stdout)
         write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
                                             'document': document})

@@ -175,11 +175,14 @@ async def execute(args):
         from trustrsi.evidence.first_source_call import FirstSourceCall
         first_call = FirstSourceCall(spec['first_source_call'],spec,args.image,version.commit)
         budget = first_call.remaining_budget(budget)
-        plan['source_replay_budget'] = {'previous_requests':len(first_call.replies),
+        cap_units -= first_call.spent
+        if cap_units <= 0 or min(budget.requests, budget.input_tokens, budget.output_tokens) <= 0:
+            raise ValueError('Original development budget is exhausted')
+        plan['source_replay_budget'] = {'previous_requests':first_call.request_count,
             'previous_input_tokens':first_call.input_tokens,'previous_output_tokens':first_call.output_tokens,
             'remaining_requests':budget.requests,'remaining_input_tokens':budget.input_tokens,
             'remaining_output_tokens':budget.output_tokens}
-    prefix = None
+    prefix = first_call.prior if first_call else None
     codex_prefix = None
     environment_prefix = None
     if spec.get('invocation_prefix'):
@@ -248,7 +251,7 @@ async def execute(args):
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
         responses_provider = (DeepSeekResponsesProvider(directory/'provider-responses',args.job_id+'-responses',
                               budget,timeout=180,cash_scope=cash) if spec['harness']=='codex' else None)
-        worker_prefix = environment_prefix or codex_prefix
+        worker_prefix = environment_prefix or codex_prefix or (first_call.prior if first_call else None)
         worker_provider = worker_prefix.worker_transport(provider) if worker_prefix else provider
         if getattr(prefix,'path_feedback',None):
             worker_provider = prefix.path_feedback.transport(provider)
@@ -338,7 +341,7 @@ async def execute(args):
             )
             result = await session.evolve(algorithm, audits, target, benchmark)
             if first_call is not None and not first_call.used:
-                raise ValueError('Native run did not consume original first source call')
+                raise ValueError('Native run did not consume the interrupted source request')
             if prefix is not None:
                 prefix.verify_history(directory/'trust')
         ledgers = {**{('source:'+key):value for key,value in (resume_plan['ledgers'] if resume_plan else {}).items()},
