@@ -172,8 +172,8 @@ async def execute(args):
     if spec.get('first_source_call'):
         if resume_plan or spec.get('invocation_prefix') or spec.get('frozen') or args.action=='evaluate':
             raise ValueError('First source recovery requires a fresh evolution run')
-        from trustrsi.evidence.first_source_call import FirstSourceCall
-        first_call = FirstSourceCall(spec['first_source_call'],spec,args.image,version.commit)
+        from trustrsi.integrations.flashrsi.source_recovery import prepare_first_source_call
+        first_call = prepare_first_source_call(spec['first_source_call'],spec,args.image,version.commit)
         budget = first_call.remaining_budget(budget)
         cap_units -= first_call.spent
         if cap_units <= 0 or min(budget.requests, budget.input_tokens, budget.output_tokens) <= 0:

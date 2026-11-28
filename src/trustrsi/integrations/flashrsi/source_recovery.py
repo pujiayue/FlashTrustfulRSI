@@ -1,6 +1,17 @@
 """Resolve optional source-episode recovery inside the FlashRSI integration."""
 
 
+def prepare_first_source_call(binding, recipe, image, upstream):
+    """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("bfcl_balance_prefix") is True:
+        from .bfcl_balance import BFCLBalanceFirstCall
+
+        return BFCLBalanceFirstCall(binding, recipe, image, upstream)
+    from trustrsi.evidence.first_source_call import FirstSourceCall
+
+    return FirstSourceCall(binding, recipe, image, upstream)
+
+
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
     if "appworld_turn_limit" in binding:

@@ -38,6 +38,8 @@ def main():
                           help='Reconstruct the first τ² episode from its settled target, simulator and judge replies')
     evidence.add_argument('--bfcl-turn-limit', type=int,
                           help='Reuse a finished BFCL simulator episode and run the remaining source tasks')
+    evidence.add_argument('--bfcl-balance-prefix', action='store_true',
+                          help='Replay settled BFCL tool turns before retrying a provider balance failure')
     evidence.add_argument('--banking-source-prefix', action='store_true',
                           help='Reuse completed Banking source episodes and their worker replies')
     evidence.add_argument('--deepsearch-source-prefix', action='store_true',
@@ -106,6 +108,9 @@ def main():
         or (args.interrupted_continuation and args.travelplanner_editor is None)
     ):
         parser.error('Use only one source continuation')
+    if args.bfcl_balance_prefix and (args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None
+                                     or args.interrupted_continuation):
+        parser.error('Use only one source continuation')
     spec=json.loads((source/'manifest.json').read_text())
     def bind_manifest(directory):
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
@@ -135,6 +140,8 @@ def main():
         if args.interrupted_source_invocation:
             spec['first_source_call']['invocation'] = args.interrupted_source_invocation
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
+    elif args.bfcl_balance_prefix:
+        spec['first_source_call'] = {**bind_manifest(source), 'bfcl_balance_prefix': True}
     elif (source/'trust/selection.json').exists():
         if args.interrupted_continuation or args.codex_call_limit is not None or args.codex_reconstruction or environment_source:
             parser.error('Source continuation applies before native selection')
