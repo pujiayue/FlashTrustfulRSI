@@ -44,6 +44,9 @@ def main():
     evidence.add_argument('--spreadsheet-balance-prefix', dest='balance_prefix', action='store_const',
                           const='spreadsheet_balance_prefix',
                           help='Replay settled workbook reads before retrying a provider balance failure')
+    evidence.add_argument('--appworld-codex-balance-prefix', dest='balance_prefix', action='store_const',
+                          const='appworld_codex_balance_prefix',
+                          help='Rebuild the completed AppWorld source and resume the original second invocation')
     evidence.add_argument('--banking-source-prefix', action='store_true',
                           help='Reuse completed Banking source episodes and their worker replies')
     evidence.add_argument('--deepsearch-source-prefix', action='store_true',

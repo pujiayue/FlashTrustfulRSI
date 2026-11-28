@@ -11,6 +11,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .spreadsheet_balance import SpreadsheetBalanceFirstCall
 
         return SpreadsheetBalanceFirstCall(binding, recipe, image, upstream)
+    if binding.get("appworld_codex_balance_prefix") is True:
+        from .appworld_codex_balance import AppWorldCodexBalanceFirstCall
+
+        return AppWorldCodexBalanceFirstCall(binding, recipe, image, upstream)
     from trustrsi.evidence.first_source_call import FirstSourceCall
 
     return FirstSourceCall(binding, recipe, image, upstream)
