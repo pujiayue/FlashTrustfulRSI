@@ -40,6 +40,10 @@ def main():
                           help='Reuse a finished BFCL simulator episode and run the remaining source tasks')
     evidence.add_argument('--banking-source-prefix', action='store_true',
                           help='Reuse completed Banking source episodes and their worker replies')
+    evidence.add_argument('--deepsearch-source-prefix', action='store_true',
+                          help='Reuse graded DeepSearchQA source episodes after a witnessed provider stop')
+    evidence.add_argument('--terminal-source-prefix', action='store_true',
+                          help='Regrade and reuse a sealed Terminal-Bench source submission')
     evidence.add_argument('--travelplanner-editor', metavar='INVOCATION',
                           help='Reuse graded TravelPlanner source episodes and continue a rejected editor tool turn')
     evidence.add_argument('--codex-reconstruction',type=Path,
@@ -92,6 +96,7 @@ def main():
         parser.error('Compact new edits require evidence of a truncated full-file edit')
     environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
                           or args.bfcl_turn_limit is not None or args.banking_source_prefix
+                          or args.deepsearch_source_prefix or args.terminal_source_prefix
                           or args.travelplanner_editor is not None)
     if environment_source and (
         args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None
@@ -160,6 +165,10 @@ def main():
             spec['invocation_prefix']['tau_first_episode'] = True
         if args.banking_source_prefix:
             spec['invocation_prefix']['banking_source_prefix'] = True
+        if args.deepsearch_source_prefix:
+            spec['invocation_prefix']['deepsearch_source_prefix'] = True
+        if args.terminal_source_prefix:
+            spec['invocation_prefix']['terminal_source_prefix'] = True
         if args.travelplanner_editor is not None:
             spec['invocation_prefix'].update(
                 travelplanner_source_prefix=True, editor_rejection=args.travelplanner_editor,

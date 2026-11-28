@@ -21,6 +21,16 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .tau_bank_source import BankingSourcePrefix
 
         return BankingSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("deepsearch_source_prefix") is True:
+        from .web_research_source import DeepSearchSourcePrefix
+
+        prefix = DeepSearchSourcePrefix(binding, recipe, image, upstream)
+        await prefix.recover()
+        return prefix
+    if binding.get("terminal_source_prefix") is True:
+        from .terminal_bench_source import TerminalBenchSourcePrefix
+
+        return TerminalBenchSourcePrefix(binding, recipe, image, upstream)
     if binding.get("travelplanner_source_prefix") is True:
         from .travelplanner_source import TravelPlannerSourcePrefix
 
