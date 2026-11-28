@@ -7,6 +7,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .bfcl_balance import BFCLBalanceFirstCall
 
         return BFCLBalanceFirstCall(binding, recipe, image, upstream)
+    if binding.get("spreadsheet_balance_prefix") is True:
+        from .spreadsheet_balance import SpreadsheetBalanceFirstCall
+
+        return SpreadsheetBalanceFirstCall(binding, recipe, image, upstream)
     from trustrsi.evidence.first_source_call import FirstSourceCall
 
     return FirstSourceCall(binding, recipe, image, upstream)
