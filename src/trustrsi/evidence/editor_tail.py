@@ -11,6 +11,11 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.provider import write_json
 
 MARKER = "\nModule reference directories (do not edit): "
+_OLD_TRUNCATION_FEEDBACK = (
+    "Your previous response was truncated and its planned action has not run. Continue from the last actual tool "
+    "result. Make one minimal edit using the declared write_file tool if needed. Keep your response short. "
+    "If you already completed the edit, return the required final text now."
+)
 
 
 def reference_aliases(old_prompt, new_prompt):
@@ -43,8 +48,19 @@ def relocate(text, aliases):
     return re.sub(pattern, lambda m: aliases[m.group()], text)
 
 
+def compact_edit_transport(invoke):
+    """Use the declared checkout shell for bounded edits in large source files."""
+    def restricted(protocol, body, request_id=None):
+        tools = body.get("tools", ())
+        if any(t["function"]["name"] == "shell" for t in tools):
+            body = {**body, "tools": [t for t in tools if t["function"]["name"] != "write_file"]}
+        return invoke(protocol, body, request_id=request_id)
+
+    return restricted
+
+
 class EditorTail:
-    def __init__(self, run, name, original, document, calls, *, sealed_checkout=False):
+    def __init__(self, run, name, original, document, calls, *, sealed_checkout=False, allow_truncated=False):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -59,7 +75,6 @@ class EditorTail:
             or len(rows) != len(calls)
             or any(r[1] != "success" for r in rows[:-1])
             or last[1] != "invalid_response"
-            or "outside the declared call contract" not in (last[4] or "")
             or original.get("config", {}).get("llm", {}).get("model_name")
             != "deepseek-flash"
             or [r[0] for r in rows]
@@ -82,10 +97,23 @@ class EditorTail:
                 self.edits[key] = sha256(base64.b64decode(row['data'], validate=True)).hexdigest()
         self.first = json.loads(rows[0][2])
         self.request = json.loads(last[2])
-        rejected = json.loads(last[3])["choices"][0]["message"].get("tool_calls", [])
-        allowed = {tool["function"]["name"] for tool in self.request["tools"]}
-        if not any(tc["function"]["name"] not in allowed for tc in rejected):
-            raise ValueError("No undeclared tool in the terminal provider receipt")
+        self.native_tools = self.request.get("tools", ())
+        choice = json.loads(last[3])["choices"][0]
+        rejected = choice["message"].get("tool_calls", [])
+        allowed = {tool["function"]["name"] for tool in self.request.get("tools", ())}
+        self.truncated = (
+            allow_truncated and last[4] == "ValueError: Empty or truncated completion"
+            and choice["finish_reason"] == "length"
+        )
+        self.long_write = any(
+            call["function"]["name"] == "write_file"
+            and len(call["function"]["arguments"]) > 32768 for call in rejected
+        )
+        if not self.truncated and (
+            "outside the declared call contract" not in (last[4] or "")
+            or not any(tc["function"]["name"] not in allowed for tc in rejected)
+        ):
+            raise ValueError("Terminal provider receipt does not show the expected interruption")
         self.prior_turns = len(rows) - 1
         self.remaining = original["config"]["max_turns"] - self.prior_turns
         if self.remaining < 1 or document["native_result"]["turns"] != len(rows):
@@ -100,6 +128,43 @@ class EditorTail:
             "remaining_native_turns": self.remaining,
         }
         self.aliases = {}
+        self.withheld_tools = ()
+
+    def attach_previous_attempt(self, previous, witness):
+        """Bind a second continuation to the original prompt and bounded editor turn budget."""
+        previous.aliases = witness["reference_aliases"]
+        if witness != {**previous.receipt, "reference_aliases": previous.aliases}:
+            raise ValueError("Original editor continuation receipt differs")
+        first_request = self.first["messages"]
+        legacy_feedback = (
+            _OLD_TRUNCATION_FEEDBACK
+            if previous.truncated and first_request
+            and first_request[-1] == {"role": "user", "content": _OLD_TRUNCATION_FEEDBACK}
+            else None
+        )
+        expected, original = previous._contexts(feedback_override=legacy_feedback)
+        inherited = self.request["messages"][:len(first_request)]
+        if first_request != expected or inherited != expected or not self.truncated:
+            raise ValueError("Intermediate editor history did not extend its sealed prefix")
+        self.first = {**self.first, "messages": original}
+        self.native_tools = previous.native_tools
+        self.prior_turns += previous.prior_turns
+        self.remaining -= previous.prior_turns
+        if self.remaining < 1:
+            raise ValueError("Original editor turn budget exhausted across both attempts")
+        self.receipt.update(
+            prior_successful_calls=self.prior_turns,
+            remaining_native_turns=self.remaining,
+            previous_interruption=previous.receipt,
+        )
+
+    def withhold_full_file_writes(self):
+        if not self.truncated or not self.long_write or not {"shell", "write_file"} <= {
+            tool["function"]["name"] for tool in self.native_tools
+        }:
+            raise ValueError("Narrowing the editor schema requires its witnessed long-file truncation")
+        self.withheld_tools = ("write_file",)
+        self.receipt["withheld_tools"] = list(self.withheld_tools)
 
     def restore(self, checkout):
         if self.edits:
@@ -115,7 +180,7 @@ class EditorTail:
                     raise ValueError('Resumed editor changed its initial checkpoint')
                 document['edited_files'][key] = {'data':self.files[name]['data'],'mode':row['mode']}
 
-    def bind(self, invoke, out):
+    def _contexts(self, *, feedback_override=None):
         prefix = [
             {
                 k: relocate(v, self.aliases) if k == "content" else v
@@ -138,16 +203,31 @@ class EditorTail:
                     }
                     for tc in m["tool_calls"]
                 ]
+        feedback = (
+            "Your previous response was truncated and its planned action has not run. Continue from the last actual tool "
+            "result. Avoid transmitting a whole long file. If you must edit a long file, use the already declared shell "
+            "tool for a small targeted text change within the assigned editable checkout. For a short file you may use "
+            "write_file. Preserve unrelated content. If the edit is complete, return the required final text now."
+            if self.truncated else
+            "The tool request was rejected before execution. Use only the declared tools. Use write_file with its "
+            "declared arguments for a file write. Finish when the edit is complete."
+        )
+        if self.withheld_tools:
+            feedback += " Full-file writing is unavailable for this turn. Use only the advertised tools."
         prefix.append(
             {
                 "role": "user",
-                "content": "The tool request was rejected before execution. Use only the declared tools. Use write_file with its declared arguments for a file write. Finish when the edit is complete.",
+                "content": feedback_override or feedback,
             }
         )
         original = [
             {**m, "content": relocate(m.get("content"), self.aliases)}
             for m in self.first["messages"]
         ]
+        return prefix, original
+
+    def bind(self, invoke, out):
+        prefix, original = self._contexts()
         write_json(
             out / "continued-turn.json",
             {**self.receipt, "reference_aliases": self.aliases},
@@ -158,8 +238,12 @@ class EditorTail:
                 raise ValueError(
                     "New native editor prompt differs from historical editor context"
                 )
-            if body.get("tools") and body["tools"] != self.request["tools"]:
+            if body.get("tools") and body["tools"] != self.native_tools:
                 raise ValueError("Native editor tools changed")
+            tools = body.get("tools")
+            if self.withheld_tools and tools:
+                tools = [item for item in tools if item["function"]["name"] not in self.withheld_tools]
+                body = {**body, "tools": tools}
             return invoke(
                 protocol,
                 {**body, "messages": prefix + body["messages"][len(original) :]},
@@ -169,17 +253,58 @@ class EditorTail:
         return continue_chat
 
 
-def extend_prefix(prefix, extension, recipe):
+def _finished_editor_checkpoint(previous, path, count):
+    witness = json.loads((path / "continued-turn.json").read_bytes())
+    previous.aliases = witness["reference_aliases"]
+    if witness != {**previous.receipt, "reference_aliases": previous.aliases}:
+        raise ValueError("Finished editor did not carry its interruption witness")
+    expected, _ = previous._contexts()
+    ledger = path.parent.parent / "provider-chat/deepseek-debug.sqlite3"
+    with closing(sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            "SELECT call_id,status,request,response,request_hash FROM calls "
+            "WHERE substr(call_id,1,?)=? ORDER BY call_id",
+            (len(path.name) + 1, path.name + "-"),
+        ).fetchall()
+    endpoint = "https://api.deepseek.com/chat/completions"
+    if len(rows) != count or not all(
+        ident == f"{path.name}-{index:04d}"
+        and state == "success"
+        and sha256((endpoint + "\0" + question).encode()).hexdigest() == checksum
+        and json.loads(question)["model"] == json.loads(reply)["model"] == "deepseek-flash"
+        for index, (ident, state, question, reply, checksum) in enumerate(rows, 1)
+    ):
+        raise ValueError("Finished editor official receipts do not match")
+    original = json.loads(rows[0][2])
+    final = json.loads(rows[-1][3])["choices"][0]
+    document = json.loads((path / "result.json").read_bytes())["document"]["native_result"]
+    if (
+        original["messages"] != expected
+        or (original.get("tools") and original["tools"] != [
+            tool for tool in previous.native_tools
+            if tool["function"]["name"] not in previous.withheld_tools
+        ])
+        or document["stop_reason"] != "completed"
+        or final["finish_reason"] != "stop"
+        or final["message"]["content"] != document["answer"]
+    ):
+        raise ValueError("Finished editor outcome was replaced or did not complete")
+
+
+def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     """Add complete calls from the failed continuation and one settled, interrupted edit."""
     from trustrsi.deepseek_debug import ledger_status
 
     run = Path(extension["directory"]).resolve()
     manifest = run / "manifest.json"
     m = json.loads(manifest.read_bytes())
+    binding = {key: value for key, value in recipe["invocation_prefix"].items() if key != "extension"}
+    preceding = extension.get("preceding")
+    if preceding is not None:
+        binding["extension"] = preceding
     if (
         digest(manifest) != extension["manifest_sha256"]
-        or m["invocation_prefix"]
-        != {k: v for k, v in recipe["invocation_prefix"].items() if k != "extension"}
+        or m["invocation_prefix"] != binding
         or json.loads((run / "status.json").read_bytes())["status"] != "failed"
         or (run / "trust/selection.json").exists()
         or m["image"] != prefix.image
@@ -202,6 +327,9 @@ def extend_prefix(prefix, extension, recipe):
     ):
         if m.get(key) != recipe.get(key):
             raise ValueError("Intermediate recipe changed: " + key)
+    if preceding is not None:
+        extend_prefix(prefix, preceding, {**recipe, "invocation_prefix": binding},
+                      archived_source=archived_source)
     ledger = ledger_status(run / "provider-chat")
     if (
         ledger["model"] != "deepseek-flash"
@@ -211,9 +339,57 @@ def extend_prefix(prefix, extension, recipe):
     calls = {}
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
+    auxiliary = archived_source.extend(run, recipe, calls) if archived_source is not None else ()
     inherited = set()
     original_names = set(prefix.pending)
     for p in sorted((run / "invocations").iterdir()):
+        if archived_source is not None and p.name.startswith("source-"):
+            continue
+        previous = prefix.tails.get(p.name)
+        witness_path = p / "continued-turn.json"
+        if (
+            type(previous) is EditorTail
+            and extension.get("terminal_editor") == p.name
+            and witness_path.is_file()
+        ):
+            states = calls.pop(p.name, ())
+            document = p / "result.json"
+            proc = json.loads((p / "process.json").read_bytes())
+            if (
+                not states or states[-1] != "invalid_response"
+                or proc["returncode"] or proc["inference_calls"] != len(states)
+                or extension["editor_result_sha256"] != digest(document)
+                or extension["continued_turn_sha256"] != digest(witness_path)
+            ):
+                raise ValueError("Intermediate editor checkpoint is not sealed")
+            tail = EditorTail(
+                run, p.name, json.loads((p / "input.json").read_bytes()),
+                json.loads(document.read_bytes())["document"], states,
+                sealed_checkout=True, allow_truncated=True,
+            )
+            tail.attach_previous_attempt(previous, json.loads(witness_path.read_bytes()))
+            if extension.get("withhold_full_file_write") is True:
+                tail.withhold_full_file_writes()
+            prefix.tails[p.name] = tail
+            inherited.add(p.name)
+            prefix.extra[p.name] = run
+            prefix.pending[p.name] = {
+                name: digest(p / name) for name in ("input.json", "result.json", "process.json")
+            }
+            continue
+        if archived_source is not None and type(previous) is EditorTail and witness_path.is_file():
+            states = calls.pop(p.name, ())
+            proc = json.loads((p / "process.json").read_bytes())
+            if not states or proc["returncode"] or proc["inference_calls"] != len(states):
+                raise ValueError("Incomplete editor checkpoint in TravelPlanner history")
+            _finished_editor_checkpoint(previous, p, len(states))
+            del prefix.tails[p.name]
+            inherited.add(p.name)
+            prefix.extra[p.name] = run
+            prefix.pending[p.name] = {
+                name: digest(p / name) for name in ("input.json", "result.json", "process.json")
+            }
+            continue
         if (p/'continued-final.json').exists():
             tail=prefix.tails.get(p.name)
             if p.name in calls or not hasattr(tail,'verify_closed'):
@@ -231,7 +407,7 @@ def extend_prefix(prefix, extension, recipe):
                 p.name not in prefix.pending
                 or witness["hashes"] != prefix.pending[p.name]
                 or Path(witness["source"]).resolve()
-                != prefix.source / "invocations" / p.name
+                != prefix.original_location(p.name)[1]
             ):
                 raise ValueError("Unverified intermediate reuse")
             inherited.add(p.name)
@@ -252,22 +428,47 @@ def extend_prefix(prefix, extension, recipe):
                 json.loads((p / "result.json").read_bytes())["document"],
                 states,
                 sealed_checkout=extension.get('editor_result_sha256')==digest(p/'result.json'),
+                allow_truncated=archived_source is not None,
             )
+            if extension.get("withhold_full_file_write") is True:
+                prefix.tails[p.name].withhold_full_file_writes()
         prefix.extra[p.name] = run
         prefix.pending[p.name] = {
             k: digest(p / k) for k in ("input.json", "result.json", "process.json")
         }
+    duplicate_reply = extension.get("normalize_duplicate_reply") is True
+    if duplicate_reply:
+        from trustrsi.integrations.flashrsi.workers import identical_json_repeat
+
+        terminal = extension["terminal_editor"]
+        path = run / "invocations" / terminal
+        inputs = json.loads((path / "input.json").read_bytes())
+        result_path = path / "result.json"
+        answer = json.loads(result_path.read_bytes())["document"]["native_result"]
+        state = json.loads((run / "status.json").read_bytes())
+        marker = inputs["prompt"].splitlines()[0]
+        schema = {"[ModularRSI: analyze]": list, "[ModularRSI: review]": dict}.get(marker)
+        if (
+            archived_source is None or inputs["editing"] or schema is None
+            or extension["editor_result_sha256"] != digest(result_path)
+            or terminal != max(p.name for p in (run / "invocations").glob("worker-*"))
+            or state.get("error_type") != "JSONDecodeError"
+            or not state.get("error", "").startswith("Extra data:")
+            or answer["stop_reason"] != "completed"
+            or identical_json_repeat(answer["answer"], schema) == answer["answer"]
+        ):
+            raise ValueError("Expected a sealed duplicate of the same native JSON payload")
     if (
         calls
         or inherited != original_names
-        or len(prefix.tails) != 1
+        or len(prefix.tails) != (0 if duplicate_reply else 1)
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")
     if hasattr(prefix, 'usage'):
         from .invocation_prefix import settled_spend
-        n=len(ledger['calls'])
+        n=len(ledger['calls']) + len(auxiliary)
         prefix.usage['requests']+=n
-        prefix.usage['input_tokens']+=ledger['accounted_input']
-        prefix.usage['output_tokens']+=ledger['accounted_output']
+        prefix.usage['input_tokens']+=ledger['accounted_input'] + sum(row[3] for row in auxiliary)
+        prefix.usage['output_tokens']+=ledger['accounted_output'] + sum(row[4] for row in auxiliary)
         prefix.spent+=settled_spend(run,n)
     prefix.history = run

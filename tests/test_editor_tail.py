@@ -51,8 +51,11 @@ class EditorTailTests(unittest.TestCase):
         tool = {"type": "function", "function": {"name": "write_file"}}
         tail.first = {"messages": base}
         tail.request = {"messages": old, "tools": [tool]}
+        tail.native_tools = [tool]
+        tail.withheld_tools = ()
         tail.receipt = {"prior_successful_calls": 1}
         tail.aliases = {}
+        tail.truncated = False
         with tempfile.TemporaryDirectory() as temp:
             provider = Mock(return_value={})
             send = tail.bind(provider, Path(temp))
@@ -65,3 +68,18 @@ class EditorTailTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "prompt differs"):
                 send("chat", {"messages": [{"role": "user", "content": "wrong"}]})
             self.assertEqual(provider.call_count, 1)
+            tail.truncated = True
+            send = tail.bind(provider, Path(temp))
+            send("chat", {"messages": base, "tools": [tool]}, request_id="new-2")
+            delivered = provider.call_args.args[1]["messages"]
+            self.assertEqual(delivered[:2], old)
+            self.assertIn("planned action has not run", delivered[-1]["content"])
+            shell = {"type": "function", "function": {"name": "shell"}}
+            tail.native_tools = [tool, shell]
+            tail.long_write = True
+            tail.withhold_full_file_writes()
+            send = tail.bind(provider, Path(temp))
+            source_request = {"messages": base, "tools": [tool, shell]}
+            send("chat", source_request, request_id="new-3")
+            self.assertEqual(provider.call_args.args[1]["tools"], [shell])
+            self.assertEqual(source_request["tools"], [tool, shell])

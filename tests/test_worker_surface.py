@@ -8,11 +8,20 @@ import unittest
 from unittest.mock import AsyncMock
 
 from trustrsi.integrations.flashrsi.workers import (
-    unique_json_suffix, bind_modular_json_suffix, modular_json_envelope,
+    unique_json_suffix, bind_modular_json_suffix, modular_json_envelope, identical_json_repeat,
 )
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    def test_repeated_json_must_have_the_same_values_and_native_fields(self):
+        fence = chr(96) * 3
+        duplicate = '[]\n' + fence + 'json\n[]\n' + fence
+        self.assertEqual(identical_json_repeat(duplicate, list), '[]')
+        different = duplicate.replace('json\n[]', 'json\n[{}]')
+        bad_schema = duplicate.replace('[]', '[{}]')
+        for rejected in (different, bad_schema, duplicate + '\nextra commentary'):
+            self.assertEqual(identical_json_repeat(rejected, list), rejected)
+
     def test_authoritative_leading_json_rejects_ambiguous_followup(self):
         self.assertEqual(modular_json_envelope('[]\n\nNo supported findings.', list), '[]')
         self.assertEqual(modular_json_envelope('[]\n\nFirst reason.\n\nSecond reason.', list), '[]')

@@ -7,6 +7,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -35,16 +36,41 @@ def main():
                           help='Reuse a finished BFCL simulator episode and run the remaining source tasks')
     evidence.add_argument('--banking-source-prefix', action='store_true',
                           help='Reuse completed Banking source episodes and their worker replies')
+    evidence.add_argument('--travelplanner-editor', metavar='INVOCATION',
+                          help='Reuse graded TravelPlanner source episodes and continue a rejected editor tool turn')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
+    parser.add_argument('--withhold-full-file-write',action='store_true',
+                        help='Continue a witnessed truncated TravelPlanner editor turn using short edits')
+    parser.add_argument('--extension-editor',metavar='INVOCATION',
+                        help='The later interrupted editor in a verified TravelPlanner continuation')
+    parser.add_argument('--compact-new-edits',action='store_true',
+                        help='Use short edits when a new TravelPlanner checkout contains large files')
+    parser.add_argument('--normalize-duplicate-reply',action='store_true',
+                        help='Resume a witnessed identical JSON repetition in a completed TravelPlanner worker reply')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
     parser.add_argument('--codex-call-limit', type=int,
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
+    if args.travelplanner_editor is not None and not re.fullmatch(r'worker-[0-9]{6}', args.travelplanner_editor):
+        parser.error('TravelPlanner continuation requires a native worker invocation ID')
+    if args.withhold_full_file_write and (args.travelplanner_editor is None or not args.interrupted_continuation):
+        parser.error('A sealed TravelPlanner editor continuation is required to narrow the tool schema')
+    if args.extension_editor is not None and (
+        not args.travelplanner_editor or not args.interrupted_continuation
+        or not re.fullmatch(r'worker-[0-9]{6}', args.extension_editor)
+    ):
+        parser.error('A native editor invocation ID and the sealed TravelPlanner stages are required')
+    if args.normalize_duplicate_reply and not args.extension_editor:
+        parser.error('Specify the already sealed worker reply to verify')
+    if args.compact_new_edits and not (args.withhold_full_file_write or args.normalize_duplicate_reply):
+        parser.error('Compact new edits require evidence of a truncated full-file edit')
     environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
-                          or args.bfcl_turn_limit is not None or args.banking_source_prefix)
+                          or args.bfcl_turn_limit is not None or args.banking_source_prefix
+                          or args.travelplanner_editor is not None)
     if environment_source and (
-        args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
+        args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None
+        or (args.interrupted_continuation and args.travelplanner_editor is None)
     ):
         parser.error('Use only one source continuation')
     spec=json.loads((source/'manifest.json').read_text())
@@ -98,6 +124,10 @@ def main():
             spec['invocation_prefix']['tau_first_episode'] = True
         if args.banking_source_prefix:
             spec['invocation_prefix']['banking_source_prefix'] = True
+        if args.travelplanner_editor is not None:
+            spec['invocation_prefix'].update(
+                travelplanner_source_prefix=True, editor_rejection=args.travelplanner_editor,
+            )
         if args.bfcl_turn_limit is not None:
             spec['invocation_prefix']['bfcl_turn_limit'] = args.bfcl_turn_limit
             spec['target'] = {**spec['target'], 'max_turns': args.bfcl_turn_limit}
@@ -111,7 +141,28 @@ def main():
                 parser.error('Codex call-limit recovery cannot extend a MiniAgent worker continuation')
             spec['invocation_prefix']['call_limit_retry'] = args.codex_call_limit
         if args.interrupted_continuation:
-            spec['invocation_prefix']['extension']=bind_manifest(args.interrupted_continuation.resolve())
+            previous = args.interrupted_continuation.resolve()
+            extension = bind_manifest(previous)
+            if args.travelplanner_editor is not None:
+                terminal = args.extension_editor or args.travelplanner_editor
+                invocation = previous / 'invocations' / terminal
+                extension.update(
+                    terminal_editor=terminal,
+                    editor_result_sha256=sha256((invocation/'result.json').read_bytes()).hexdigest(),
+                )
+                witness = invocation/'continued-turn.json'
+                if witness.is_file():
+                    extension['continued_turn_sha256'] = sha256(witness.read_bytes()).hexdigest()
+                current = json.loads((previous/'manifest.json').read_bytes())['invocation_prefix']
+                if current.get('extension'):
+                    extension['preceding'] = current['extension']
+                if args.withhold_full_file_write:
+                    extension['withhold_full_file_write'] = True
+                if args.compact_new_edits:
+                    extension['compact_new_edits'] = True
+                if args.normalize_duplicate_reply:
+                    extension['normalize_duplicate_reply'] = True
+            spec['invocation_prefix']['extension'] = extension
     if index_record is None:
         args.root.mkdir(parents=True,exist_ok=False)
     config=args.root/'recipe.json';write_json(config,spec)

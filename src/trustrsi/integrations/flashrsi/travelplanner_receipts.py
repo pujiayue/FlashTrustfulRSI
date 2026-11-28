@@ -5,11 +5,12 @@ import json
 from trustrsi.evidence.provider_receipts import settled
 
 
-def travelplanner_witnesses(run, benchmark):
+def travelplanner_witnesses(run, benchmark, *, splits=("test",), auxiliary=None):
     from flashrsi.benchmarks.travelplanner._prompts import CONVERSION_PREFIX
     from .travelplanner import _score, parse_plan
 
-    tasks = {task.task_id: task for task in benchmark.load()["test"]}
+    membership = benchmark.load()
+    tasks = {task.task_id: task for split in splits for task in membership[split]}
     environment = run / "environment-travelplanner"
     receipts = {}
     for path in sorted(environment.glob("*.json")):
@@ -22,9 +23,9 @@ def travelplanner_witnesses(run, benchmark):
         receipts[response_id] = path, record
     replies = {
         reply["id"]: (call, request, reply)
-        for call, request, reply, *_ in settled(
+        for call, request, reply, *_ in (auxiliary if auxiliary is not None else settled(
             run, "judge", "https://api.deepseek.com/chat/completions"
-        )
+        ))
     }
 
     def verify(row, snapshot):

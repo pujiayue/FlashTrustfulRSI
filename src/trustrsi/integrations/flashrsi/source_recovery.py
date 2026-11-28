@@ -21,4 +21,8 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .tau_bank_source import BankingSourcePrefix
 
         return BankingSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("travelplanner_source_prefix") is True:
+        from .travelplanner_source import TravelPlannerSourcePrefix
+
+        return TravelPlannerSourcePrefix(binding, recipe, image, upstream)
     return None

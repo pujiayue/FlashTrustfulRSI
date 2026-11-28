@@ -55,6 +55,23 @@ def modular_json_envelope(text, expected_type):
     return stripped[:end]
 
 
+def identical_json_repeat(text, expected_type):
+    """Remove a second fenced copy only when it repeats the same native payload."""
+    stripped = text.strip()
+    try:
+        first, end = json.JSONDecoder().raw_decode(stripped)
+        tail = stripped[end:].strip()
+        match = re.fullmatch(r'```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```', tail)
+        if type(first) is not expected_type or not match:
+            return text
+        second = json.loads(match[1])
+    except json.JSONDecodeError:
+        return text
+    if type(second) is not expected_type or json.dumps(first, sort_keys=True) != json.dumps(second, sort_keys=True):
+        return text
+    return stripped[:end] if _has_native_fields(stripped[:end], expected_type) else text
+
+
 def _has_native_fields(text, expected):
     # Use the same outer fence rule as FlashRSI's ModularRSI parser.
     opening, newline, body = text.strip().partition('\n')
@@ -108,7 +125,8 @@ def bind_quoted_tool_evidence(invoke, prompt, out):
     return wrapped
 
 
-def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False, prefix=None):
+def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False, prefix=None,
+                             allow_identical_repeat=False):
     original=worker._run;sequence=0;directory=Path(directory)
 
     async def run(instance,prompt,working_dir=None):
@@ -129,6 +147,11 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contra
         if result.status!='finished' or (prefix is not None and prefix.replaying_original):return result
         output=(modular_json_envelope(result.output,expected) if envelope
                 else unique_json_suffix(result.output,expected))
+        adapter = 'modular-json-envelope-v2' if envelope else 'modular-json-suffix-v1'
+        if allow_identical_repeat and output == result.output:
+            output = identical_json_repeat(output, expected)
+            if output != result.output:
+                adapter = 'modular-identical-json-repeat-v1'
         if replay_contract:
             output = unique_json_suffix(output, expected)
             reason = 'Ambiguous JSON or missing required fields'
@@ -155,7 +178,7 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contra
                 return retry
         if output==result.output:return result
         sequence+=1;directory.mkdir(parents=True,exist_ok=True)
-        record={'adapter':'modular-json-envelope-v2' if envelope else 'modular-json-suffix-v1',
+        record={'adapter':adapter,
             'prompt_sha256':sha256(sent.encode()).hexdigest(),
             'raw_output':result.output,'normalized_output':output,'marker':marker,
             'model_calls_added':0,'decision_values_changed':False}

@@ -33,7 +33,7 @@ def settled_spend(source, requests):
 class InvocationPrefix:
     """Reuse stateless, successful executions in their original role and order."""
 
-    def __init__(self, binding, recipe, image, upstream):
+    def __init__(self, binding, recipe, image, upstream, *, archived_source=None):
         from trustrsi.deepseek_debug import ledger_status
 
         self.source = Path(binding["directory"]).resolve()
@@ -48,7 +48,7 @@ class InvocationPrefix:
             or old["runs_formal_eval"]
             or old["upstream_commit"] != upstream
             or old["image"] != image
-            or old.get("environments")
+            or bool(old.get("environments")) != (archived_source is not None)
             or old.get("resume_from")
             or old.get("invocation_prefix")
             or (self.source / "trust/selection.json").exists()
@@ -86,7 +86,7 @@ class InvocationPrefix:
                               or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
             raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')
-        if editor_repair and (old['harness']!='miniagent' or old['worker']['type']!='miniagent'
+        if editor_repair and ((old['harness']!='miniagent' and archived_source is None) or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
         if not (final_only or skill_path or editor_repair or digest_repair) and (
@@ -110,8 +110,10 @@ class InvocationPrefix:
         ):
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
-        self.usage = dict(requests=len(ledger['calls']), input_tokens=ledger['accounted_input'],
-                          output_tokens=ledger['accounted_output'])
+        auxiliary = archived_source.auxiliary if archived_source is not None else ()
+        self.usage = dict(requests=len(ledger['calls'])+len(auxiliary),
+                          input_tokens=ledger['accounted_input']+sum(row[3] for row in auxiliary),
+                          output_tokens=ledger['accounted_output']+sum(row[4] for row in auxiliary))
         self.spent = settled_spend(self.source,self.usage['requests'])
         if skill_path:
             from .worker_path import SkillPathFeedback
@@ -137,6 +139,9 @@ class InvocationPrefix:
                 or proc["inference_calls"] != calls.pop(path.name)
             ):
                 raise ValueError(f"Incomplete provider evidence for {path.name}")
+            if role == "source" and archived_source is not None:
+                archived_source.confirm_invocation(path)
+                continue
             self.pending[path.name] = {
                 f: digest(path / f)
                 for f in ("input.json", "result.json", "process.json")
@@ -164,7 +169,9 @@ class InvocationPrefix:
             states=[row['state'] for row in ledger['calls'] if row['call_id'].rsplit('-',1)[0]==editor_repair]
             self.tails[editor_repair]=EditorTail(self.source, editor_repair,
                                                 json.loads((last/'input.json').read_bytes()),
-                                                json.loads((last/'result.json').read_bytes())['document'], states)
+                                                json.loads((last/'result.json').read_bytes())['document'], states,
+                                                sealed_checkout=archived_source is not None,
+                                                allow_truncated=archived_source is not None)
         elif digest_repair:
             from .final_answer import DigestEvidenceCorrection
             if digest_repair != f"worker-{grouped['worker']:06d}":
@@ -200,7 +207,7 @@ class InvocationPrefix:
                     self.usage['output_tokens'] += retry['accounted_output']
                     self.spent += settled_spend(prior, 1)
         if binding.get("extension"):
-            extend_prefix(self, binding["extension"], recipe)
+            extend_prefix(self, binding["extension"], recipe, archived_source=archived_source)
 
     @property
     def replaying_original(self):

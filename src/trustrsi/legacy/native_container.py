@@ -141,6 +141,14 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_
             limits = prefix.original_editor_instruction(call) if prefix else EDIT_LIMITS
             if limits is not None:
                 frozen['editor_constraints'] = limits
+            if (getattr(prefix, 'compact_new_edits', False) and call not in prefix.pending
+                    and any((Path(working_dir) / name).stat().st_size > 32768
+                            for name, entry in edit_inputs.items() if entry['mode'] & 0o200)):
+                frozen['compact_editor_tools'] = True
+                frozen['editor_constraints'] = (
+                    (limits or '') + ' The checkout contains long files. Use the declared shell for '
+                    'one targeted change and preserve unrelated content. Do not rewrite whole files.'
+                )
         if environment is not None:frozen['environment']=environment.identity
         signature=hashlib.sha256(json.dumps(frozen,sort_keys=True,default=dict).encode()).hexdigest()
         cached=out/'result.json'
@@ -176,6 +184,9 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_
                         mode&=~0o222
                     path.chmod(mode)
                 invoke = tail.bind(provider.invoke,out) if tail else provider.invoke
+                if frozen.get('compact_editor_tools'):
+                    from trustrsi.evidence.editor_tail import compact_edit_transport
+                    invoke = compact_edit_transport(invoke)
                 if modular_worker and not tail and working_dir is None:
                     from trustrsi.integrations.flashrsi.workers import bind_quoted_tool_evidence
                     invoke = bind_quoted_tool_evidence(invoke, prompt, out)

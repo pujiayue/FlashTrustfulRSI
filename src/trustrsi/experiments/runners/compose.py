@@ -274,7 +274,7 @@ async def execute(args):
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug,
-                    prefix=prefix if role=='source' else None)
+                    prefix=prefix if role=='source' and environment_prefix is None else None)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
             harnesses.bind_environment(agent, runtime)
             return agent
@@ -330,7 +330,8 @@ async def execute(args):
                 worker=bind_modular_json_suffix(worker,directory/'worker-normalizations',
                                                 envelope=output_format=='modular_json_envelope',
                                                 replay_contract=prefix is not None and prefix.legacy_modular_contract,
-                                                prefix=prefix if recover_native_json else None)
+                                                prefix=prefix if recover_native_json else None,
+                                                allow_identical_repeat=getattr(prefix, 'normalize_duplicate_reply', False))
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
                 target=source_target, worker=worker, benchmark=benchmark(spec['source']),
