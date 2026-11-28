@@ -1,13 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v104
+## 147 最新开发验收 · report-v105
 
-按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,200/2,730 组。计入扩展基准共完成 1,331/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,344 个组合至少通过一项组件检查。在 3,333 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 16 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 85 组，分别缺 TRUST 只读统计 68 组、SAGE 只读统计 17 组。
+按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,221/2,730 组。计入扩展基准共完成 1,352/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,365 个组合至少通过一项组件检查。在 3,333 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 16 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 88 组，分别缺 TRUST 只读统计 69 组、SAGE 只读统计 19 组。
 
-PJY 工作簿 60 个组件页、44,313 行，✅ 14,543，❌ 3,268，❓ 23,658，红字待集成 182，灰色不适用 2,662。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、44,313 行，✅ 14,772，❌ 3,341，❓ 23,356，红字待集成 182，灰色不适用 2,662。原生任务小跑与组件逐行验收分别计数。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-29 01:20 已完成 674、失败 186、预检未通过 61、组合不适用 2、证据未齐 0、运行中 5、未派发 72。同一组合的多次尝试均保留。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-29 01:51 已完成 692、失败 196、预检未通过 61、组合不适用 2、证据未齐 0、运行中 5、未派发 55。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
@@ -60,7 +60,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | deepsearchqa | 7 |  |
 | deepswe | 2 |  |
 | harvey_lab | 0 | 原版要求 Claude 和 GPT 双裁判 |
-| officeqa_pro | 11 |  |
+| officeqa_pro | 15 |  |
 | swe_bench | 1 |  |
 | widesearch | 6 |  |
 | terminal_bench | 6 |  |
@@ -236,6 +236,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | appworld · ace × miniagent | 完成 | 110 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v166/runs/dev-dsflash-compose-ace-miniagent-b810b593/` |
 | appworld · gepa × miniagent | 完成 | 315 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v166/runs/dev-dsflash-compose-gepa-miniagent-24d63c65/` |
 | appworld · opro × pi | 失败 | 90 | 尚无完整留出分数 |  Native trajectory failed: Pi reached max_turns | `pjy-native-context-appworld-v166/runs/dev-dsflash-compose-opro-pi-fecd21d5/` |
+| appworld · opro × pi | 失败 | 139 | 尚无完整留出分数 |  Native trajectory failed: Pi reached max_turns | `pjy-native-context-appworld-v178/runs/dev-dsflash-compose-appworld-v178/` |
 | appworld · evoprompt × miniagent | 完成 | 226 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v50/runs/dev-dsflash-compose-evoprompt-miniagent-47739a18/` |
 | appworld · skillopt × miniagent | 完成 | 133 | initial.1=0，selected.1=0，frozen.1=0 |  | `pjy-native-context-appworld-v51/runs/dev-dsflash-compose-skillopt-miniagent-03e84063/` |
 | bbeh · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-bbeh-v1/runs/dev-dsflash-compose-ace-claude-code-e6bf4a9d/` |
@@ -576,6 +577,13 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | officeqa_pro · opro × pi | 失败 | 60 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 Native trajectory failed: Pi reached max_turns | `pjy-native-context-officeqa_pro-v167/runs/dev-dsflash-compose-opro-pi-d2a117f4/` |
 | officeqa_pro · ace × codex | 完成 | 81 | initial.1=1，selected.1=1，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-ace-codex-49694db2/` |
 | officeqa_pro · ace × hermes | 完成 | 79 | initial.1=0，selected.1=0，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-ace-hermes-dcebe51c/` |
+| officeqa_pro · ace × pi | 完成 | 73 | initial.1=0，selected.1=0，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-ace-pi-e96cdee2/` |
+| officeqa_pro · gepa × claude_code | 失败 | 96 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 Native ClaudeCode trajectory failed: Reached maximum number of turns (32) | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-gepa-claude-code-55e3117b/` |
+| officeqa_pro · gepa × pi | 失败 | 84 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 Native trajectory failed: Pi reached max_turns | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-gepa-pi-cef1bccf/` |
+| officeqa_pro · opro × codex | 完成 | 111 | initial.1=1，selected.1=1，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-opro-codex-3fe933f8/` |
+| officeqa_pro · opro × hermes | 完成 | 125 | initial.1=1，selected.1=1，frozen.1=0 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-opro-hermes-84ff171f/` |
+| officeqa_pro · opro × openclaw | 失败 | 32 | 尚无完整留出分数 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 Native trajectory failed: OpenClaw reached max_iterations=32 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-opro-openclaw-e2a16d6e/` |
+| officeqa_pro · opro × opencode | 完成 | 117 | initial.1=0，selected.1=1，frozen.1=0 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v177/runs/dev-dsflash-compose-opro-opencode-74bd86cb/` |
 | officeqa_pro · evoprompt × miniagent | 完成 | 129 | initial.1=1，initial.2=1，selected.1=0，selected.2=0，frozen.1=1 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v54/runs/dev-dsflash-compose-evoprompt-miniagent-61654c08/` |
 | officeqa_pro · skillopt × miniagent | 完成 | 102 | initial.1=0，initial.2=1，selected.1=0，selected.2=1，frozen.1=1，checkpoint-1.1=0 | 在公开的 697 份公告中检索，参考答案只供原生评分器使用。 | `pjy-native-context-officeqa_pro-v55/runs/dev-dsflash-compose-skillopt-miniagent-ac276dfe/` |
 | searchqa · modular_rsi × opencode | 完成 | 89 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-searchqa-v101/runs/dev-dsflash-compose-mod-opencode-v101/` |
@@ -700,6 +708,14 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | tau2 · evo_harness × miniagent | 完成 | 166 | initial.1=0，initial.1=1，selected.1=0，selected.1=1，frozen.1=0，frozen.1=1 |  | `pjy-native-context-tau2-v160/runs/dev-dsflash-compose-evo-harness-miniagent-970aafdd/` |
 | tau2 · evoprompt × miniagent | 完成 | 277 | initial.1=0，initial.1=1，selected.1=0，selected.1=1，frozen.1=0，frozen.1=1 |  | `pjy-native-context-tau2-v160/runs/dev-dsflash-compose-evoprompt-miniagent-84660287/` |
 | tau2 · gepa × miniagent | 完成 | 321 | initial.1=0，initial.1=1，selected.1=0，selected.1=1，frozen.1=0，frozen.1=0 |  | `pjy-native-context-tau2-v160/runs/dev-dsflash-compose-gepa-miniagent-41e09b96/` |
+| tau2 · ace × codex | 完成 | 184 | initial.1=0，initial.1=0，selected.1=0，selected.1=1，frozen.1=0，frozen.1=0 |  | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-ace-codex-81bf30f5/` |
+| tau2 · ace × openclaw | 完成 | 191 | initial.1=0，initial.1=0，selected.1=0，selected.1=1，frozen.1=0，frozen.1=0 |  | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-ace-openclaw-486fa716/` |
+| tau2 · ace × pi | 失败 | 18 | 尚无完整留出分数 |  τ text runtime did not produce a complete native episode | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-ace-pi-8a608876/` |
+| tau2 · gepa × pi | 失败 | 18 | 尚无完整留出分数 |  τ text runtime did not produce a complete native episode | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-gepa-pi-1765ccaa/` |
+| tau2 · opro × claude_code | 完成 | 214 | initial.1=0，initial.1=0，selected.1=0，selected.1=0，frozen.1=0，frozen.1=0 |  | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-opro-claude-code-c37ef430/` |
+| tau2 · opro × hermes | 完成 | 201 | initial.1=0，initial.1=1，selected.1=0，selected.1=1，frozen.1=0，frozen.1=0 |  | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-opro-hermes-5866ad77/` |
+| tau2 · opro × opencode | 完成 | 216 | initial.1=0，initial.1=1，selected.1=0，selected.1=1，frozen.1=0，frozen.1=1 |  | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-opro-opencode-4cef211d/` |
+| tau2 · opro × pi | 失败 | 20 | 尚无完整留出分数 |  τ text runtime did not produce a complete native episode | `pjy-native-context-tau2-v175/runs/dev-dsflash-compose-opro-pi-05264f09/` |
 | tau3_banking · ace × miniagent | 完成 | 198 | initial.1=0，selected.1=0，frozen.1=0 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3-banking-v14/runs/dev-dsflash-compose-ace-miniagent-d253fd18/` |
 | tau3_banking · evoprompt × miniagent | 完成 | 342 | initial.1=0，selected.1=0，frozen.1=1 | 逐臂独立裁判回执 3/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3-banking-v14/runs/dev-dsflash-compose-evoprompt-miniagent-9536e7e0/` |
 | tau3_banking · adas × miniagent | 完成 | 166 | initial.1=0，selected.1=0，frozen.1=0 | 逐臂独立裁判回执 0/3。独立用户模拟与裁判分别记账。 | `pjy-native-context-tau3banking-v161/runs/dev-dsflash-compose-adas-miniagent-518ab9cb/` |
@@ -781,7 +797,19 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | travelplanner · ahe × openclaw | 完成 | 39 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-ahe-openclaw-c6869b7d/` |
 | travelplanner · ahe × pi | 完成 | 75 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-ahe-pi-27244d11/` |
 | travelplanner · arbor × claude_code | 完成 | 63 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-arbor-claude-code-a7727a39/` |
+| travelplanner · arbor × codex | 完成 | 51 | initial.1=0，initial.2=1，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-arbor-codex-aa259087/` |
+| travelplanner · darwinx × claude_code | 完成 | 67 | initial.1=0，initial.2=1，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-darwinx-claude-code-a5253f4c/` |
+| travelplanner · darwinx × codex | 完成 | 46 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-darwinx-codex-a021a7ff/` |
+| travelplanner · evo_harness × codex | 完成 | 17 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-evo-harness-codex-d261fdbf/` |
 | travelplanner · evo_harness × opencode | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-evo-harness-opencode-d920e62a/` |
+| travelplanner · meta_harness × claude_code | 完成 | 50 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-meta-harness-claude-cod-bb017b48/` |
+| travelplanner · meta_harness × codex | 完成 | 42 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-meta-harness-codex-d7aba885/` |
+| travelplanner · meta_harness × hermes | 完成 | 44 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-meta-harness-hermes-07b63be5/` |
+| travelplanner · meta_harness × openclaw | 完成 | 51 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-meta-harness-openclaw-6ded9715/` |
+| travelplanner · meta_harness × opencode | 完成 | 39 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-meta-harness-opencode-5ae46fc2/` |
+| travelplanner · modular_rsi × claude_code | 失败 | 134 | 尚无完整留出分数 |  finding must cite an editable file and supplied tasks | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-modular-rsi-claude-code-17f60997/` |
+| travelplanner · modular_rsi × hermes | 失败 | 115 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-modular-rsi-hermes-f6f3a6b3/` |
+| travelplanner · modular_rsi × miniagent | 失败 | 50 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-travelplanner-v173/runs/dev-dsflash-compose-modular-rsi-miniagent-aa1080d0/` |
 | travelplanner · skillopt × miniagent | 完成 | 42 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  同一冻结开发题的主指标为满足全部要求的 final_pass_rate。工作簿另保留交卷率和约束分。 | `pjy-native-context-travelplanner-v83/runs/dev-dsflash-compose-skillopt-miniagent-74b4f132/` |
 | triviaqa · ace × claude_code | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-ace-claude-code-c15a07c6/` |
 | triviaqa · ace × hermes | 完成 | 11 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-triviaqa-v1/runs/dev-dsflash-compose-ace-hermes-957c32fa/` |
@@ -1004,6 +1032,8 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 
 </details>
 
+τ² Retail × Pi 的首轮数据已从原模型与裁判回执离线恢复。原生分为 ACE 0、GEPA 1，新增模型调用 0 次。该记录只覆盖首轮，完整组合以实际续跑终态为准。
+
 AIME 2025 × OPRO × Codex 复用了 2 条已完成的源任务和原工作器回复。只重试达到调用上限的源任务，随后完成原生选版及全部独立留出。新增 75 次官方调用。
 
 SearchQA 在事先冻结的三道新开发题上复测 3 个组合，复用原生候选决定，新增 54 次官方调用。3 个组合未观察到改善，TER 留空。补充留出分别保存逐题分数，不计重跑进化。
@@ -1128,13 +1158,15 @@ AIME 75 个原定组合按当前有效回执去重。已完成 40 组，失败 3
 
 AIME 2025 在相同开发划分新增 75 个先前没有作业的配方。首轮快照完成 32，失败 41，预检失败 2，运行 0，排队 0。
 
-相对 wave103 逐行比较，本轮新增 167 个✅，原已通过行中 0 行移出。❌ → ✅ 有 1 行，❓ → ✅ 有 166 行，❓ → ❌ 有 41 行，❓ → 不适用 有 13 行。
+相对 wave104 逐行比较，本轮新增 229 个✅，原已通过行中 0 行移出。❓ → ✅ 有 229 行，❓ → ❌ 有 73 行。
 
 2WikiMultiHopQA 的四份 ModularRSI 分析回复已用上游解析器逐份复核。现有格式适配器可从 Hermes 和 OpenClaw 的回复中还原唯一结尾数组。Pi 返回两个 JSON 值，OpenCode 的发现未满足原始字段、文件与任务约束。四份原始作业在选版前中断，后续的原生选版与留出分数在上方单列。
 
-源任务组合仍有 177 组需修复、1,820 组待首次完整验收、5 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
+最初待修复的 184 组已有 10 组通过。首次验收另外通过 62 组，发现 11 组新问题。
 
-当前去重基准覆盖。livemathbench 82/89、travelplanner 65/89、musique 88/89。分母扣除已有原生不适配回执的组合。
+源任务组合仍有 185 组需修复、1,793 组待首次完整验收、3 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
+
+当前去重基准覆盖。livemathbench 82/89、travelplanner 76/89、musique 88/89。分母扣除已有原生不适配回执的组合。
 
 147 已向 DeepSeek 官方余额接口核对，11 月 27 日 15:41 账号可用。旧批次的 402 保留为历史失败，新作业单列。
 
@@ -1148,7 +1180,7 @@ Terminal-Bench 四道原始开发题已在无提交的隔离快照上执行 17 �
 
 SpreadsheetBench2 的 OPRO 已在超时前提交工作簿。按容器的一核配额限制 LibreOffice 并发后，同一文件在 41.9 秒内完成原生判分。另一份已判工作簿的三项复算结果与原值完全一致。两次复核均未调用模型。
 
-已从 1338 份真实作业复算只读指标，额外模型调用为 0。另有 48 份尚未复现封存值，其中 45 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
+已从 1360 份真实作业复算只读指标，额外模型调用为 0。另有 48 份尚未复现封存值，其中 45 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
 
 MATH 扩展批的 63 个原始组合中，61 个取得真实训练和留出回执，2 个原生预检缺少 skill 更新对象。失败及重跑都可在本页按组合核对。
 
@@ -1160,7 +1192,7 @@ DeepSWE 的三份留出补丁均被原版判分器成功应用。初始版和选
 
 AIME 2025 的 GEPA 首轮在完成选版后用完 240 次调用。续跑沿用同一快照、题目和判分器，逐字节复核并复用 3 份完整留出回执，只补其余 3 次执行。续跑账本实记 10 次成功调用。
 
-另打包源任务、编辑器、选版及事件文件 11043 份，可按作业和 SHA-256 核对。
+另打包源任务、编辑器、选版及事件文件 11198 份，可按作业和 SHA-256 核对。
 
 历史成本差异涉及未采集的 token 与工具步数，以及 Pi 缓存输入的统计口径。3 份 REUSE 的原始分支接纳也缺少最终晋级配对证据。保留旧版与当前算法的逐字段差异。
 
@@ -1170,7 +1202,7 @@ DeepSearchQA 允许部分正确，JobBench 按评分清单给加权分。要求�
 
 工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
-已逐行核对全部 14,543 个✅。它们引用的 1,519 个证据文件均在 147 上按 SHA-256 复核。
+已逐行核对全部 14,772 个✅。它们引用的 1,551 个证据文件均在 147 上按 SHA-256 复核。
 
 HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harvey LAB 的原始判分实现固定使用 claude-sonnet-4-6 和 gpt-5.5。两项的原生验收仍留缺口。
 
@@ -1178,7 +1210,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 数学开发题采用原生种子 42、43，从相同版本独立完整进化。ace × claude_code 的均值 1、样本标准差 0.000；ace × miniagent 的均值 1、样本标准差 0.000；opro × claude_code 的均值 1、样本标准差 0.000；opro × miniagent 的均值 1、样本标准差 0.000。每组两次，不能据此估计长期稳定性。
 
-❌ 中，3038 行已有模型运行，但组件所需证据还不齐；173 行有运行失败回执，48 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 17、SAGE 471、SGM 17、REUSE 1181、TRUST 1298。遇到没有实际晋级、独立对照或有效分母，保留空值。
+❌ 中，3102 行已有模型运行，但组件所需证据还不齐；181 行有运行失败回执，48 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 17、SAGE 487、SGM 17、REUSE 1198、TRUST 1318。遇到没有实际晋级、独立对照或有效分母，保留空值。
 
 已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、deepswe、jobbench、swe_bench_pro、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
 
@@ -1190,7 +1222,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 待集成行按组件拆分。harvey_lab × harvey_lab 共 91 行，hle × hle 共 91 行。灰色组合保留不适用原因。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v104/`。逐题留出及检查点的 3509 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v105/`。逐题留出及检查点的 3583 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
