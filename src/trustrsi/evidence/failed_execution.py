@@ -14,6 +14,8 @@ def archived_invalid_tool(source, spec, db, call):
     pair = spec.get("source", {}).get("name"), spec.get("harness")
     if pair in {("officeqa_pro", "openclaw"), ("tau3_banking", "opencode")}:
         return _rejected_initial_snapshot_turn(source, spec, db, call)
+    if pair == ("evoagentbench-reasoning-subset", "hermes") and not spec.get("environments"):
+        return _completed_source_retry(source, db, call)
     if (
         call["state"] != "invalid_response"
         or spec.get("harness") != "miniagent"
@@ -137,3 +139,65 @@ def _rejected_initial_snapshot_turn(source, spec, db, call):
     proposed = {t["function"]["name"] for t in answer["choices"][0]["message"].get("tool_calls", ())}
     declared = {t["function"]["name"] for t in question.get("tools", ())}
     return question["model"] == answer["model"] == "deepseek-flash" and bool(proposed - declared)
+
+
+def _completed_source_retry(source, path, call):
+    name = call.get("call_id", "")
+    match = re.fullmatch(r"(source-[0-9]{6})-0001", name)
+    if not match or call["state"] != "invalid_response" or path.parent.name != "provider-chat":
+        return False
+    terminal = json.loads((source / "status.json").read_bytes())
+    if terminal.get("error") != "Incomplete official inference receipts":
+        return False
+    invocation = source / "invocations" / match[1]
+    request, process, result = [
+        json.loads((invocation / name).read_bytes())
+        for name in ("input.json", "process.json", "result.json")
+    ]
+    document = result["document"]
+    if (
+        result["input_sha256"] != signature(request)
+        or document["status"] != "finished" or not document["output"]
+        or process["returncode"]
+        or process["wire_errors"] != [{"error_type": "TransportError", "calls": 1}]
+    ):
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        (settings,) = db.execute("SELECT value FROM settings").fetchone()
+        rows = db.execute(
+            "SELECT call_id,status,error,request,response,request_hash FROM calls "
+            "WHERE substr(call_id,1,?)=? ORDER BY call_id",
+            (len(match[1]) + 1, match[1] + "-"),
+        ).fetchall()
+    endpoint = "https://api.deepseek.com/chat/completions"
+    if (
+        json.loads(settings)["endpoint"] != endpoint or len(rows) != process["inference_calls"]
+        or len(rows) < 2
+        or [row[1] for row in rows] != ["invalid_response"] + ["success"] * (len(rows) - 1)
+        or rows[0][0] != name
+        or rows[0][2] != "ValueError: Empty or truncated completion"
+        or rows[0][3] != rows[1][3]
+    ):
+        return False
+    for index, (ident, _, _, body, reply, digest_) in enumerate(rows, 1):
+        if (
+            ident != f"{match[1]}-{index:04d}"
+            or sha256((endpoint + "\0" + body).encode()).hexdigest() != digest_
+            or json.loads(body)["model"] != json.loads(reply)["model"]
+            or json.loads(body)["model"] != "deepseek-flash"
+        ):
+            return False
+    rejected = json.loads(rows[0][4])["choices"][0]
+    final = json.loads(rows[-1][4])["choices"][0]
+    if (
+        rejected["finish_reason"] != "length" or rejected["message"].get("tool_calls")
+        or final["finish_reason"] != "stop" or final["message"]["content"] != document["output"]
+    ):
+        return False
+    return any(
+        row["status"] == "finished" and row["output"] == document["output"]
+        and row["messages"][0]["snapshot_id"] == request["snapshot_id"]
+        and row["messages"][1:] == document["messages"]
+        for receipt in (source / "trust/native/trajectories").glob("*.json")
+        for row in json.loads(receipt.read_bytes()).get("trajectories", ())
+    )
