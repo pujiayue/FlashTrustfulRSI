@@ -3,6 +3,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
 from trustrsi.evidence.provenance import digest
@@ -23,12 +24,21 @@ class CodexSourcePrefix(InvocationPrefix):
         self.source = self.history = Path(binding['directory']).resolve()
         original = self.source/'manifest.json'
         old = read(original)
+        stopped = read(self.source/'status.json')
+        retry = binding.get('call_limit_retry')
+        if retry is not None:
+            require(type(retry) is int and 128 < retry <= 256 and 'reconstruction' not in binding
+                    and 'InvocationCallLimit' in stopped.get('error', ''),
+                    'Expected an isolated Codex invocation stopped at its request limit')
+        else:
+            require(stopped.get('error') == 'Container output limit exceeded',
+                    'Expected a terminal preselection Codex math run')
         require(digest(original) == binding['manifest_sha256'] and not old['runs_formal_eval']
                 and old['scope'] == 'development_only' and not old.get('environments')
                 and old['source']['name'] == 'aime' and old['harness'] == 'codex' and old['worker']['type'] == 'llm'
                 and old['upstream_commit'] == upstream and old['image'] == image
                 and not (self.source/'trust/selection.json').exists()
-                and read(self.source/'status.json').get('error') == 'Container output limit exceeded',
+                and stopped['status'] == 'failed',
                 'Expected a terminal preselection Codex math run')
         for key in ('scope','formal_data_used','data_sha256','source','audits','audit_schedule','budget','model',
                     'worker','harness','algorithm','target','controlled_instruction','frozen_control','evaluators',
@@ -37,6 +47,18 @@ class CodexSourcePrefix(InvocationPrefix):
         for k, v in recipe.items():
             if k != 'invocation_prefix':
                 require(old.get(k) == v, 'Original recipe differs at ' + k)
+        self.recovered_name = None
+        self.recovery = None
+        self.call_limits = {}
+        if retry is None:
+            self._load_reconstruction(binding)
+        else:
+            invocations = sorted((self.source/'invocations').iterdir())
+            require(bool(invocations), 'Missing terminal Codex invocation')
+            self.call_limits[invocations[-1].name] = retry
+        self._load_prefix()
+
+    def _load_reconstruction(self, binding):
         self.recovery = Path(binding['reconstruction']).resolve()
         seal = read(self.recovery/'result.json')
         require(digest(self.recovery/'result.json') == binding['reconstruction_sha256']
@@ -52,6 +74,9 @@ class CodexSourcePrefix(InvocationPrefix):
         require(recovered.parent == self.source/'invocations' and not (recovered/'result.json').exists()
                 and digest(recovered/'input.json') == seal['original_input_sha256'], 'Wrong interrupted invocation')
         self.recovered_name = recovered.name
+        self.reconstruction_seal = seal, witnesses
+
+    def _load_prefix(self):
         self.worker_calls = {}
         tokens_in = tokens_out = 0
         calls = Counter()
@@ -62,20 +87,23 @@ class CodexSourcePrefix(InvocationPrefix):
             require(number == f'{calls[role]:04d}', 'Source request sequence has gaps')
             tokens_in += inp
             tokens_out += out
-            if role == recovered.name:
+            if role == self.recovered_name:
+                _, witnesses = self.reconstruction_seal
                 witness = witnesses[calls[role]-1]
                 require(witness['sequence'] == calls[role] and witness['stored_request_sha256'] == checksum
                         and witness['observed_normalized_sha256'] == witness['expected_normalized_sha256']
                         and witness['response_sha256'] == sha256(json.dumps(answer,sort_keys=True,ensure_ascii=False).encode()).hexdigest(),
                         'Native source replay witness does not match the archived reply')
                 terminal = answer
-        require(calls[recovered.name] == seal['archived_requests'], 'Missing recovered official replies')
-        recovered_doc = read(self.recovery/'invocations/source-000001/result.json')['document']
-        final = [t['text'] for item in terminal['output'] if item['type'] == 'message'
-                 for t in item['content'] if t['type'] == 'output_text']
-        require(final == [recovered_doc['output']] and recovered_doc['status'] == 'finished'
-                and read(self.recovery/'trajectory.json')['output'] == recovered_doc['output'],
-                'Reconstructed answer differs from the official final')
+        if self.recovered_name is not None:
+            seal, _ = self.reconstruction_seal
+            require(calls[self.recovered_name] == seal['archived_requests'], 'Missing recovered official replies')
+            recovered_doc = read(self.recovery/'invocations/source-000001/result.json')['document']
+            final = [t['text'] for item in terminal['output'] if item['type'] == 'message'
+                     for t in item['content'] if t['type'] == 'output_text']
+            require(final == [recovered_doc['output']] and recovered_doc['status'] == 'finished'
+                    and read(self.recovery/'trajectory.json')['output'] == recovered_doc['output'],
+                    'Reconstructed answer differs from the official final')
         for key, q, a, inp, out, _ in settled(self.source, 'chat', 'https://api.deepseek.com/chat/completions'):
             require(key == f'text-worker-{len(self.worker_calls)+1:08d}', 'Unexpected worker sequence')
             self.worker_calls[key] = q, a
@@ -92,7 +120,17 @@ class CodexSourcePrefix(InvocationPrefix):
             require({**inp, 'config': {**inp['config'], 'source_dir': prior['config']['source_dir']}} == prior
                     and Path(inp['config']['source_dir']).resolve() == base/'seed', 'Original native input differs')
             process = read(path/'process.json')
-            require(not process['returncode'] and not process.get('wire_errors') and process['inference_calls'] == count,
+            errors = process.get('wire_errors', [])
+            if name in self.call_limits:
+                doc = read(path/'result.json')['document']
+                require(name == f'source-{len(calls):06d}' and count == 128
+                        and errors == [{'error_type': 'InvocationCallLimit', 'calls': count, 'limit': count}]
+                        and doc['status'] == 'error' and 'InvocationCallLimit' in doc['error_message'],
+                        'Only the interrupted terminal Codex invocation may be repeated')
+                self.tails[name] = SimpleNamespace()
+            else:
+                require(not errors, 'Original Codex invocation recorded an inference error')
+            require(not process['returncode'] and process['inference_calls'] == count,
                     'Native source did not consume all original calls')
             self.pending[name] = {f: digest(path/f) for f in ('input.json','process.json','result.json')}
         require(set(self.pending) == {p.name for p in (self.source/'invocations').iterdir()},
@@ -107,8 +145,6 @@ class CodexSourcePrefix(InvocationPrefix):
         return super().original_location(name)
 
     def worker_transport(self, provider):
-        from types import SimpleNamespace
-
         def invoke(protocol, body, request_id=None):
             if self.worker_calls:
                 key = next(iter(self.worker_calls))

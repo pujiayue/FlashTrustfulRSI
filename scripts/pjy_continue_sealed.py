@@ -27,6 +27,8 @@ def main():
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
+    parser.add_argument('--codex-call-limit', type=int,
+                        help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
     spec=json.loads((source/'manifest.json').read_text())
     def bind_manifest(directory):
@@ -36,20 +38,20 @@ def main():
     if args.reconcile_claude:
         from trustrsi.evidence.claude_receipts import reconcile_claude_audit
         index_record=reconcile_claude_audit(source)
-        if args.first_tool_cpu_seconds is not None or args.interrupted_continuation:
+        if args.first_tool_cpu_seconds is not None or args.interrupted_continuation or args.codex_call_limit is not None:
             parser.error('--reconcile-claude applies after native selection')
         args.root.mkdir(parents=True,exist_ok=False)
         args.reconciled_index=args.root/'reconciled-executions.json'
         write_json(args.reconciled_index,index_record)
     complete_audits=[]
     if args.first_tool_cpu_seconds is not None:
-        if args.reconciled_index or args.interrupted_continuation or args.livemath_judge:
+        if args.reconciled_index or args.interrupted_continuation or args.livemath_judge or args.codex_call_limit is not None:
             parser.error('First tool recovery cannot be combined with other recovery options')
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
     elif (source/'trust/selection.json').exists():
-        if args.interrupted_continuation:
-            parser.error('--interrupted-continuation applies before native selection')
+        if args.interrupted_continuation or args.codex_call_limit is not None:
+            parser.error('Source continuation applies before native selection')
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
             (source/'trust'/f'{name}.json').read_bytes()).hexdigest() for name in ('selection','events')}}
         if args.reconciled_index:
@@ -64,6 +66,10 @@ def main():
         if args.reconciled_index or args.livemath_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
+        if args.codex_call_limit is not None:
+            if args.interrupted_continuation:
+                parser.error('Codex call-limit recovery cannot extend a MiniAgent worker continuation')
+            spec['invocation_prefix']['call_limit_retry'] = args.codex_call_limit
         if args.interrupted_continuation:
             spec['invocation_prefix']['extension']=bind_manifest(args.interrupted_continuation.resolve())
     if index_record is None:
