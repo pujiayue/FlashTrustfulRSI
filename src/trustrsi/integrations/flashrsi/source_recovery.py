@@ -1,0 +1,20 @@
+"""Resolve optional source-episode recovery inside the FlashRSI integration."""
+
+
+async def prepare_environment_prefix(binding, recipe, image, upstream):
+    """Prepare a named native environment replay before model clients exist."""
+    if "appworld_turn_limit" in binding:
+        from .appworld_receipts import AppWorldSourcePrefix
+
+        return AppWorldSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("tau_first_episode") is True:
+        from .tau_source import TauFirstEpisodePrefix
+
+        prefix = TauFirstEpisodePrefix(binding, recipe, image, upstream)
+        await prefix.recover()
+        return prefix
+    if "bfcl_turn_limit" in binding:
+        from .bfcl_receipts import BFCLFirstEpisodePrefix
+
+        return BFCLFirstEpisodePrefix(binding, recipe, image, upstream)
+    return None

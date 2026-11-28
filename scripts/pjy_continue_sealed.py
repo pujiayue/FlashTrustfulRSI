@@ -31,13 +31,17 @@ def main():
                           help='Reuse a witnessed AppWorld initial holdout before executing its missing arms')
     evidence.add_argument('--tau-first-episode', action='store_true',
                           help='Reconstruct the first τ² episode from its settled target, simulator and judge replies')
+    evidence.add_argument('--bfcl-turn-limit', type=int,
+                          help='Reuse a finished BFCL simulator episode and run the remaining source tasks')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
     parser.add_argument('--codex-call-limit', type=int,
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
-    if (args.appworld_turn_limit is not None or args.tau_first_episode) and (
+    environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
+                          or args.bfcl_turn_limit is not None)
+    if environment_source and (
         args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
     ):
         parser.error('Use only one source continuation')
@@ -68,8 +72,7 @@ def main():
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
     elif (source/'trust/selection.json').exists():
-        if (args.interrupted_continuation or args.codex_call_limit is not None
-                or args.appworld_turn_limit is not None or args.tau_first_episode):
+        if args.interrupted_continuation or args.codex_call_limit is not None or environment_source:
             parser.error('Source continuation applies before native selection')
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
             (source/'trust'/f'{name}.json').read_bytes()).hexdigest() for name in ('selection','events')}}
@@ -91,6 +94,11 @@ def main():
         spec['invocation_prefix']=bind_manifest(source)
         if args.tau_first_episode:
             spec['invocation_prefix']['tau_first_episode'] = True
+        if args.bfcl_turn_limit is not None:
+            spec['invocation_prefix']['bfcl_turn_limit'] = args.bfcl_turn_limit
+            spec['target'] = {**spec['target'], 'max_turns': args.bfcl_turn_limit}
+            spec['environments'] = [{**runtime, 'report_remaining_calls': True}
+                                    for runtime in spec['environments']]
         if args.appworld_turn_limit is not None:
             spec['invocation_prefix']['appworld_turn_limit'] = args.appworld_turn_limit
             spec['target'] = {**spec['target'], 'max_turns': args.appworld_turn_limit}

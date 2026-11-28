@@ -190,15 +190,10 @@ async def execute(args):
         if 'reconstruction' in binding or 'call_limit_retry' in binding:
             from trustrsi.evidence.codex_prefix import CodexSourcePrefix
             codex_prefix = prefix = CodexSourcePrefix(binding, spec, args.image, version.commit)
-        elif 'appworld_turn_limit' in binding:
-            from trustrsi.integrations.flashrsi.appworld_receipts import AppWorldSourcePrefix
-            environment_prefix = prefix = AppWorldSourcePrefix(binding, spec, args.image, version.commit)
-        elif binding.get('tau_first_episode') is True:
-            from trustrsi.integrations.flashrsi.tau_source import TauFirstEpisodePrefix
-            environment_prefix = prefix = TauFirstEpisodePrefix(binding, spec, args.image, version.commit)
-            await prefix.recover()
         else:
-            prefix = InvocationPrefix(binding, spec, args.image, version.commit)
+            from trustrsi.integrations.flashrsi.source_recovery import prepare_environment_prefix
+            environment_prefix = await prepare_environment_prefix(binding, spec, args.image, version.commit)
+            prefix = environment_prefix or InvocationPrefix(binding, spec, args.image, version.commit)
         if hasattr(prefix, 'usage'):
             budget = prefix.remaining_budget(budget)
             cap_units -= prefix.spent
