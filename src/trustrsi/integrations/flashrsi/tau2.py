@@ -1,6 +1,7 @@
 """Run native τ text tasks with separate simulator, judge and Target transports."""
 
 from collections import Counter
+from dataclasses import replace
 from hashlib import sha256
 from importlib.metadata import version
 import json
@@ -122,8 +123,17 @@ class TauTextEnvironment:
     async def _run_turn(self, agent, prompt):
         prompt = prompt + '\n\n' + self.turn_type.system_prompt
         if agent.name == 'miniagent':
-            return await run_with_tools(agent, prompt, self.turn_type())
-        return await agent.run(prompt)
+            result = await run_with_tools(agent, prompt, self.turn_type())
+        else:
+            result = await agent.run(prompt)
+        count = result.usage.get('model_calls')
+        if type(count) is not int:
+            return result
+        if count < 0:
+            raise ValueError('Native target reported a negative model call count')
+        # FlashRSI's τ recorder treats model_calls as a sequence of receipts.
+        usage = {key: value for key, value in result.usage.items() if key != 'model_calls'}
+        return replace(result, usage={**usage, 'model_call_count': count})
 
     async def run(self, agent, task, *, host_judge, host_simulator):
         from flashrsi.core import Trajectory
