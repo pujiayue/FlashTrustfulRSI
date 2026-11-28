@@ -33,7 +33,7 @@ def official_provider_counts(run):
         ledgers.append({'path': str(path), 'endpoint': identity['endpoint'], 'counts': counts, 'insufficient_balance': billing_blocked})
     return ledgers
 
-def settled(run, transport, endpoint, *, witnessed_rejection=None):
+def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_state='invalid_response'):
     """Yield original ordered requests and responses after checking provider identity and settlement."""
     path = run/('provider-'+transport)/'deepseek-debug.sqlite3'
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
@@ -47,7 +47,7 @@ def settled(run, transport, endpoint, *, witnessed_rejection=None):
         for name, state, checksum, question, answer, input_tokens, output_tokens in rows:
             if sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:
                 raise ValueError('Unsettled or changed original provider call')
-            if name == witnessed_rejection and state == 'invalid_response':
+            if name == witnessed_rejection and state == rejected_state and state in ('invalid_response', 'http_error'):
                 found_rejection = True
                 continue
             if state != 'success':
@@ -57,7 +57,31 @@ def settled(run, transport, endpoint, *, witnessed_rejection=None):
                 raise ValueError('Missing original model or usage')
             yield name, request, response, input_tokens, output_tokens, checksum
         if witnessed_rejection and not found_rejection:
-            raise ValueError('Expected an archived invalid response')
+            raise ValueError('Expected the archived provider rejection')
+
+
+def verified_http_interruption(database, call_id, endpoint):
+    """Bind an official balance or concurrency error to its settled request."""
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        (value,) = db.execute('SELECT value FROM settings WHERE id=1').fetchone()
+        info = json.loads(value)
+        row = db.execute(
+            "SELECT request,response,request_hash FROM calls WHERE call_id=? AND status='http_error'",
+            (call_id,),
+        ).fetchone()
+    if info['endpoint'] != endpoint or info['model'] != 'deepseek-flash' or row is None:
+        raise ValueError('Expected a settled official DeepSeek request')
+    body, raw, checksum = row
+    response = json.loads(raw)
+    http_status = response['http_status']
+    error_type = json.loads(response['error_body'])['error']['type']
+    if (
+        sha256((endpoint + '\0' + body).encode()).hexdigest() != checksum
+        or json.loads(body)['model'] != info['model'] or response['truncated']
+        or (http_status, error_type) not in {(402, 'insufficient_balance_error'), (429, 'rate_limit_error')}
+    ):
+        raise ValueError('Official request did not end at the recorded provider interruption')
+    return {'http_status': http_status, 'error_type': error_type, 'request_sha256': checksum}
 
 
 def text_worker_transport(provider, replies, original_ids):

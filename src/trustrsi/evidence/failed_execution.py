@@ -8,6 +8,7 @@ import sqlite3
 
 from .invocation_prefix import signature
 from .provenance import digest
+from .provider_receipts import verified_http_interruption
 
 
 def archived_invalid_tool(source, spec, db, call):
@@ -87,6 +88,42 @@ def archived_invalid_tool(source, spec, db, call):
                 if record[0] == f"JSONDecodeError: {exc}":
                     return True
     return False
+
+
+def archived_http_holdout(source, spec, db, call):
+    """Verify a stopped, ungraded native audit before continuing its missing arm."""
+    if (
+        call['state'] != 'http_error'
+        or (spec['source']['name'], spec['harness']) != ('widesearch', 'hermes')
+        or db.parent.name != 'provider-chat'
+    ):
+        return False
+    (audit,) = spec['audits']
+    name = audit['name']
+    identifier = call['call_id']
+    match = re.fullmatch(re.escape(name) + r'-initial-000001-([0-9]{4})', identifier)
+    trust = source / 'trust'
+    if not match or list(trust.glob(f'{name}-*.json')):
+        return False
+    status = json.loads((source / 'status.json').read_bytes())
+    if status['status'] != 'failed':
+        return False
+    snapshot = json.loads((trust / 'selection.json').read_bytes())['snapshots']['initial']['id']
+    path = source / 'invocations' / identifier.rsplit('-', 1)[0]
+    inputs, process, result = (
+        json.loads((path / filename).read_bytes()) for filename in ('input.json', 'process.json', 'result.json')
+    )
+    count = int(match[1])
+    if (
+        inputs['snapshot_id'] != snapshot
+        or signature(inputs) != result['input_sha256']
+        or result['document']['status'] != 'error'
+        or process['returncode'] or process['inference_calls'] != count
+        or process['wire_errors'] != [{'error_type': 'TransportError', 'calls': count}]
+    ):
+        return False
+    interruption = verified_http_interruption(db, identifier, 'https://api.deepseek.com/chat/completions')
+    return interruption['http_status'] == 402
 
 
 def _rejected_initial_snapshot_turn(source, spec, db, call):

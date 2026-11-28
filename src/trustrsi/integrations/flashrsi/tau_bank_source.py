@@ -11,13 +11,14 @@ import sqlite3
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import settled_spend
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled, text_worker_transport
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_http_interruption
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
 from .tau_receipts import snapshot_turn, verify_rejected_snapshot_turn
 
 _CHAT = "https://api.deepseek.com/chat/completions"
+_ROLES = ("chat", "judge", "simulator")
 
 
 def _read(path):
@@ -30,8 +31,9 @@ def _require(condition, message):
 
 
 class BankingSourcePrefix:
-    def __init__(self, binding, recipe, image, upstream):
+    def __init__(self, binding, recipe, image, upstream, *, ancestors=frozenset()):
         self.source = source = Path(binding["directory"]).resolve()
+        _require(source not in ancestors, "Cyclic Banking source continuation")
         manifest = source / "manifest.json"
         old = _read(manifest)
         _require(
@@ -43,8 +45,10 @@ class BankingSourcePrefix:
             and old["source"]["name"] == "tau3_banking"
             and old["worker"]["type"] == "llm"
             and (old["algorithm"]["name"], old["harness"])
-            in {("ace", "openclaw"), ("opro", "opencode"), ("gepa", "pi")}
-            and not old.get("invocation_prefix")
+            in {
+                ("ace", "openclaw"), ("opro", "opencode"), ("gepa", "pi"),
+                ("evoprompt", "hermes"), ("evoprompt", "opencode"),
+            }
             and not (source / "trust/selection.json").exists()
             and _read(source / "status.json")["status"] == "failed",
             "Expected Banking source evolution interrupted before native selection",
@@ -52,6 +56,21 @@ class BankingSourcePrefix:
         for key, value in recipe.items():
             if key != "invocation_prefix":
                 _require(old.get(key) == value, f"Banking continuation changed {key}")
+        self.prior = None
+        if previous := old.get("invocation_prefix"):
+            _require(
+                previous.get("banking_source_prefix") is True
+                and old["algorithm"]["name"] == "evoprompt",
+                "Expected a previous sealed Banking EvoPrompt continuation",
+            )
+            parent = Path(previous["directory"]).resolve()
+            parent_recipe = _read(parent / "manifest.json")
+            for key in ("source", "audits", "algorithm", "harness", "model", "budget",
+                        "target", "worker", "data_sha256", "environments", "audit_schedule"):
+                _require(old.get(key) == parent_recipe.get(key), f"Banking recipe differs at {key}")
+            self.prior = BankingSourcePrefix(
+                previous, parent_recipe, image, upstream, ancestors=ancestors | {source}
+            )
         env = source / "environment-tau3-banking"
         receipts = sorted(env.glob("*.json"))
         *complete, interrupted = receipts
@@ -61,31 +80,73 @@ class BankingSourcePrefix:
             and [p.name for p in receipts]
             == [f"{i:06d}.json" for i in range(1, len(receipts) + 1)]
             and failure["status"] == "failed"
-            and failure["native_error"] == "Tau Target turn failed (RuntimeError)"
             and not failure["timeout"]
             and not failure["child_exit"],
             "Expected complete Banking episodes followed by one native target rejection",
         )
-        rejected = self._rejection(failure)
-        self.episodes = deque()
-        self.proof = self._recover_episodes(old, complete, rejected, failure)
-        (identifier, state) = rejected[:2]
-        ledgers = [
-            ledger_status(source / f"provider-{role}")
-            for role in ("chat", "judge", "simulator")
-        ]
+        ledgers = {role: ledger_status(source / f"provider-{role}") for role in _ROLES}
+        if self.prior is None:
+            _require(failure["native_error"] == "Tau Target turn failed (RuntimeError)",
+                     "Expected the native target rejection in the first Banking run")
+            identifier, state, *_ = self._rejection(failure)
+            rejected = {"role": "chat", "call_id": identifier, "state": state}
+        else:
+            rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
+        self.episodes = deque(self.prior.episodes if self.prior else ())
+        retained = self.prior.proof if self.prior else []
+        self.proof = [*retained, *self._recover_episodes(old, complete, rejected, failure)]
+        ledgers = list(ledgers.values())
         self.usage = {
             "requests": sum(len(ledger["calls"]) for ledger in ledgers),
             "input_tokens": sum(ledger["accounted_input"] for ledger in ledgers),
             "output_tokens": sum(ledger["accounted_output"] for ledger in ledgers),
         }
         self.spent = settled_spend(source, self.usage["requests"])
-        self.rejected = {
-            "call_id": identifier,
-            "state": state,
-            "episode_sha256": digest(interrupted),
-        }
+        if self.prior:
+            self.usage = {key: value + self.prior.usage[key] for key, value in self.usage.items()}
+            self.spent += self.prior.spent
+        self.rejected = {**rejected, "episode_sha256": digest(interrupted)}
         self.used = []
+
+    def _provider_stop(self, ledgers, failure, sequence):
+        (entry,) = (
+            (role, item["call_id"], item["state"])
+            for role, ledger in ledgers.items() for item in ledger["calls"]
+            if item["state"] != "success"
+        )
+        role, identifier, state = entry
+        _require(
+            state == "http_error" and role in ("chat", "simulator")
+            and ledgers[role]["endpoint"] == _CHAT and ledgers[role]["model"] == "deepseek-flash",
+            "Expected a settled official provider interruption",
+        )
+        database = self.source / f"provider-{role}/deepseek-debug.sqlite3"
+        interruption = verified_http_interruption(database, identifier, _CHAT)
+        if role == "chat":
+            match = re.fullmatch(r"(source-[0-9]{6})-([0-9]{4})", identifier)
+            _require(
+                match and match[1] == max(p.name for p in (self.source / "invocations").glob("source-*"))
+                and failure["native_error"] == "Tau Target turn failed (RuntimeError)"
+                and not failure["inference_failures"],
+                "The provider error did not interrupt the last Banking target turn",
+            )
+            number = int(match[2])
+            _, process, document = snapshot_turn(
+                self.source, match[1], failure["snapshot_id"],
+                expected_errors=({"error_type": "TransportError", "calls": number},),
+            )
+            _require(
+                document["status"] == "error" and process["inference_calls"] == number,
+                "The interrupted target has conflicting terminal evidence",
+            )
+        else:
+            next_call = failure["role_calls"]["simulator"] + 1
+            _require(
+                identifier == f"tau2-{sequence}-simulator-{next_call}"
+                and failure["inference_failures"] == [{"role": "simulator", "error_type": "TransportError"}],
+                "The provider error did not interrupt the recorded simulator episode",
+            )
+        return {"role": role, "call_id": identifier, "state": state, **interruption}
 
     def _rejection(self, failure):
         path = self.source / "provider-chat/deepseek-debug.sqlite3"
@@ -114,9 +175,11 @@ class BankingSourcePrefix:
 
     def _recover_episodes(self, old, receipt_paths, rejected, failure):
         source = self.source
-        requests = tuple(
-            settled(source, "chat", _CHAT, witnessed_rejection=rejected[0])
-        )
+        def provider_rows(role):
+            witness = {"witnessed_rejection": rejected["call_id"], "rejected_state": rejected["state"]}
+            return tuple(settled(source, role, _CHAT, **(witness if role == rejected["role"] else {})))
+
+        requests = provider_rows("chat")
         self.worker_rows = {
             call: (request, reply)
             for call, request, reply, *_ in requests
@@ -128,34 +191,47 @@ class BankingSourcePrefix:
             len(requests) == len(target) + len(self.worker_rows),
             "Unexpected Banking role requests",
         )
-        roles = {
-            role: tuple(settled(source, role, _CHAT)) for role in ("simulator", "judge")
-        }
+        roles = {role: provider_rows(role) for role in ("simulator", "judge")}
         native = source / "trust/native/trajectories"
         entries = [
             (path, row)
             for path in sorted(native.glob("*.json"))
             for row in _read(path).get("trajectories", ())
         ]
+        self.native_rows = [row for _, row in entries]
+        if self.prior:
+            n = len(self.prior.native_rows)
+            _require(self.native_rows[:n] == self.prior.native_rows,
+                     "Banking continuation rewrote previously verified source trajectories")
+            entries = entries[n:]
         _require(
             len(entries) == len(receipt_paths),
             "Some Banking episodes lack a native scored trajectory",
         )
         raw_workers = [path for path in sorted(native.glob("*-worker.json"))]
+        self.native_workers = [_read(path) for path in raw_workers]
+        workers = self.native_workers
+        if self.prior:
+            n = len(self.prior.native_workers)
+            _require(workers[:n] == self.prior.native_workers,
+                     "Banking continuation rewrote previously verified worker replies")
+            workers = workers[n:]
         _require(
-            len(raw_workers) == len(self.worker_rows),
+            len(workers) == len(self.worker_rows),
             "Some native Banking worker replies are missing",
         )
-        for (request, response), path in zip(
-            self.worker_rows.values(), raw_workers, strict=True
-        ):
-            raw = _read(path)
+        for (request, response), raw in zip(self.worker_rows.values(), workers, strict=True):
             _require(
                 request["messages"][-1]["content"] == raw["prompt"]
                 and response["choices"][0]["message"]["content"]
                 == raw["trajectory"]["output"],
                 "Native worker output differs from its sealed official reply",
             )
+        if self.prior:
+            _require(self.prior.worker_calls.isdisjoint(self.worker_calls),
+                     "Duplicate official worker receipts between Banking continuations")
+            self.worker_rows = {**self.prior.worker_rows, **self.worker_rows}
+            self.worker_calls = frozenset(self.worker_rows)
         splits = create_benchmark(old["source"]).load()
         tasks = {
             task.task_id: task for split in ("train", "dev") for task in splits[split]
@@ -224,6 +300,7 @@ class BankingSourcePrefix:
             self.episodes.append((event["snapshot_id"], task, trajectory))
             proof.append(
                 {
+                    "source_run": str(source),
                     "task_id": task.task_id,
                     "snapshot_id": event["snapshot_id"],
                     "native_reward": event["reward"],
@@ -274,7 +351,14 @@ class BankingSourcePrefix:
                 "retained_task_ids": self.used,
                 "episodes": self.proof,
                 "replaced_failure": self.rejected,
+                "source_lineage": self._source_lineage(),
                 "retained_worker_requests": len(self.worker_calls),
                 "new_model_calls_in_replay": 0,
             },
         )
+
+    def _source_lineage(self):
+        current = {"source": str(self.source), "interrupted": self.rejected}
+        if self.prior:
+            return [*self.prior._source_lineage(), current]
+        return [current]

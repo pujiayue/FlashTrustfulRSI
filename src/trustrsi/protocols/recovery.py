@@ -69,7 +69,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile(source):
                 raise ValueError('Unverified discarded audit turn')
             discarded = index['discarded']
-    from trustrsi.evidence.failed_execution import archived_invalid_tool
+    from trustrsi.evidence.failed_execution import archived_http_holdout, archived_invalid_tool
     ledgers={}
     discarded_calls = []
     for db in source.rglob('deepseek-debug.sqlite3'):
@@ -83,7 +83,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if call['state']=='success':
                 continue
             witness={'provider':provider,'call_id':call.get('call_id'),'state':call['state']}
-            if witness != discarded and not archived_invalid_tool(source,spec,db,call):
+            if (witness != discarded and not archived_invalid_tool(source,spec,db,call)
+                    and not archived_http_holdout(source,spec,db,call)):
                 raise ValueError('Reconcile non-success provider receipts before resuming')
             discarded_calls.append(witness)
         ledgers[provider]=ledger
