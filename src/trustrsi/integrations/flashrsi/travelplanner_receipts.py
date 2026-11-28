@@ -71,7 +71,7 @@ def travelplanner_witnesses(run, benchmark):
             ):
                 raise ValueError("TravelPlanner original score does not reproduce")
             del receipts[response_id]
-            return [path]
+            return [path], 1, ("benchmark_postprocess",)
         raise ValueError(
             "Missing unique TravelPlanner converter receipt for saved trajectory"
         )

@@ -57,7 +57,13 @@ def reconcile_claude_audit(run):
     if (
         m["harness"] != "claude_code"
         or m["source"]["name"]
-        not in ("aime", "bbeh", "travelplanner", "evoagentbench-reasoning-subset")
+        not in (
+            "aime",
+            "bbeh",
+            "travelplanner",
+            "spreadsheetbench2",
+            "evoagentbench-reasoning-subset",
+        )
         or len(m["audits"]) != 1
         or m["audits"][0]["benchmark"]["name"] != m["source"]["name"]
         or m["runs_formal_eval"]
@@ -82,7 +88,9 @@ def reconcile_claude_audit(run):
 
         parent = Path(previous["directory"]).resolve()
         old = load_reconciled_manifests(previous, parent, [audit])
-        inherited = {row["evidence"]: row for row in old.get(audit, {}).get("executions", ())}
+        inherited = {
+            row["evidence"]: row for row in old.get(audit, {}).get("executions", ())
+        }
     if m["source"]["name"] == "travelplanner":
         from trustrsi.integrations.flashrsi import create_benchmark
         from trustrsi.integrations.flashrsi.travelplanner_receipts import (
@@ -93,6 +101,18 @@ def reconcile_claude_audit(run):
             raise ValueError("Expected the checked TravelPlanner environment")
         verify_environment = travelplanner_witnesses(
             run, create_benchmark(m["audits"][0]["benchmark"])
+        )
+    elif m["source"]["name"] == "spreadsheetbench2":
+        from trustrsi.integrations.flashrsi import create_benchmark
+        from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import (
+            spreadsheet_witnesses,
+        )
+
+        (config,) = m["environments"]
+        if config["name"] != "spreadsheetbench2-native-runtime":
+            raise ValueError("Expected the checked SpreadsheetBench2 environment")
+        verify_environment = spreadsheet_witnesses(
+            run, create_benchmark(m["audits"][0]["benchmark"]), config
         )
     elif m.get("environments"):
         raise ValueError("Unsupported host environment for this audit repair")
@@ -116,7 +136,12 @@ def reconcile_claude_audit(run):
                 ids = ids or [row["task"]["task_id"]]
                 if ids != [row["task"]["task_id"]]:
                     raise ValueError("Inherited rollout membership changed")
-                entries.append({**{k: v for k, v in old.items() if k != "witnesses"}, "inherited": True})
+                entries.append(
+                    {
+                        **{k: v for k, v in old.items() if k != "witnesses"},
+                        "inherited": True,
+                    }
+                )
                 continue
             inputs, proc, result = [
                 load(invocation / f)
@@ -127,14 +152,17 @@ def reconcile_claude_audit(run):
                 "SELECT COUNT(*) FROM calls WHERE substr(call_id,1,?)=? AND status='success'",
                 (len(invocation.name) + 1, invocation.name + "-"),
             ).fetchone()
-            environment_paths = (
-                verify_environment(row, snap) if verify_environment else []
+            environment_paths, added_messages, added_usage = (
+                verify_environment(row, snap) if verify_environment else ([], 0, ())
             )
-            usage = dict(row["usage"])
-            if verify_environment:
-                usage.pop("benchmark_postprocess")
-            messages = (
-                row["messages"][1:-1] if verify_environment else row["messages"][1:]
+            usage = {k: v for k, v in row["usage"].items() if k not in added_usage}
+            messages = row["messages"][1 : len(row["messages"]) - added_messages]
+            question = row["task"]["question"]
+            prompt_matches = (
+                inputs.get("original_prompt")
+                == question.split("\n\nSpreadsheetBench2 task environment:", 1)[0]
+                if m["source"]["name"] == "spreadsheetbench2"
+                else question in inputs["prompt"]
             )
             if (
                 proc["returncode"]
@@ -143,7 +171,7 @@ def reconcile_claude_audit(run):
                 or signature(inputs) != result["input_sha256"]
                 or inputs["snapshot_id"] != snap
                 or inputs["editing"]
-                or row["task"]["question"] not in inputs["prompt"]
+                or not prompt_matches
                 or doc["status"] != "finished"
                 or any(doc[k] != row[k] for k in ("status", "output", "error_message"))
                 or row["messages"][0].get("snapshot_id") != snap

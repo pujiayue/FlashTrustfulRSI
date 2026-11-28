@@ -23,6 +23,7 @@ def main():
     evidence=parser.add_mutually_exclusive_group()
     evidence.add_argument('--reconcile-claude',action='store_true',help='Verify partial single-task Claude Code native audit receipts')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
+    evidence.add_argument('--livemath-judge',type=Path,help='Verified host-only judge retry directory for a partial LiveMathBench holdout')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
@@ -42,7 +43,7 @@ def main():
         write_json(args.reconciled_index,index_record)
     complete_audits=[]
     if args.first_tool_cpu_seconds is not None:
-        if args.reconciled_index or args.interrupted_continuation:
+        if args.reconciled_index or args.interrupted_continuation or args.livemath_judge:
             parser.error('First tool recovery cannot be combined with other recovery options')
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
@@ -54,10 +55,14 @@ def main():
         if args.reconciled_index:
             index=args.reconciled_index.resolve()
             spec['resume_from']['reconciled_index']={'path':str(index),'sha256':sha256(index.read_bytes()).hexdigest()}
+        if args.livemath_judge:
+            judge=args.livemath_judge.resolve()
+            spec['resume_from']['livemath_judge']={'directory':str(judge),
+                'result_sha256':sha256((judge/'result.json').read_bytes()).hexdigest()}
         complete_audits=inspect_sealed_run(spec['resume_from'],spec)['complete']
     else:
-        if args.reconciled_index:
-            parser.error('--reconciled-index applies to an existing selection')
+        if args.reconciled_index or args.livemath_judge:
+            parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
         if args.interrupted_continuation:
             spec['invocation_prefix']['extension']=bind_manifest(args.interrupted_continuation.resolve())

@@ -30,6 +30,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     from trustrsi.deepseek_debug import ledger_status
     discarded = None
     ref = binding.get('reconciled_index')
+    supplement = binding.get('livemath_judge')
+    cached = {}
+    if supplement:
+        if ref:
+            raise ValueError('Use one verified reconciliation source per audit')
+        from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
+        cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
     if ref:
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
@@ -58,6 +65,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             discarded_calls.append(witness)
         ledgers[provider]=ledger
     if not ledgers:raise ValueError('Resume requires original model receipts')
+    if supplement:
+        ledgers['supplement:provider-judge'] = judge_ledger
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
         ledgers.update({f'source:{key}':value for key,value in previous['ledgers'].items()})
@@ -69,14 +78,19 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             raise ValueError('Unexpected snapshot role')
         snapshots[role]=native_adapter.snapshots.load_verified(trust/(role+'.json'),checksum=entry['sha256'],snapshot_id=entry['id'])
     if not {'initial','selected'}<=snapshots.keys():raise ValueError('Missing frozen selection')
-    complete=[]; cached={}
+    complete=[]
     schedule=AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats':int(spec.get('frozen_control',False))}))
     checkpoints={int(k[11:]):v for k,v in snapshots.items() if k.startswith('checkpoint-')}
     expected={(role,rep) for role,count,_ in execution_plan(schedule,snapshots['initial'],snapshots['selected'],checkpoints)
               for rep in range(1,count+1)}
+    if any(name not in {a['name'] for a in spec['audits']} or (role,rep) not in expected
+           for name,role,rep in cached):
+        raise ValueError('Judge supplement falls outside the frozen audit schedule')
     reconciled = load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']])
     for audit in spec['audits']:
         name = audit['name']
+        if supplement:
+            continue  # Provider-backed supplement verified every archived role.
         restored_manifest = reconciled.get(name)
         if restored_manifest is None and not (trust / f'{name}-executions.json').exists():
             if any(trust.glob(f'{name}-*.json')):
