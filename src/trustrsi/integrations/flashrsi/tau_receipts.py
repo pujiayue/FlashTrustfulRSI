@@ -41,12 +41,13 @@ def _invocation(run, name, snapshot):
     return files, process, native
 
 
-def _audit_episodes(run, environment, row, snapshot):
+def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None):
     event = row["messages"][-1]
     directory = run / ("environment-" + environment)
+    candidates = (expected_receipt,) if expected_receipt else directory.glob("*.json")
     (receipt,) = (
         p
-        for p in directory.glob("*.json")
+        for p in candidates
         if (doc := _load(p))["status"] == "completed"
         and all(doc.get(k) == v for k, v in event.items())
     )
@@ -83,7 +84,8 @@ def reconcile_tau_audit(run):
     environment = _ENVIRONMENTS.get(benchmark)
     _require(
         environment is not None
-        and manifest["harness"] in ("miniagent", "pi")
+        and (manifest["harness"] in ("miniagent", "pi")
+             or (manifest["harness"] == "opencode" and benchmark == "tau3_banking"))
         and manifest["model"] == "deepseek-flash"
         and not manifest["runs_formal_eval"]
         and audit["benchmark"]["name"] == benchmark
@@ -91,8 +93,9 @@ def reconcile_tau_audit(run):
         and _load(run / "status.json")["status"] == "failed",
         "Expected an interrupted native τ development audit",
     )
-    if manifest["harness"] == "pi":
-        return _reconcile_pi_audit(run, audit["name"], environment)
+    if manifest["harness"] != "miniagent":
+        repeats = manifest.get("audit_schedule", {}).get("repeats", 1)
+        return _reconcile_snapshot_audit(run, audit["name"], environment, repeats)
     name = audit["name"]
     trust = run / "trust"
     archive = trust / f"{name}-initial.json"
@@ -205,21 +208,31 @@ def snapshot_turn(run, invocation, snapshot, *, expected_errors=()):
     return files, process, result["document"]
 
 
-def _pi_completed_arm(run, db, name, role, snapshot, environment):
-    archive = run / "trust" / f"{name}-{role}.json"
+def _arm_name(name, role, repetition):
+    suffix = "" if repetition == 1 else f"-rep{repetition}"
+    return f"{name}-{role}{suffix}"
+
+
+def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt):
+    stem = _arm_name(name, role, repetition)
+    archive = run / "trust" / f"{stem}.json"
     (row,) = _load(archive)
-    witness_paths = [_audit_episodes(run, environment, row, snapshot)]
+    witness_paths = [_audit_episodes(run, environment, row, snapshot, expected_receipt=receipt)]
     turns = [
         message["trajectory"]
         for message in row["messages"]
         if message.get("type") == "Tau2AgentExecution"
     ]
-    prefix = f"{name}-{role}-"
+    prefix = stem + "-"
+    invocations = [
+        path for path in (run / "invocations").glob(prefix + "*")
+        if re.fullmatch(re.escape(prefix) + r"[0-9]{6}", path.name)
+    ]
     _require(
         row["status"] == "finished"
         and turns
-        and len(turns) == len(list((run / "invocations").glob(prefix + "*"))),
-        "Incomplete saved Pi arm",
+        and len(turns) == len(invocations),
+        "Incomplete saved snapshot arm",
     )
     for index, turn in enumerate(turns, 1):
         invocation = prefix + f"{index:06d}"
@@ -243,12 +256,12 @@ def _pi_completed_arm(run, db, name, role, snapshot, environment):
             and turn["messages"][0]["snapshot_id"] == snapshot
             and turn["messages"][1:] == document["messages"]
             and all(turn[key] == document[key] for key in ("task", "output", "metrics")),
-            "A saved Pi turn does not match its official responses",
+            "A saved snapshot turn does not match its official responses",
         )
         witness_paths.extend(files)
     return row["task"]["task_id"], {
         "role": role,
-        "repetition": 1,
+        "repetition": repetition,
         "snapshot_id": snapshot,
         "evidence": archive.name,
         "sha256": digest(archive),
@@ -260,29 +273,50 @@ def _pi_completed_arm(run, db, name, role, snapshot, environment):
     }
 
 
-def _reconcile_pi_audit(run, name, environment):
+def _reconcile_snapshot_audit(run, name, environment, repeats):
     trust = run / "trust"
-    roles = ("initial", "selected")
+    roles = [(role, rep) for role in ("initial", "selected") for rep in range(1, repeats+1)]
     _require(
         {p.name for p in trust.glob(f"{name}-*.json")}
-        == {f"{name}-{role}.json" for role in roles},
+        == {_arm_name(name, role, rep) + ".json" for role, rep in roles},
         "Expected complete initial and selected arms preceding a failed frozen control",
     )
     snapshots = _load(trust / "selection.json")["snapshots"]
+    receipts = [None] * len(roles)
+    if repeats > 1:
+        # The frozen runner emits all initial repetitions, then selected, then
+        # frozen. Equivalent simulator verdicts can occur on multiple episodes.
+        manifest = _load(run / "manifest.json")
+        (task_id,) = manifest["input_membership"][name]
+        source_task_ids = {
+            task for tasks in manifest["input_membership"]["source"].values() for task in tasks
+        }
+        episodes = [
+            (path, row)
+            for path in sorted((run / ("environment-" + environment)).glob("*.json"))
+            if (row := _load(path))["task_id"] == task_id
+        ]
+        _require(
+            task_id not in source_task_ids
+            and [row["status"] for _, row in episodes] == ["completed"] * len(roles) + ["failed"]
+            and episodes[-1][1]["snapshot_id"] == snapshots["initial"]["id"],
+            "Expected consecutive, disjoint audit episodes before the frozen control failed",
+        )
+        receipts = [path for path, _ in episodes[:-1]]
     database = run / "provider-chat/deepseek-debug.sqlite3"
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         (settings,) = db.execute("SELECT value FROM settings").fetchone()
-        _require(json.loads(settings)["endpoint"] == _CHAT, "Unexpected Pi endpoint")
+        _require(json.loads(settings)["endpoint"] == _CHAT, "Unexpected snapshot endpoint")
         entries = [
-            _pi_completed_arm(run, db, name, role, snapshots[role]["id"], environment)
-            for role in roles
+            _completed_snapshot_arm(run, db, name, role, rep, snapshots[role]["id"], environment, receipt)
+            for (role, rep), receipt in zip(roles, receipts, strict=True)
         ]
         (failure,) = db.execute(
             "SELECT call_id,status,error,request,response,request_hash FROM calls WHERE status!='success'"
         ).fetchall()
     call, state, *_ = failure
     match = re.fullmatch(re.escape(name) + r"-frozen-[0-9]{6}-([0-9]{4})", call)
-    _require(match, "The rejected Pi call is outside the missing control arm")
+    _require(match, "The rejected snapshot call is outside the missing control arm")
     invocation = call.rsplit("-", 1)[0]
     call_number = int(match[1])
     _, process, document = snapshot_turn(
@@ -291,7 +325,7 @@ def _reconcile_pi_audit(run, name, environment):
     )
     verify_rejected_snapshot_turn(failure, process, document, call_number)
     task_ids = {task_id for task_id, _ in entries}
-    _require(len(task_ids) == 1, "Retained Pi arms use different tasks")
+    _require(len(task_ids) == 1, "Retained snapshot arms use different tasks")
     return {
         "schema": "trustrsi.reconciled-executions.v1",
         "reconciler": "tau-text",
