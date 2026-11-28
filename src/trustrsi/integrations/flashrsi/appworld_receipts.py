@@ -218,21 +218,7 @@ class AppWorldSourcePrefix:
         )
 
 
-def reconcile_appworld_audit(run):
-    """Bind an already completed holdout to its archived AppWorld verifier."""
-    run = Path(run).resolve()
-    config = _read(run / "manifest.json")
-    state = _read(run / "status.json")
-    (audit,) = config["audits"]
-    _require(
-        config["source"]["name"] == audit["benchmark"]["name"] == "appworld"
-        and config["harness"] == "pi"
-        and config["model"] == "deepseek-flash"
-        and config["runs_formal_eval"] is False
-        and state["status"] == "failed"
-        and state["error"].endswith("Pi reached max_turns"),
-        "Expected a selected AppWorld development run with an interrupted holdout",
-    )
+def _verify_resumed_pi_source(run, config):
     prefix = config["invocation_prefix"]
     original = Path(prefix["directory"]).resolve()
     old = _read(original / "manifest.json")
@@ -269,6 +255,59 @@ def reconcile_appworld_audit(run):
         and new_worker["trajectory"]["status"] == "finished",
         "Resumed AppWorld worker differs from the witnessed source",
     )
+
+
+def _verify_interrupted_holdout(run, config, task, role, calls):
+    invocation = f"{config['audits'][0]['name']}-selected-000001"
+    path = run / "invocations" / invocation
+    inputs, process, result = (_read(path / name) for name in ("input.json", "process.json", "result.json"))
+    document = result["document"]
+    turns = config["target"]["max_turns"]
+    _require(
+        inputs["snapshot_id"] == role
+        and inputs["environment"] == {"task_id": task.task_id}
+        and inputs.get("original_prompt", inputs["prompt"]) == task.question
+        and inputs["config"]["max_turns"] == turns
+        and signature(inputs) == result["input_sha256"]
+        and process["returncode"] == 0
+        and not process.get("wire_errors")
+        and process["inference_calls"] == calls[invocation] > 0
+        and document["status"] == "error",
+        "The interrupted AppWorld holdout does not match its selected snapshot",
+    )
+    if config["harness"] == "openclaw":
+        _require(
+            document["error_message"] == f"OpenClaw reached max_iterations={turns}"
+            and calls[invocation] == turns,
+            "Expected the selected AppWorld OpenClaw holdout to exhaust its turn limit",
+        )
+    else:
+        _require(
+            document["error_message"].startswith("API Error: Connection dropped (ECONNRESET)")
+            and "BlockingIOError: [Errno 11]" in process["stderr"]
+            and "sock.connect('/model.sock')" in process["stderr"],
+            "Expected the selected AppWorld Claude Code holdout to encounter the local relay backlog",
+        )
+
+
+def reconcile_appworld_audit(run):
+    """Bind an already completed holdout to its archived AppWorld verifier."""
+    run = Path(run).resolve()
+    config = _read(run / "manifest.json")
+    state = _read(run / "status.json")
+    (audit,) = config["audits"]
+    harness = config["harness"]
+    _require(
+        config["source"]["name"] == audit["benchmark"]["name"] == "appworld"
+        and harness in ("pi", "openclaw", "claude_code")
+        and config["model"] == "deepseek-flash"
+        and config["runs_formal_eval"] is False
+        and state["status"] == "failed",
+        "Expected a selected AppWorld development run with an interrupted holdout",
+    )
+    if harness == "pi":
+        _require(state["error"].endswith("Pi reached max_turns"), "Unexpected Pi audit interruption")
+        _verify_resumed_pi_source(run, config)
     name = audit["name"]
     trust = run / "trust"
     archive = trust / f"{name}-initial.json"
@@ -276,12 +315,16 @@ def reconcile_appworld_audit(run):
         list(trust.glob(f"{name}-*.json")) == [archive],
         "Expected a single completed AppWorld holdout arm",
     )
-    initial = _read(trust / "selection.json")["snapshots"]["initial"]["id"]
+    selection = _read(trust / "selection.json")["snapshots"]
+    initial = selection["initial"]["id"]
     (row,) = _read(archive)
     benchmark = create_benchmark(audit["benchmark"])
     (task,) = benchmark.load()["test"]
     invocation = f"{name}-initial-000001"
-    events = Counter(call.rsplit("-", 1)[0] for call, *_ in settled(run, "chat", _CHAT))
+    transport, endpoint = ("messages", "https://api.deepseek.com/anthropic/v1/messages") if harness == "claude_code" else ("chat", _CHAT)
+    events = Counter(call.rsplit("-", 1)[0] for call, *_ in settled(run, transport, endpoint))
+    if harness != "pi":
+        _verify_interrupted_holdout(run, config, task, selection["selected"]["id"], events)
     _, files = _witnessed_episode(
         benchmark,
         task,

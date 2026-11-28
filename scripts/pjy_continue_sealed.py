@@ -32,6 +32,8 @@ def main():
                           help='Reuse a witnessed AppWorld OPRO baseline and retry the interrupted candidate with this turn limit')
     evidence.add_argument('--appworld-audit-turn-limit', type=int,
                           help='Reuse a witnessed AppWorld initial holdout before executing its missing arms')
+    evidence.add_argument('--reconcile-appworld', action='store_true',
+                          help='Reuse a verified AppWorld holdout after a local relay connection failure')
     evidence.add_argument('--tau-first-episode', action='store_true',
                           help='Reconstruct the first τ² episode from its settled target, simulator and judge replies')
     evidence.add_argument('--bfcl-turn-limit', type=int,
@@ -94,11 +96,12 @@ def main():
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
 
     index_record=None
-    if args.reconcile_claude or args.reconcile_tau or args.appworld_audit_turn_limit is not None:
+    appworld_audit = args.reconcile_appworld or args.appworld_audit_turn_limit is not None
+    if args.reconcile_claude or args.reconcile_tau or appworld_audit:
         if args.reconcile_tau:
             from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit
             index_record = reconcile_tau_audit(source)
-        elif args.appworld_audit_turn_limit is not None:
+        elif appworld_audit:
             from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
             index_record = reconcile_appworld_audit(source)
         else:

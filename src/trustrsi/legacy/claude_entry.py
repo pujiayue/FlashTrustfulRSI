@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 from dataclasses import replace
+from errno import EAGAIN
 import http.client
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,13 +14,27 @@ import shutil
 import socket
 import sys
 import threading
+import time
 
 
 class UnixConnection(http.client.HTTPConnection):
     def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(200)
-        self.sock.connect('/model.sock')
+        delays = iter((0.02, 0.05, 0.1, 0.2, 0.4, 0.8))
+        while True:
+            candidate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            candidate.settimeout(200)
+            try:
+                candidate.connect('/model.sock')
+            except OSError as error:
+                candidate.close()
+                delay = next(delays, None)
+                if error.errno != EAGAIN or delay is None:
+                    raise
+                # Retry only a refused local connection, before writing any HTTP bytes.
+                time.sleep(delay)
+            else:
+                self.sock = candidate
+                return
 
 
 class Relay(BaseHTTPRequestHandler):

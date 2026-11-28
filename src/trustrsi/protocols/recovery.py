@@ -28,10 +28,11 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     expected_target = manifest.get('target')
     appworld_limit = binding.get('appworld_audit_turn_limit')
     if appworld_limit is not None:
-        if (manifest['source']['name'] != 'appworld' or manifest['harness'] != 'pi'
-                or type(appworld_limit) is not int or not expected_target['max_turns'] < appworld_limit <= 64
+        maximum = {'pi': 64, 'openclaw': 96}.get(manifest['harness'], 0)
+        if (manifest['source']['name'] != 'appworld'
+                or type(appworld_limit) is not int or not expected_target['max_turns'] < appworld_limit <= maximum
                 or not binding.get('reconciled_index')):
-            raise ValueError('AppWorld audit turn limit requires an independently witnessed Pi holdout')
+            raise ValueError('AppWorld audit turn limit requires an independently witnessed holdout')
         expected_target = {**expected_target, 'max_turns': appworld_limit}
     if spec.get('target') != expected_target:
         raise ValueError('Resume changed recipe: target')
@@ -56,7 +57,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
-        if appworld_limit is not None:
+        if appworld_limit is not None or index.get('reconciler') == 'appworld':
             from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
             if index != reconcile_appworld_audit(source):
                 raise ValueError('Unverified AppWorld holdout receipt')

@@ -2,13 +2,33 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from trustrsi.integrations.flashrsi.runtime import CHAT_HARNESSES, target_config
 from trustrsi.legacy.composition_capabilities import runtime_capabilities
 
 
 class SnapshotRuntimeTests(unittest.TestCase):
+    def test_claude_local_connect_retries_only_backlog_failure(self):
+        from errno import EAGAIN, EACCES
+        from trustrsi.legacy.claude_entry import UnixConnection
+
+        busy, connected, denied = Mock(), Mock(), Mock()
+        busy.connect.side_effect = BlockingIOError(EAGAIN, 'local backlog')
+        denied.connect.side_effect = PermissionError(EACCES, 'denied')
+        with patch('trustrsi.legacy.claude_entry.socket.socket', side_effect=[busy, connected, denied]) as make:
+            with patch('trustrsi.legacy.claude_entry.time.sleep') as delay:
+                relay = UnixConnection('local')
+                relay.connect()
+                self.assertIs(relay.sock, connected)
+                delay.assert_called_once()
+            with self.assertRaises(PermissionError):
+                UnixConnection('local').connect()
+            self.assertEqual(make.call_count, 3)
+        busy.close.assert_called_once()
+        denied.close.assert_called_once()
+        connected.connect.assert_called_once_with('/model.sock')
+
     def test_snapshot_process_cpu_limit_is_explicit_and_applied_by_docker(self):
         from trustrsi.sandbox import DockerSandbox
         for value in (0, True, 3601):
