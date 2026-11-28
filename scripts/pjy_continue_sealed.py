@@ -33,6 +33,8 @@ def main():
                           help='Reconstruct the first τ² episode from its settled target, simulator and judge replies')
     evidence.add_argument('--bfcl-turn-limit', type=int,
                           help='Reuse a finished BFCL simulator episode and run the remaining source tasks')
+    evidence.add_argument('--banking-source-prefix', action='store_true',
+                          help='Reuse completed Banking source episodes and their worker replies')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
@@ -40,7 +42,7 @@ def main():
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
     environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
-                          or args.bfcl_turn_limit is not None)
+                          or args.bfcl_turn_limit is not None or args.banking_source_prefix)
     if environment_source and (
         args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
     ):
@@ -74,10 +76,10 @@ def main():
     elif (source/'trust/selection.json').exists():
         if args.interrupted_continuation or args.codex_call_limit is not None or environment_source:
             parser.error('Source continuation applies before native selection')
+        spec.pop('invocation_prefix', None)
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
             (source/'trust'/f'{name}.json').read_bytes()).hexdigest() for name in ('selection','events')}}
         if args.appworld_audit_turn_limit is not None:
-            spec.pop('invocation_prefix', None)
             spec['target'] = {**spec['target'], 'max_turns': args.appworld_audit_turn_limit}
             spec['resume_from']['appworld_audit_turn_limit'] = args.appworld_audit_turn_limit
         if args.reconciled_index:
@@ -94,6 +96,8 @@ def main():
         spec['invocation_prefix']=bind_manifest(source)
         if args.tau_first_episode:
             spec['invocation_prefix']['tau_first_episode'] = True
+        if args.banking_source_prefix:
+            spec['invocation_prefix']['banking_source_prefix'] = True
         if args.bfcl_turn_limit is not None:
             spec['invocation_prefix']['bfcl_turn_limit'] = args.bfcl_turn_limit
             spec['target'] = {**spec['target'], 'max_turns': args.bfcl_turn_limit}

@@ -1,6 +1,7 @@
-"""Bind a rejected tool reply to an already archived, failed MiniAgent audit unit."""
+"""Bind rejected tool replies to the halted native audit attempts that observed them."""
 
 from contextlib import closing
+from hashlib import sha256
 import json
 import re
 import sqlite3
@@ -10,6 +11,9 @@ from .provenance import digest
 
 
 def archived_invalid_tool(source, spec, db, call):
+    pair = spec.get("source", {}).get("name"), spec.get("harness")
+    if pair in {("officeqa_pro", "openclaw"), ("tau3_banking", "opencode")}:
+        return _rejected_initial_snapshot_turn(source, spec, db, call)
     if (
         call["state"] != "invalid_response"
         or spec.get("harness") != "miniagent"
@@ -81,3 +85,55 @@ def archived_invalid_tool(source, spec, db, call):
                 if record[0] == f"JSONDecodeError: {exc}":
                     return True
     return False
+
+
+def _rejected_initial_snapshot_turn(source, spec, db, call):
+    name = call.get("call_id", "")
+    if call["state"] != "invalid_response" or db.parent.name != "provider-chat":
+        return False
+    trust = source / "trust"
+    benchmark = spec["source"]["name"]
+    auditable = [
+        audit["name"] for audit in spec["audits"]
+        if audit["benchmark"]["name"] == benchmark
+        and re.fullmatch(re.escape(audit["name"]) + r"-initial-[0-9]{6}-[0-9]{4}", name)
+    ]
+    if len(auditable) != 1 or any(trust.glob(auditable[0] + "-*.json")):
+        return False
+    if json.loads((source / "status.json").read_bytes())["status"] != "failed":
+        return False
+    invocation = source / "invocations" / name.rsplit("-", 1)[0]
+    files = [invocation / path for path in ("input.json", "process.json", "result.json")]
+    if not all(path.is_file() for path in files):
+        return False
+    request, process, result = (json.loads(path.read_bytes()) for path in files)
+    selection = json.loads((trust / "selection.json").read_bytes())
+    number = int(name.rsplit("-", 1)[1])
+    if (
+        request["snapshot_id"] != selection["snapshots"]["initial"]["id"]
+        or result["input_sha256"] != signature(request)
+        or result["document"]["status"] != "error"
+        or process["returncode"]
+        or process["inference_calls"] != number
+        or process["wire_errors"] != [{"error_type": "TransportError", "calls": number}]
+    ):
+        return False
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        (settings,) = conn.execute("SELECT value FROM settings").fetchone()
+        row = conn.execute(
+            "SELECT error,request,response,request_hash FROM calls WHERE call_id=? AND status='invalid_response'",
+            (name,),
+        ).fetchone()
+    endpoint = "https://api.deepseek.com/chat/completions"
+    if row is None or json.loads(settings)["endpoint"] != endpoint:
+        return False
+    error, question, answer, checksum = row
+    if (
+        error != "ValueError: Provider returned a tool outside the declared call contract"
+        or sha256((endpoint + "\0" + question).encode()).hexdigest() != checksum
+    ):
+        return False
+    question, answer = json.loads(question), json.loads(answer)
+    proposed = {t["function"]["name"] for t in answer["choices"][0]["message"].get("tool_calls", ())}
+    declared = {t["function"]["name"] for t in question.get("tools", ())}
+    return question["model"] == answer["model"] == "deepseek-flash" and bool(proposed - declared)

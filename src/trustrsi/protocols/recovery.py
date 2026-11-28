@@ -140,6 +140,9 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     shutil.copytree(source/'native',dest/'native')
     for name in ('events.json','native-run.json','selection.json'):
         shutil.copy2(source/name,dest/name)
+    prefix = source / 'continued-prefix.json'
+    if prefix.is_file():
+        shutil.copy2(prefix, dest / prefix.name)
     for role in snapshots:shutil.copy2(source/(role+'.json'),dest/(role+'.json'))
     events=json.loads((source/'events.json').read_text());results={}
     frozen=json.loads((dest/'selection.json').read_text())['snapshots']

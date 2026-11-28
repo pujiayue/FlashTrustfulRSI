@@ -33,7 +33,7 @@ def official_provider_counts(run):
         ledgers.append({'path': str(path), 'endpoint': identity['endpoint'], 'counts': counts, 'insufficient_balance': billing_blocked})
     return ledgers
 
-def settled(run, transport, endpoint):
+def settled(run, transport, endpoint, *, witnessed_rejection=None):
     """Yield original ordered requests and responses after checking provider identity and settlement."""
     path = run/('provider-'+transport)/'deepseek-debug.sqlite3'
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
@@ -43,13 +43,21 @@ def settled(run, transport, endpoint):
             raise ValueError('Unexpected original DeepSeek endpoint')
         rows = db.execute('select call_id,status,request_hash,request,response,input_reported,output_reported '
                           'from calls order by call_id')
+        found_rejection = False
         for name, state, checksum, question, answer, input_tokens, output_tokens in rows:
-            if state != 'success' or sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:
+            if sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:
+                raise ValueError('Unsettled or changed original provider call')
+            if name == witnessed_rejection and state == 'invalid_response':
+                found_rejection = True
+                continue
+            if state != 'success':
                 raise ValueError('Unsettled or changed original provider call')
             request, response = json.loads(question), json.loads(answer)
             if request['model'] != 'deepseek-flash' or response['model'] != request['model'] or min(input_tokens,output_tokens)<0:
                 raise ValueError('Missing original model or usage')
             yield name, request, response, input_tokens, output_tokens, checksum
+        if witnessed_rejection and not found_rejection:
+            raise ValueError('Expected an archived invalid response')
 
 
 def text_worker_transport(provider, replies, original_ids):

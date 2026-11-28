@@ -189,7 +189,7 @@ def reconcile_tau_audit(run):
     }
 
 
-def _pi_turn(run, invocation, snapshot, *, expected_errors=()):
+def snapshot_turn(run, invocation, snapshot, *, expected_errors=()):
     files = tuple(
         run / "invocations" / invocation / name
         for name in ("input.json", "process.json", "result.json")
@@ -200,7 +200,7 @@ def _pi_turn(run, invocation, snapshot, *, expected_errors=()):
         and signature(inputs) == result["input_sha256"]
         and process["returncode"] == 0
         and tuple(process["wire_errors"]) == expected_errors,
-        "Pi turn does not match its sealed request",
+        "Snapshot harness turn does not match its sealed request",
     )
     return files, process, result["document"]
 
@@ -223,7 +223,7 @@ def _pi_completed_arm(run, db, name, role, snapshot, environment):
     )
     for index, turn in enumerate(turns, 1):
         invocation = prefix + f"{index:06d}"
-        files, process, document = _pi_turn(run, invocation, snapshot)
+        files, process, document = snapshot_turn(run, invocation, snapshot)
         provider_rows = db.execute(
             "SELECT call_id,status,request_hash,request,response FROM calls "
             "WHERE substr(call_id,1,?)=? ORDER BY call_id",
@@ -280,30 +280,16 @@ def _reconcile_pi_audit(run, name, environment):
         (failure,) = db.execute(
             "SELECT call_id,status,error,request,response,request_hash FROM calls WHERE status!='success'"
         ).fetchall()
-    call, state, error, request, response, checksum = failure
+    call, state, *_ = failure
     match = re.fullmatch(re.escape(name) + r"-frozen-[0-9]{6}-([0-9]{4})", call)
     _require(match, "The rejected Pi call is outside the missing control arm")
     invocation = call.rsplit("-", 1)[0]
     call_number = int(match[1])
-    _, process, document = _pi_turn(
+    _, process, document = snapshot_turn(
         run, invocation, snapshots["initial"]["id"],
         expected_errors=({"error_type": "TransportError", "calls": call_number},),
     )
-    _require(
-        state == "invalid_response"
-        and error == "ValueError: Provider returned a tool outside the declared call contract"
-        and sha256((_CHAT + "\0" + request).encode()).hexdigest() == checksum
-        and document["status"] == "error"
-        and process["inference_calls"] == call_number,
-        "The missing Pi control arm did not stop at the recorded rejection",
-    )
-    q, a = json.loads(request), json.loads(response)
-    allowed = {tool["function"]["name"] for tool in q.get("tools", ())}
-    returned = {call["function"]["name"] for call in a["choices"][0]["message"]["tool_calls"]}
-    _require(
-        q["model"] == a["model"] == "deepseek-flash" and bool(returned - allowed),
-        "The archived Pi response does not show an undeclared tool",
-    )
+    verify_rejected_snapshot_turn(failure, process, document, call_number)
     task_ids = {task_id for task_id, _ in entries}
     _require(len(task_ids) == 1, "Retained Pi arms use different tasks")
     return {
@@ -318,3 +304,22 @@ def _reconcile_pi_audit(run, name, environment):
         "discarded": {"provider": "provider-chat", "call_id": call, "state": state},
         "model_calls": 0,
     }
+
+
+def verify_rejected_snapshot_turn(receipt, process, document, call_number):
+    _, state, error, request, response, checksum = receipt
+    _require(
+        state == "invalid_response"
+        and error == "ValueError: Provider returned a tool outside the declared call contract"
+        and sha256((_CHAT + "\0" + request).encode()).hexdigest() == checksum
+        and document["status"] == "error"
+        and process["inference_calls"] == call_number,
+        "The archived turn did not stop at the recorded tool rejection",
+    )
+    q, a = json.loads(request), json.loads(response)
+    allowed = {tool["function"]["name"] for tool in q.get("tools", ())}
+    returned = {call["function"]["name"] for call in a["choices"][0]["message"]["tool_calls"]}
+    _require(
+        q["model"] == a["model"] == "deepseek-flash" and bool(returned - allowed),
+        "The archived response does not show an undeclared tool",
+    )
