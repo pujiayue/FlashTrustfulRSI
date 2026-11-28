@@ -22,6 +22,7 @@ def main():
     parser.add_argument('--execute',action='store_true')
     evidence=parser.add_mutually_exclusive_group()
     evidence.add_argument('--reconcile-claude',action='store_true',help='Verify partial single-task Claude Code native audit receipts')
+    evidence.add_argument('--reconcile-tau',action='store_true',help='Verify an already completed native τ audit before retrying a rejected tool turn')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     evidence.add_argument('--livemath-judge',type=Path,help='Verified host-only judge retry directory for a partial LiveMathBench holdout')
     parser.add_argument('--interrupted-continuation',type=Path,
@@ -35,11 +36,15 @@ def main():
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
 
     index_record=None
-    if args.reconcile_claude:
-        from trustrsi.evidence.claude_receipts import reconcile_claude_audit
-        index_record=reconcile_claude_audit(source)
+    if args.reconcile_claude or args.reconcile_tau:
+        if args.reconcile_tau:
+            from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit
+            index_record = reconcile_tau_audit(source)
+        else:
+            from trustrsi.evidence.claude_receipts import reconcile_claude_audit
+            index_record = reconcile_claude_audit(source)
         if args.first_tool_cpu_seconds is not None or args.interrupted_continuation or args.codex_call_limit is not None:
-            parser.error('--reconcile-claude applies after native selection')
+            parser.error('Audit reconciliation applies after native selection')
         args.root.mkdir(parents=True,exist_ok=False)
         args.reconciled_index=args.root/'reconciled-executions.json'
         write_json(args.reconciled_index,index_record)

@@ -42,8 +42,11 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
         if index.get('discarded'):
-            from trustrsi.evidence.claude_receipts import reconcile_claude_audit
-            if index != reconcile_claude_audit(source):
+            if index.get('reconciler') == 'tau-text':
+                from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
+            else:
+                from trustrsi.evidence.claude_receipts import reconcile_claude_audit as reconcile
+            if index != reconcile(source):
                 raise ValueError('Unverified discarded audit turn')
             discarded = index['discarded']
     from trustrsi.evidence.failed_execution import archived_invalid_tool

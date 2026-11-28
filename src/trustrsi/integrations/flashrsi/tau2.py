@@ -69,9 +69,21 @@ class TauTextTurn(ToolOverlay):
         raise ValueError('Native τ operations are exchanged through the simulator turn protocol')
 
 
+class TauBankingTurn(TauTextTurn):
+    system_prompt = (
+        TauTextTurn.system_prompt
+        + ' The Banking simulator lists operations such as grep. Even when a skill refers to '
+        'one of these operations, send it as the TOOL: JSON line in your final text. '
+        'A simulator operation is never a Harness function call. '
+        'If you use the declared read_skill function, send only that call and wait for its result '
+        'before replying to the simulator. Do not batch a simulator operation with read_skill.'
+    )
+
+
 class TauTextEnvironment:
     requires_host_judge = True
     requires_host_simulator = True
+    turn_type = TauTextTurn
 
     def __init__(self, services):
         self.directory = Path(services.directory) / ('environment-' + self.environment_name)
@@ -108,9 +120,9 @@ class TauTextEnvironment:
                 'isolated_roles': ['target', 'simulator', 'judge']}
 
     async def _run_turn(self, agent, prompt):
-        prompt = prompt + '\n\n' + TauTextTurn.system_prompt
+        prompt = prompt + '\n\n' + self.turn_type.system_prompt
         if agent.name == 'miniagent':
-            return await run_with_tools(agent, prompt, TauTextTurn())
+            return await run_with_tools(agent, prompt, self.turn_type())
         return await agent.run(prompt)
 
     async def run(self, agent, task, *, host_judge, host_simulator):
@@ -197,6 +209,7 @@ class TauBankingEnvironment(TauTextEnvironment):
     benchmark_name = 'tau3_banking'
     environment_name = 'tau3-banking'
     row = staticmethod(_banking_row)
+    turn_type = TauBankingTurn
 
     def accepts(self, task):
         return bool(task.metadata.get('variant'))
