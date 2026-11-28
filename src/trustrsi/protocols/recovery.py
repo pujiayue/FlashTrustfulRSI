@@ -11,9 +11,11 @@ from trustrsi.integrations.flashrsi import native_adapter, create_benchmark
 from trustrsi.provider import write_json
 
 
-def inspect_sealed_run(binding, spec):
+def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     """Read-only checks before providers exist. Partial audit units fail closed."""
     source=Path(binding['directory']).resolve()
+    if source in ancestors:
+        raise ValueError('Cyclic continuation lineage')
     for name in ('manifest','selection','events'):
         path=source/('manifest.json' if name=='manifest' else f'trust/{name}.json')
         if digest(path)!=binding[name+'_sha256']:raise ValueError('Resume source seal changed: '+name)
@@ -48,6 +50,12 @@ def inspect_sealed_run(binding, spec):
             raise ValueError('Reconcile non-success or unexpected provider receipts before resuming')
         ledgers[str(db.parent.relative_to(source))]=ledger
     if not ledgers:raise ValueError('Resume requires original model receipts')
+    discarded_calls = [discarded] if discarded else []
+    if manifest.get('resume_from'):
+        previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
+        ledgers.update({f'source:{key}':value for key,value in previous['ledgers'].items()})
+        discarded_calls.extend({**call, 'provider':f"source:{call['provider']}"}
+                               for call in previous['discarded_calls'])
     trust=source/'trust';selection=json.loads((trust/'selection.json').read_text());snapshots={}
     for role,entry in selection['snapshots'].items():
         if role not in ('initial','selected') and not (role.startswith('checkpoint-') and role[11:].isdigit()):
@@ -84,7 +92,8 @@ def inspect_sealed_run(binding, spec):
             cached.update({(name, e.role, e.repetition): e.rows for e in verified})
         else:
             complete.append(name)
-    return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,'cached':cached}
+    return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
+            'cached':cached,'discarded_calls':discarded_calls}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):

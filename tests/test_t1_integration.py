@@ -49,6 +49,45 @@ class EvidenceMathTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid or reused"):
                 read_index()
 
+    def test_inherited_audit_must_match_its_parent_and_original_witness(self):
+        from trustrsi.evidence.audit import load_reconciled_manifests
+        from trustrsi.evidence.provenance import digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            old, new = root / 'old', root / 'new'
+            old.mkdir()
+            new.mkdir()
+            evidence = 'heldout-initial.json'
+            for run in (old, new):
+                (run / 'trust').mkdir()
+                (run / 'trust' / evidence).write_text('original native trajectory')
+            (old / 'invocations').mkdir()
+            witness = old / 'invocations' / 'result.json'
+            witness.write_text('native result')
+            record = {'evidence':evidence,'sha256':digest(old / 'trust' / evidence)}
+
+            def bind(run, source_manifest, entry):
+                manifest_file = run / 'manifest.json'
+                manifest_file.write_text(json.dumps(source_manifest))
+                index_file = run / 'index.json'
+                index_file.write_text(json.dumps({'schema':'trustrsi.reconciled-executions.v1',
+                    'source':str(run),'manifest_sha256':digest(manifest_file),
+                    'audits':{'heldout':{'executions':[entry]}}}))
+                return {'directory':str(run),'manifest_sha256':digest(manifest_file),
+                        'reconciled_index':{'path':str(index_file),'sha256':digest(index_file)}}
+
+            parent = bind(old, {}, {**record,'witnesses':[{'file':'invocations/result.json','sha256':digest(witness)}]})
+            child = bind(new, {'resume_from':parent}, {**record,'inherited':True})
+            self.assertTrue(load_reconciled_manifests(child,new,['heldout']))
+            (new / 'trust' / evidence).write_text('different trajectory')
+            with self.assertRaisesRegex(ValueError,'differs'):
+                load_reconciled_manifests(child,new,['heldout'])
+            (new / 'trust' / evidence).write_text('original native trajectory')
+            witness.write_text('different result')
+            with self.assertRaisesRegex(ValueError,'Invalid or reused'):
+                load_reconciled_manifests(child,new,['heldout'])
+
     def test_coverage_and_missing_budget(self):
         self.assertAlmostEqual(pass_at_k(1, 4, 2), .5)
         self.assertEqual(pass_at_k(1, 4, 4), 1)

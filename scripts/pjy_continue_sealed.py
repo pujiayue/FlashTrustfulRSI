@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--job-id',required=True)
     parser.add_argument('--execute',action='store_true')
     evidence=parser.add_mutually_exclusive_group()
-    evidence.add_argument('--reconcile-claude',action='store_true',help='Verify partial single-task AIME or BBEH Claude Code receipts with the native judge')
+    evidence.add_argument('--reconcile-claude',action='store_true',help='Verify partial single-task Claude Code native audit receipts')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')

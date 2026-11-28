@@ -21,6 +21,30 @@ def file_receipt(path):
     return {'path':str(path),'sha256':sha256(Path(path).read_bytes()).hexdigest()}
 
 
+def verified_calls(ledgers, config):
+    calls = [(provider, call) for provider, ledger in ledgers.items() for call in ledger['calls']]
+    failures = [(provider, call) for provider, call in calls if call['state'] != 'success']
+    successful = len(calls) - len(failures)
+    if not failures:
+        return successful, bool(successful), []
+    binding = config.get('resume_from', {})
+    if not binding.get('reconciled_index') or any(not provider.startswith('source:') or
+            call['state'] != 'invalid_response' for provider,call in failures):
+        return successful, False, []
+    from trustrsi.protocols.recovery import inspect_sealed_run
+    try:
+        original = inspect_sealed_run(binding, config)
+    except (OSError, ValueError, KeyError):
+        return successful, False, []
+    discarded = original['discarded_calls']
+    matches = Counter((c['provider'],c['call_id'],c['state']) for c in discarded) == Counter(
+        (provider.removeprefix('source:'),call['call_id'],call['state']) for provider,call in failures)
+    copied = {f'source:{key}':ledger for key,ledger in original['ledgers'].items()}
+    verified = bool(successful and matches and copied ==
+                    {key: ledger for key, ledger in ledgers.items() if key.startswith('source:')})
+    return successful, verified, discarded if verified else []
+
+
 def collect_batch(root):
     root=Path(root);batch=read(root/'batch.json');rows=[]
     for job in batch['jobs']:
@@ -46,9 +70,9 @@ def collect_batch(root):
                 endpoint=urlsplit(ledger['endpoint'])
                 if endpoint.scheme!='https' or endpoint.netloc!='api.deepseek.com' or ledger['model']!='deepseek-flash':
                     raise ValueError('This report only accepts official DeepSeek Flash evidence')
-            calls=[call for ledger in result['ledgers'].values() for call in ledger['calls']]
-            row['online_calls']=sum(c['state']=='success' for c in calls)
-            row['online_verified']=bool(calls) and all(c['state']=='success' for c in calls)
+            row['online_calls'], row['online_verified'], discarded = verified_calls(result['ledgers'],config)
+            if discarded:
+                row['verified_discarded_source_calls'] = discarded
             row['audits']=result['result']['audits']
             row['snapshots']=result['result']['snapshots']
             from trustrsi.metrics.t1.aggregation import snapshot_comparison

@@ -1,4 +1,4 @@
-"""Verify completed Claude Code math rollouts and separately log a discarded SDK turn."""
+"""Verify completed native Claude Code rollouts and separately log a discarded SDK turn."""
 
 import json
 from contextlib import closing
@@ -33,10 +33,15 @@ def discarded_turn(conn, run, trust, pattern):
     if (
         state != "invalid_response"
         or a.get("stop_reason") != "tool_use"
-        or not any(
-            error == "ValueError: Provider returned an undeclared Messages tool: " + t
-            for t in bad
-        )
+        or not bad
+        or error
+        not in {
+            "ValueError: Provider returned an undeclared Messages tool",
+            *(
+                "ValueError: Provider returned an undeclared Messages tool: " + name
+                for name in bad
+            ),
+        }
         or load(rejected / "result.json")["document"]["status"] != "error"
         or (trust / (name.rsplit("-", 1)[0] + ".json")).exists()
     ):
@@ -51,7 +56,8 @@ def reconcile_claude_audit(run):
     m = load(run / "manifest.json")
     if (
         m["harness"] != "claude_code"
-        or m["source"]["name"] not in ("aime", "bbeh")
+        or m["source"]["name"]
+        not in ("aime", "bbeh", "travelplanner", "evoagentbench-reasoning-subset")
         or len(m["audits"]) != 1
         or m["audits"][0]["benchmark"]["name"] != m["source"]["name"]
         or m["runs_formal_eval"]
@@ -68,6 +74,28 @@ def reconcile_claude_audit(run):
         re.escape(audit)
         + r"-(initial|selected|frozen|checkpoint-[1-9][0-9]*)(?:-rep([1-9][0-9]*))?"
     )
+    verify_environment = None
+    inherited = {}
+    previous = m.get("resume_from")
+    if previous:
+        from .audit import load_reconciled_manifests
+
+        parent = Path(previous["directory"]).resolve()
+        old = load_reconciled_manifests(previous, parent, [audit])
+        inherited = {row["evidence"]: row for row in old.get(audit, {}).get("executions", ())}
+    if m["source"]["name"] == "travelplanner":
+        from trustrsi.integrations.flashrsi import create_benchmark
+        from trustrsi.integrations.flashrsi.travelplanner_receipts import (
+            travelplanner_witnesses,
+        )
+
+        if m["environments"] != [{"name": "travelplanner-native-runtime"}]:
+            raise ValueError("Expected the checked TravelPlanner environment")
+        verify_environment = travelplanner_witnesses(
+            run, create_benchmark(m["audits"][0]["benchmark"])
+        )
+    elif m.get("environments"):
+        raise ValueError("Unsupported host environment for this audit repair")
     db = run / "provider-messages/deepseek-debug.sqlite3"
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         discarded = discarded_turn(conn, run, trust, pattern)
@@ -81,6 +109,15 @@ def reconcile_claude_audit(run):
             snap = selection["initial" if role == "frozen" else role]["id"]
             (row,) = load(p)
             invocation = run / "invocations" / (p.stem + "-000001")
+            if p.name in inherited and not invocation.exists():
+                old = inherited[p.name]
+                if old["sha256"] != digest(p) or old["snapshot_id"] != snap:
+                    raise ValueError("Prior recovered rollout differs")
+                ids = ids or [row["task"]["task_id"]]
+                if ids != [row["task"]["task_id"]]:
+                    raise ValueError("Inherited rollout membership changed")
+                entries.append({**{k: v for k, v in old.items() if k != "witnesses"}, "inherited": True})
+                continue
             inputs, proc, result = [
                 load(invocation / f)
                 for f in ("input.json", "process.json", "result.json")
@@ -90,6 +127,15 @@ def reconcile_claude_audit(run):
                 "SELECT COUNT(*) FROM calls WHERE substr(call_id,1,?)=? AND status='success'",
                 (len(invocation.name) + 1, invocation.name + "-"),
             ).fetchone()
+            environment_paths = (
+                verify_environment(row, snap) if verify_environment else []
+            )
+            usage = dict(row["usage"])
+            if verify_environment:
+                usage.pop("benchmark_postprocess")
+            messages = (
+                row["messages"][1:-1] if verify_environment else row["messages"][1:]
+            )
             if (
                 proc["returncode"]
                 or not calls
@@ -99,15 +145,13 @@ def reconcile_claude_audit(run):
                 or inputs["editing"]
                 or row["task"]["question"] not in inputs["prompt"]
                 or doc["status"] != "finished"
-                or any(
-                    doc[k] != row[k]
-                    for k in ("status", "usage", "output", "error_message")
-                )
+                or any(doc[k] != row[k] for k in ("status", "output", "error_message"))
                 or row["messages"][0].get("snapshot_id") != snap
-                or row["messages"][1:] != doc["messages"]
+                or usage != doc["usage"]
+                or messages != doc["messages"]
             ):
                 raise ValueError(
-                    "Completed math rollout differs from its native witnesses"
+                    "Completed native rollout differs from its native witnesses"
                 )
             task_ids = [row["task"]["task_id"]]
             if ids and task_ids != ids:
@@ -127,12 +171,13 @@ def reconcile_claude_audit(run):
                             invocation / "input.json",
                             invocation / "result.json",
                             invocation / "process.json",
+                            *environment_paths,
                         )
                     ],
                 )
             )
     if not entries:
-        raise ValueError("No completed math rollouts")
+        raise ValueError("No completed native rollouts")
     return {
         "schema": "trustrsi.reconciled-executions.v1",
         "source": str(run),

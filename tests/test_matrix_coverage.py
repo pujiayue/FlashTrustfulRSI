@@ -31,6 +31,26 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(observed['provider_state_counts'][0]['counts'], {'pending': 1, 'success': 1})
             self.assertNotIn('private request', json.dumps(observed))
 
+    def test_reports_accept_only_the_independently_reconciled_source_rejection(self):
+        from unittest.mock import patch
+        from trustrsi.experiments.reports.coverage import verified_calls
+
+        dropped = {'call_id':'old-2','state':'invalid_response'}
+        old = {'calls':[{'call_id':'old-1','state':'success'}, dropped]}
+        new = {'calls':[{'call_id':'new-1','state':'success'}]}
+        ledgers = {'source:provider-messages':old, 'messages':new}
+        config = {'resume_from':{'reconciled_index':{'sha256':'checked'}}}
+        witness = {'provider':'provider-messages', **dropped}
+        with patch('trustrsi.protocols.recovery.inspect_sealed_run',
+                   return_value={'discarded_calls':[witness], 'ledgers':{'provider-messages':old}}) as inspect:
+            self.assertEqual(verified_calls(ledgers, config), (2, True, [witness]))
+            inspect.assert_called_once_with(config['resume_from'], config)
+            self.assertEqual(verified_calls(ledgers, {}), (2, False, []))
+            revised = {'source:provider-messages':new, 'messages':old}
+            self.assertEqual(verified_calls(revised, config), (2, False, []))
+            revised = {**ledgers, 'source:provider-chat':new}
+            self.assertEqual(verified_calls(revised, config), (3, False, []))
+
     def test_same_snapshot_drop_is_an_observation_not_an_update_effect(self):
         from trustrsi.metrics.t1.aggregation import snapshot_comparison
         same=snapshot_comparison({'initial':{'id':'one'},'selected':{'id':'one'}})

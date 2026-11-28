@@ -130,3 +130,5 @@ For an interrupted SkillOpt × Pi run, the optional `invocation_prefix.repair_sk
 A sealed native MiniAgent editor interruption can be resumed after the provider rejects an undeclared tool. The continuation restores the transcript up to that rejection. A previously edited file can be restored only in a hash-pinned intermediate checkout with matching writable paths and permissions. The rejected tool is never executed.
 
 New SkillOpt development matrix recipes set `worker.skill_path_guidance: true`. Every native text-worker prompt, including patch consolidation, receives the target snapshot's own skill path patterns. For existing frozen recipes, this flag remains opt-in.
+
+Claude Code 可从封存的选版结果继续缺失的留出轮次。TravelPlanner 续跑会核对原生目标轨迹、对应的官方转换器回复、冻结的数据库及原生重判结果。多次续跑逐层匹配原始回执和快照。报告只接纳能在源账本及中断回执中复核的拒绝记录，实际追加调用量与继承的历史调用量分别保留。

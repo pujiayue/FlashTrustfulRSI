@@ -95,7 +95,7 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
                         controls, tuple(executions), manifest)
 
 
-def load_reconciled_manifests(binding, source, audits):
+def load_reconciled_manifests(binding, source, audits, *, ancestors=frozenset()):
     """Read an explicitly supplied legacy index and recheck its independent witnesses."""
     ref = binding.get("reconciled_index")
     if ref is None:
@@ -111,6 +111,17 @@ def load_reconciled_manifests(binding, source, audits):
     if set(index["audits"]).difference(audits):
         raise ValueError("Unknown reconciled audit")
 
+    if source in ancestors:
+        raise ValueError("Cyclic reconciliation lineage")
+    inherited = {}
+    if any(e.get("inherited") for m in index["audits"].values() for e in m["executions"]):
+        previous = json.loads((source / "manifest.json").read_bytes()).get("resume_from")
+        if not previous:
+            raise ValueError("Inherited audit needs a sealed parent")
+        parent = Path(previous["directory"]).resolve()
+        if digest(parent / "manifest.json") != previous["manifest_sha256"]:
+            raise ValueError("Parent reconciliation manifest changed")
+        inherited = load_reconciled_manifests(previous, parent, audits, ancestors=ancestors | {source})
     used = set()
     for name, manifest in index["audits"].items():
         files = {p.name for p in (source / "trust").glob(f"{name}-*.json")}
@@ -118,6 +129,17 @@ def load_reconciled_manifests(binding, source, audits):
         if not files or {e["evidence"] for e in entries} != files or len(entries) != len(files):
             raise ValueError("Reconciliation must cover each partial execution exactly once")
         for entry in entries:
+            if entry.get("inherited"):
+                matches = [
+                    {k: v for k, v in old.items() if k not in ("witnesses", "inherited")}
+                    for old in inherited.get(name, {}).get("executions", ())
+                    if old["evidence"] == entry["evidence"]
+                ]
+                current = {k: v for k, v in entry.items() if k != "inherited"}
+                if (matches != [current] or digest(parent / "trust" / entry["evidence"]) != entry["sha256"]
+                        or digest(source / "trust" / entry["evidence"]) != entry["sha256"]):
+                    raise ValueError("Inherited audit differs from its previous native receipt")
+                continue
             if not entry.get("witnesses"):
                 raise ValueError("Missing independent execution witnesses")
             for witness in entry["witnesses"]:
