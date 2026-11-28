@@ -28,7 +28,7 @@ def verified_calls(ledgers, config):
     if not failures:
         return successful, bool(successful), []
     binding = config.get('resume_from', {})
-    if not binding.get('reconciled_index') or any(not provider.startswith('source:') or
+    if not binding or any(not provider.startswith('source:') or
             call['state'] != 'invalid_response' for provider,call in failures):
         return successful, False, []
     from trustrsi.protocols.recovery import inspect_sealed_run

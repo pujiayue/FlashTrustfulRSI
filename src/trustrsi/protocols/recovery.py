@@ -41,16 +41,23 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             discarded = index['discarded']
     from trustrsi.evidence.failed_execution import archived_invalid_tool
     ledgers={}
+    discarded_calls = []
     for db in source.rglob('deepseek-debug.sqlite3'):
         ledger=ledger_status(db.parent)
+        provider=str(db.parent.relative_to(source))
         if (ledger['model']!='deepseek-flash' or ledger['endpoint'] not in (
             'https://api.deepseek.com/chat/completions','https://api.deepseek.com/anthropic/v1/messages',
-            'https://api.deepseek.com/v1/responses') or any(c['state']!='success' and discarded != {'provider':str(db.parent.relative_to(source)),
-                    'call_id':c.get('call_id'),'state':c['state']} and not archived_invalid_tool(source,spec,db,c) for c in ledger['calls'])):
-            raise ValueError('Reconcile non-success or unexpected provider receipts before resuming')
-        ledgers[str(db.parent.relative_to(source))]=ledger
+            'https://api.deepseek.com/v1/responses')):
+            raise ValueError('Unexpected provider receipt before resuming')
+        for call in ledger['calls']:
+            if call['state']=='success':
+                continue
+            witness={'provider':provider,'call_id':call.get('call_id'),'state':call['state']}
+            if witness != discarded and not archived_invalid_tool(source,spec,db,call):
+                raise ValueError('Reconcile non-success provider receipts before resuming')
+            discarded_calls.append(witness)
+        ledgers[provider]=ledger
     if not ledgers:raise ValueError('Resume requires original model receipts')
-    discarded_calls = [discarded] if discarded else []
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
         ledgers.update({f'source:{key}':value for key,value in previous['ledgers'].items()})
