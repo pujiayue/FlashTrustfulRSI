@@ -49,13 +49,17 @@ def collect_batch(root):
     root=Path(root);batch=read(root/'batch.json');rows=[]
     for job in batch['jobs']:
         run=root/'runs'/job['job_id'];receipt=root/(job['job_id']+'.receipt.json')
+        launcher = read(receipt) if receipt.is_file() else {}
         state=read(run/'status.json') if (run/'status.json').exists() else {'status':'not_started'}
-        if state['status']=='not_started' and receipt.exists() and read(receipt).get('preflight_exit'):
+        if state['status']=='not_started' and launcher.get('preflight_exit'):
             state={'status':'preflight_failed','reason':(root/(job['job_id']+'.preflight.log')).read_text()}
-        if state['status']=='not_started' and receipt.exists() and read(receipt).get('exit_code'):
+        if state['status']=='not_started' and launcher.get('exit_code'):
             state={'status':'failed','reason':(root/(job['job_id']+'.log')).read_text()}
         row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0,
              'online_verified':False}
+        if state['status']=='not_started' and not run.exists() and (
+                launcher.get('preflight_exit') == 0 and launcher.get('executed') is False):
+            row['preflight_ready'] = True
         result_path=run/'result.json'
         if result_path.exists():
             result=read(result_path);row['evidence'].append(file_receipt(result_path))
@@ -117,7 +121,9 @@ def grid(inventory, attempts, extra_benchmarks=()):
         transfer=[a for a in matches if a['source_benchmark']!=benchmark and benchmark in a['audit_benchmarks']]
         completed=[a for a in source if a['state']['status']=='completed' and a.get('online_verified')
                    and not a.get('frozen_evaluation_only')]
-        failed=[a for a in source if a['state']['status'] in ('failed','preflight_failed','incomplete','invalid')]
+        ready = any(a.get('preflight_ready') for a in source)
+        failed = any(a['state']['status'] in ('failed', 'incomplete', 'invalid')
+                     or (a['state']['status']=='preflight_failed' and not ready) for a in source)
         incompatible=[a for a in source if a['state']['status']=='preflight_failed' and 'unsupported components: skill' in a['state'].get('reason','')]
         running=[a for a in source if a['state']['status']=='running']
         cells.append({'algorithm':method,'benchmark':benchmark,'harness':harness,

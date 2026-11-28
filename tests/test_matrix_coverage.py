@@ -2,6 +2,17 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_corrected_preflight_remains_waiting_until_its_first_online_run(self):
+        inventory = {'algorithms': ['ace'], 'benchmarks': ['widesearch'], 'harnesses': ['pi']}
+        recipe = {'algorithm': 'ace', 'harness': 'pi', 'source_benchmark': 'widesearch',
+                  'audit_benchmarks': ['widesearch'], 'batch': 'wave'}
+        rejected = {**recipe, 'job_id': 'rejected', 'state': {'status': 'preflight_failed'}}
+        waiting = {**recipe, 'job_id': 'ready', 'state': {'status': 'not_started'}, 'preflight_ready': True}
+        failed = {**recipe, 'job_id': 'failed', 'state': {'status': 'failed'}}
+        self.assertEqual(grid(inventory, [rejected])[0]['status'], 'needs_fix')
+        self.assertEqual(grid(inventory, [rejected, waiting])[0]['status'], 'not_verified')
+        self.assertEqual(grid(inventory, [rejected, failed, waiting])[0]['status'], 'needs_fix')
+
     def test_failed_run_preserves_official_usage_without_certifying_cell(self):
         import json
         from pathlib import Path
