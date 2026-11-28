@@ -291,19 +291,27 @@ class TravelPlannerSourcePrefix(InvocationPrefix):
         run = Path(binding["directory"]).resolve()
         path = run / "manifest.json"
         original = _read(path)
+        editor = binding["editor_rejection"]
         if (
             digest(path) != binding["manifest_sha256"]
             or original["source"]["name"] != "travelplanner"
             or original.get("environments")
             != [{"name": "travelplanner-native-runtime"}]
-            or original["algorithm"]["name"] != "modular_rsi"
+            or original["algorithm"]["name"] not in ("modular_rsi", "arbor")
             or original["harness"]
             not in ("openclaw", "opencode", "miniagent", "hermes")
-            or not re.fullmatch(r"worker-[0-9]{6}", binding["editor_rejection"])
+            or not re.fullmatch(r"worker-[0-9]{6}", editor)
         ):
             raise ValueError(
-                "Expected a frozen TravelPlanner ModularRSI editor interruption"
+                "Expected a frozen TravelPlanner native editor interruption"
             )
+        if original["algorithm"]["name"] == "arbor":
+            terminal = _read(run / "invocations" / editor / "input.json")
+            if (
+                original["harness"] != "openclaw" or binding.get("extension")
+                or not terminal["editing"] or not terminal["prompt"].startswith("[Arbor: execute]")
+            ):
+                raise ValueError("Expected a native Arbor execution worker")
         self.archived = _GradedEpisodes(run, recipe)
         self.compact_new_edits = bool(
             binding.get("extension", {}).get("compact_new_edits")
