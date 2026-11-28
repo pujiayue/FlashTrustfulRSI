@@ -2,9 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-
-from flashrsi.core import Task
 
 from trustrsi.protocols.holdout import validate_holdout
 
@@ -18,7 +17,7 @@ class TauRetailHoldoutTests(unittest.TestCase):
                 row = {'id': case_id, 'user_scenario': {'instructions': user}}
                 path = folder / 'tasks.json'
                 path.write_text(json.dumps([row]))
-                return Task(task_id=case_id, question='Shared retail policy', env=str(folder), metadata={
+                return SimpleNamespace(task_id=case_id, question='Shared retail policy', env=str(folder), metadata={
                     'domain': 'retail', 'native_task_id': case_id, 'task_path': 'tasks.json',
                     'task_file_checksum': hashlib.sha256(path.read_bytes()).hexdigest(),
                     'task_checksum': hashlib.sha256(json.dumps(

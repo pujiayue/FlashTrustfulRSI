@@ -1,6 +1,7 @@
+import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
@@ -13,9 +14,13 @@ class WebResearchTests(unittest.TestCase):
         tools = PublicSearchTools(task)
         hit = {"url": "https://example.org/museum", "snippet": "Museum opened in 1970"}
         args = {"name": "read_result", "arguments": {"url": hit["url"]}}
+        reader = Mock(return_value={"content": "museum"})
         with (
             patch("trustrsi.integrations.flashrsi.runtime.public_search.search_results", return_value=[hit]),
-            patch("flashrsi.integrations._browsecomp_web.read", return_value={"content": "museum"}) as reader,
+            patch.dict(
+                sys.modules,
+                {"flashrsi.integrations._browsecomp_web": SimpleNamespace(read=reader)},
+            ),
         ):
             self.assertIn("error", tools.call(args))
             reader.assert_not_called()
