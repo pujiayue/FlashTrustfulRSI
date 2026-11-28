@@ -96,7 +96,7 @@ ModularRSI 的 `worker.output_format: modular_json_envelope` 允许分析或审�
 
 其他 WorkBench Harness 可以独立选用 `tool_catalog: typed`，用各自的工具接口浏览同一套原生参数目录。每个 Harness 仍需按真实运行验收。当前 Claude Code 的 ACE、OPRO 两格已通过，其他以组合报告为准。
 
-`livemathbench-native-runtime` 使用 FlashRSI 原生问题、答案提取、裁判提示和 G-Pass 判分。运行器把 DeepSeek Flash 裁判放到独立的 `provider-judge/` 账本，裁判请求使用同一个官方 API 和项目总预算。它只收到题目、参考答案和候选作答，模型上下文之间相互独立。开发配方每个任务采样两次，以两次均正确的 `G-Pass@2_1.0` 为二元主分。它同时保留原生准确率和各阈值分数。作者的裁判模型和正式采样次数与该开发配方不同。
+`livemathbench-native-runtime` 使用 FlashRSI 原生问题、答案提取、裁判提示和 G-Pass 判分。运行器把 DeepSeek Flash 裁判放到独立的 `provider-judge/` 账本，裁判请求使用同一个官方 API 和项目总预算。它只收到题目、参考答案和候选作答，模型上下文之间相互独立。开发配方每个任务采样两次，以两次均正确的 `G-Pass@2_1.0` 为二元主分。它同时保留原生准确率和各阈值分数。作者的裁判模型和正式采样次数与该开发配方不同。 裁判达到输出限额时，保留原生答题轨迹和失败裁判回执。单条裁判补验可沿用题目、快照、参考答案和原作答。完整组合通过仍需核对全部留出轮次。
 
 `bfcl-native-runtime` 复用固定的 BFCL Base 多轮对话、工具和原生回放评分。每次运行启动单独的无网络、非 root、只读根容器。Agent 只收到当前轮次和工具返回，宿主单独保存未来轮次的释放和评分证据。可显式设置 `finish_on_final: true`：原生 Harness 正常结束当前轮时，宿主用原生 `finish_turn` 释放下一轮并记录交接，再调用同一快照。执行动作仍由模型给出，判分以实际状态和完整对话回放为准。
 
