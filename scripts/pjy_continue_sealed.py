@@ -26,6 +26,8 @@ def main():
     evidence.add_argument('--reconcile-tau',action='store_true',help='Verify an already completed native τ audit before retrying a rejected tool turn')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     evidence.add_argument('--livemath-judge',type=Path,help='Verified host-only judge retry directory for a partial LiveMathBench holdout')
+    evidence.add_argument('--reconcile-retail-judge',action='store_true',
+                          help='Replay a Retail holdout with a witnessed single-criterion judge envelope error')
     evidence.add_argument('--appworld-turn-limit', type=int,
                           help='Reuse a witnessed AppWorld OPRO baseline and retry the interrupted candidate with this turn limit')
     evidence.add_argument('--appworld-audit-turn-limit', type=int,
@@ -109,7 +111,7 @@ def main():
         write_json(args.reconciled_index,index_record)
     complete_audits=[]
     if args.first_tool_cpu_seconds is not None:
-        if args.reconciled_index or args.interrupted_continuation or args.livemath_judge or args.codex_call_limit is not None:
+        if args.reconciled_index or args.interrupted_continuation or args.livemath_judge or args.codex_call_limit is not None or args.reconcile_retail_judge:
             parser.error('First tool recovery cannot be combined with other recovery options')
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
@@ -129,9 +131,11 @@ def main():
             judge=args.livemath_judge.resolve()
             spec['resume_from']['livemath_judge']={'directory':str(judge),
                 'result_sha256':sha256((judge/'result.json').read_bytes()).hexdigest()}
+        if args.reconcile_retail_judge:
+            spec['resume_from']['reconcile_retail_judge'] = True
         complete_audits=inspect_sealed_run(spec['resume_from'],spec)['complete']
     else:
-        if args.reconciled_index or args.livemath_judge:
+        if args.reconciled_index or args.livemath_judge or args.reconcile_retail_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
         if args.codex_reconstruction is not None:
