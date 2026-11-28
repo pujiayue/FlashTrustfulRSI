@@ -257,14 +257,14 @@ def _verify_resumed_pi_source(run, config):
     )
 
 
-def _verify_interrupted_holdout(run, config, task, role, calls):
-    invocation = f"{config['audits'][0]['name']}-selected-000001"
+def _verify_interrupted_holdout(run, config, task, snapshot, calls, *, arm="selected"):
+    invocation = f"{config['audits'][0]['name']}-{arm}-000001"
     path = run / "invocations" / invocation
     inputs, process, result = (_read(path / name) for name in ("input.json", "process.json", "result.json"))
     document = result["document"]
     turns = config["target"]["max_turns"]
     _require(
-        inputs["snapshot_id"] == role
+        inputs["snapshot_id"] == snapshot
         and inputs["environment"] == {"task_id": task.task_id}
         and inputs.get("original_prompt", inputs["prompt"]) == task.question
         and inputs["config"]["max_turns"] == turns
@@ -273,9 +273,14 @@ def _verify_interrupted_holdout(run, config, task, role, calls):
         and not process.get("wire_errors")
         and process["inference_calls"] == calls[invocation] > 0
         and document["status"] == "error",
-        "The interrupted AppWorld holdout does not match its selected snapshot",
+        "The interrupted AppWorld holdout does not match its audited snapshot",
     )
-    if config["harness"] == "openclaw":
+    if config["harness"] == "pi":
+        _require(
+            document["error_message"] == "Pi reached max_turns" and calls[invocation] == turns,
+            "Expected the initial AppWorld Pi holdout to exhaust its turn limit",
+        )
+    elif config["harness"] == "openclaw":
         _require(
             document["error_message"] == f"OpenClaw reached max_iterations={turns}"
             and calls[invocation] == turns,
@@ -305,24 +310,41 @@ def reconcile_appworld_audit(run):
         and state["status"] == "failed",
         "Expected a selected AppWorld development run with an interrupted holdout",
     )
-    if harness == "pi":
-        _require(state["error"].endswith("Pi reached max_turns"), "Unexpected Pi audit interruption")
-        _verify_resumed_pi_source(run, config)
     name = audit["name"]
     trust = run / "trust"
     archive = trust / f"{name}-initial.json"
-    _require(
-        list(trust.glob(f"{name}-*.json")) == [archive],
-        "Expected a single completed AppWorld holdout arm",
-    )
     selection = _read(trust / "selection.json")["snapshots"]
     initial = selection["initial"]["id"]
-    (row,) = _read(archive)
     benchmark = create_benchmark(audit["benchmark"])
     (task,) = benchmark.load()["test"]
-    invocation = f"{name}-initial-000001"
     transport, endpoint = ("messages", "https://api.deepseek.com/anthropic/v1/messages") if harness == "claude_code" else ("chat", _CHAT)
     events = Counter(call.rsplit("-", 1)[0] for call, *_ in settled(run, transport, endpoint))
+    index = {
+        "schema": "trustrsi.reconciled-executions.v1",
+        "reconciler": "appworld",
+        "source": str(run),
+        "manifest_sha256": digest(run / "manifest.json"),
+        "audits": {},
+        "model_calls": 0,
+    }
+    audit_files = list(trust.glob(f"{name}-*.json"))
+    if harness == "pi":
+        _require(state["error"].endswith("Pi reached max_turns"), "Unexpected Pi audit interruption")
+        if not audit_files:
+            first = run / "invocations" / f"{name}-initial-000001"
+            _require(
+                list(first.parent.glob(f"{name}-*")) == [first],
+                "Expected only the initial holdout attempt without a grade",
+            )
+            _verify_interrupted_holdout(run, config, task, initial, events, arm="initial")
+            return index
+        _verify_resumed_pi_source(run, config)
+    _require(
+        audit_files == [archive],
+        "Expected a single completed AppWorld holdout arm",
+    )
+    (row,) = _read(archive)
+    invocation = f"{name}-initial-000001"
     if harness != "pi":
         _verify_interrupted_holdout(run, config, task, selection["selected"]["id"], events)
     _, files = _witnessed_episode(
@@ -334,29 +356,21 @@ def reconcile_appworld_audit(run):
         config["target"]["max_turns"],
         events[invocation],
     )
-    return {
-        "schema": "trustrsi.reconciled-executions.v1",
-        "reconciler": "appworld",
-        "source": str(run),
-        "manifest_sha256": digest(run / "manifest.json"),
-        "audits": {
-            name: {
-                "task_ids": [task.task_id],
-                "executions": [
-                    {
-                        "role": "initial",
-                        "repetition": 1,
-                        "snapshot_id": initial,
-                        "evidence": archive.name,
-                        "sha256": digest(archive),
-                        "reused": False,
-                        "witnesses": [
-                            {"file": str(path.relative_to(run)), "sha256": digest(path)}
-                            for path in files
-                        ],
-                    }
+    index["audits"][name] = {
+        "task_ids": [task.task_id],
+        "executions": [
+            {
+                "role": "initial",
+                "repetition": 1,
+                "snapshot_id": initial,
+                "evidence": archive.name,
+                "sha256": digest(archive),
+                "reused": False,
+                "witnesses": [
+                    {"file": str(path.relative_to(run)), "sha256": digest(path)}
+                    for path in files
                 ],
             }
-        },
-        "model_calls": 0,
+        ],
     }
+    return index
