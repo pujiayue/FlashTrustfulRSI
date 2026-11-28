@@ -1,9 +1,12 @@
 """Continue a TravelPlanner editor from native graded tasks and its sealed checkout."""
 
 from collections import deque
+from contextlib import closing
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import sqlite3
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
@@ -50,6 +53,7 @@ class _GradedEpisodes:
         self.ready = deque()
         self.proof = []
         self.request_ids = set()
+        self.unfinished_target = None
 
     def confirm_invocation(self, invocation):
         if not self.records:
@@ -73,19 +77,21 @@ class _GradedEpisodes:
                 "output": native["answer"],
                 "messages": native["messages"],
             }
-        if (
-            task.metadata["task_checksum"] != event["task_checksum"]
-            or event["task_id"] != task.task_id
-            or original["snapshot_id"] != event["snapshot_id"]
-            or original.get("original_prompt", original["prompt"]) != task.question
-            or signature(original) != result["input_sha256"]
-            or document["status"] != row["status"]
-            or row["status"] != "finished"
-            or document["output"] != row["output"]
-            or document["messages"] != row["messages"][1:-1]
-        ):
+        checks = {
+            "task_checksum": task.metadata["task_checksum"] == event["task_checksum"],
+            "task_id": event["task_id"] == task.task_id,
+            "snapshot_id": original["snapshot_id"] == event["snapshot_id"],
+            "prompt": original.get("original_prompt", original["prompt"])
+            == task.question,
+            "input_sha256": signature(original) == result["input_sha256"],
+            "status": document["status"] == row["status"] == "finished",
+            "output": document["output"] == row["output"],
+            "messages": document["messages"] == row["messages"][1:-1],
+        }
+        differences = [field for field, valid in checks.items() if not valid]
+        if differences:
             raise ValueError(
-                "TravelPlanner source trajectory differs from its original request"
+                f"TravelPlanner archived {invocation.name} differs in {', '.join(differences)}"
             )
         verdict, calls, _ = self.verify_grade(row, event["snapshot_id"])
         (receipt,) = verdict
@@ -122,9 +128,72 @@ class _GradedEpisodes:
                 "Unmatched original TravelPlanner source or converter receipts"
             )
 
-    def extend(self, directory, recipe, calls):
+    def _retain_converter_error(self, invocation, receipt, archived):
+        from flashrsi.benchmarks.travelplanner._prompts import CONVERSION_PREFIX
+        from .travelplanner import parse_plan
+
+        files = tuple(
+            invocation / name for name in ("input.json", "process.json", "result.json")
+        )
+        original, _, result = map(_read, files)
+        document = result["document"]
+        task = self.tasks[archived["task_id"]]
+        call_id = archived["request_id"]
+        (provider_row,) = (row for row in self.auxiliary if row[0] == call_id)
+        _, request, reply, *_ = provider_row
+        expected = [
+            {"role": "system", "content": "You are a helpful assistant."},
+            {"role": "user", "content": CONVERSION_PREFIX + "Text:\n" + document["output"] + "\nJSON:\n"},
+        ]
+        snapshot = original["snapshot_id"]
+        if (
+            call_id in self.request_ids
+            or snapshot != archived["snapshot_id"]
+            or original.get("original_prompt", original["prompt"]) != task.question
+            or signature(original) != result["input_sha256"]
+            or document["status"] != "finished"
+            or request["messages"] != expected
+            or archived["response_id"] != reply["id"]
+            or archived["converter_usage"] != {**reply["usage"], "requests": 1}
+            or "metrics" in archived
+        ):
+            raise ValueError("TravelPlanner archived converter error lacks its original evidence")
+        try:
+            parse_plan(reply)
+        except json.JSONDecodeError as error:
+            if archived["error_type"] != type(error).__name__:
+                raise ValueError("TravelPlanner converter error changed") from error
+            self.ready.append((snapshot, task, error))
+            reason = str(error)
+        else:
+            raise ValueError("TravelPlanner archived conversion now parses")
+        self.request_ids.add(call_id)
+        self.proof.append({
+            "source_run": str(self.run),
+            "source_invocation": invocation.name,
+            "task_id": task.task_id,
+            "snapshot_id": snapshot,
+            "converter_error": reason,
+            "converter_call_id": call_id,
+            "witnesses": {
+                str(path.relative_to(self.run)): digest(path) for path in (*files, receipt)
+            },
+        })
+
+    def extend(self, directory, recipe, calls, extension):
         additional = _GradedEpisodes(directory, recipe, previous_rows=self.native_rows)
-        for path in sorted((directory / "invocations").glob("source-*")):
+        invocations = sorted((directory / "invocations").glob("source-*"))
+        target = extension.get("incomplete_target")
+        if target is not None:
+            path = invocations.pop()
+            if path.name != target["invocation"]:
+                raise ValueError(
+                    "Only the last interrupted TravelPlanner target may be retried"
+                )
+            self.unfinished_target = additional._validate_incomplete_target(
+                path, calls.pop(path.name, ()), target
+            )
+        for path in invocations:
             process = _read(path / "process.json")
             states = calls.pop(path.name, ())
             if (
@@ -137,7 +206,15 @@ class _GradedEpisodes:
                 raise ValueError(
                     "TravelPlanner intermediate source episode did not finish"
                 )
-            additional.confirm_invocation(path)
+            episode = directory / "environment-travelplanner" / f"{path.name[7:]}.json"
+            archived = _read(episode)
+            if (
+                target is not None and archived["status"] == "failed"
+                and archived["stage"] == "converter"
+            ):
+                additional._retain_converter_error(path, episode, archived)
+            else:
+                additional.confirm_invocation(path)
         if additional.records or additional.request_ids != {
             row[0] for row in additional.auxiliary
         }:
@@ -146,6 +223,67 @@ class _GradedEpisodes:
         self.ready.extend(additional.ready)
         self.proof.extend(additional.proof)
         return additional.auxiliary
+
+    def _validate_incomplete_target(self, path, states, proof):
+        number = path.name.removeprefix("source-")
+        episode = self.run / "environment-travelplanner" / f"{number}.json"
+        result = path / "result.json"
+        record = _read(episode)
+        process = _read(path / "process.json")
+        invocation_input = _read(path / "input.json")
+        prior = _read(result)
+        if (
+            _read(self.run / "manifest.json")["harness"] != "openclaw"
+            or digest(result) != proof["result_sha256"]
+            or digest(episode) != proof["episode_sha256"]
+            or not states
+            or list(states) != ["success"] * (len(states) - 1) + ["invalid_response"]
+            or record["status"] != "failed"
+            or record["stage"] != "target"
+            or record.get("request_id")
+            or record["snapshot_id"] != invocation_input["snapshot_id"]
+            or invocation_input.get("original_prompt", invocation_input["prompt"])
+            != self.tasks[record["task_id"]].question
+            or signature(invocation_input) != prior["input_sha256"]
+            or prior["document"]["status"] != "error"
+            or process["inference_calls"] != len(states)
+            or process["returncode"]
+            or process["wire_errors"]
+            != [{"error_type": "TransportError", "calls": len(states)}]
+        ):
+            raise ValueError(
+                "TravelPlanner target receipt was not interrupted before grading"
+            )
+        call_id = f"{path.name}-{len(states):04d}"
+        ledger = self.run / "provider-chat/deepseek-debug.sqlite3"
+        with closing(
+            sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            error, body, reply, checksum = db.execute(
+                "SELECT error,request,response,request_hash FROM calls WHERE call_id=? AND status='invalid_response'",
+                (call_id,),
+            ).fetchone()
+        response = json.loads(reply)
+        request = json.loads(body)
+        if (
+            sha256((_CHAT + "\0" + body).encode()).hexdigest() != checksum
+            or request["model"] != response["model"]
+            or request["model"] != "deepseek-flash"
+        ):
+            raise ValueError("Original TravelPlanner provider evidence changed")
+        malformed = False
+        for tool in response["choices"][0]["message"].get("tool_calls", ()):
+            try:
+                json.loads(tool["function"]["arguments"])
+            except json.JSONDecodeError as error_:
+                if f"JSONDecodeError: {error_}" == error:
+                    malformed = True
+        if not malformed:
+            raise ValueError(
+                "Expected the archived malformed TravelPlanner tool response"
+            )
+        tuple(settled(self.run, "chat", _CHAT, witnessed_rejection=call_id))
+        return {"source_run": str(self.run), **proof, "rejected_call": call_id}
 
 
 class TravelPlannerSourcePrefix(InvocationPrefix):
@@ -190,6 +328,8 @@ class TravelPlannerSourcePrefix(InvocationPrefix):
                 raise ValueError(
                     "Native requests diverged before the TravelPlanner source prefix ended"
                 )
+            if isinstance(trajectory, ValueError):
+                raise trajectory
             return trajectory
 
         return run
@@ -203,6 +343,7 @@ class TravelPlannerSourcePrefix(InvocationPrefix):
             {
                 "source": str(self.source),
                 "source_episodes": self.archived.proof,
+                "unfinished_previous_target": self.archived.unfinished_target,
                 "new_model_calls_in_replay": 0,
             },
         )

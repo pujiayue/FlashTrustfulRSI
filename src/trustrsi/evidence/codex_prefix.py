@@ -25,6 +25,11 @@ class CodexSourcePrefix(InvocationPrefix):
         original = self.source/'manifest.json'
         old = read(original)
         stopped = read(self.source/'status.json')
+        recovered_modular = (
+            "reconstruction" in binding and old["algorithm"]["name"] == "modular_rsi"
+            and old["worker"]["type"] == "miniagent"
+            and old["worker"].get("output_format") == "modular_json_envelope"
+        )
         retry = binding.get('call_limit_retry')
         if retry is not None:
             require(type(retry) is int and 128 < retry <= 256 and 'reconstruction' not in binding
@@ -35,7 +40,8 @@ class CodexSourcePrefix(InvocationPrefix):
                     'Expected a terminal preselection Codex math run')
         require(digest(original) == binding['manifest_sha256'] and not old['runs_formal_eval']
                 and old['scope'] == 'development_only' and not old.get('environments')
-                and old['source']['name'] == 'aime' and old['harness'] == 'codex' and old['worker']['type'] == 'llm'
+                and old['source']['name'] == 'aime' and old['harness'] == 'codex'
+                and (old['worker']['type'] == 'llm' or recovered_modular)
                 and old['upstream_commit'] == upstream and old['image'] == image
                 and not (self.source/'trust/selection.json').exists()
                 and stopped['status'] == 'failed',
@@ -50,6 +56,8 @@ class CodexSourcePrefix(InvocationPrefix):
         self.recovered_name = None
         self.recovery = None
         self.call_limits = {}
+        self.legacy_modular_contract = False
+        self.original_error = stopped["error"]
         if retry is None:
             self._load_reconstruction(binding)
         else:
@@ -57,6 +65,11 @@ class CodexSourcePrefix(InvocationPrefix):
             require(bool(invocations), 'Missing terminal Codex invocation')
             self.call_limits[invocations[-1].name] = retry
         self._load_prefix()
+        if recovered_modular:
+            require(
+                self.recovered_name == "source-000001" and len(self.pending) == 1
+                and not self.worker_calls, "The recovered ModularRSI run must precede worker execution",
+            )
 
     def _load_reconstruction(self, binding):
         self.recovery = Path(binding['reconstruction']).resolve()

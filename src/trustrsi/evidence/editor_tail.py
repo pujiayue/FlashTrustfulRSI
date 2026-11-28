@@ -339,7 +339,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     calls = {}
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
-    auxiliary = archived_source.extend(run, recipe, calls) if archived_source is not None else ()
+    auxiliary = archived_source.extend(run, recipe, calls, extension) if archived_source is not None else ()
     inherited = set()
     original_names = set(prefix.pending)
     for p in sorted((run / "invocations").iterdir()):
@@ -461,7 +461,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     if (
         calls
         or inherited != original_names
-        or len(prefix.tails) != (0 if duplicate_reply else 1)
+        or len(prefix.tails) != (0 if duplicate_reply or extension.get("incomplete_target") else 1)
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")
     if hasattr(prefix, 'usage'):

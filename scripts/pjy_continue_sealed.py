@@ -38,6 +38,8 @@ def main():
                           help='Reuse completed Banking source episodes and their worker replies')
     evidence.add_argument('--travelplanner-editor', metavar='INVOCATION',
                           help='Reuse graded TravelPlanner source episodes and continue a rejected editor tool turn')
+    evidence.add_argument('--codex-reconstruction',type=Path,
+                          help='Verified offline restoration of the interrupted Codex source trajectory')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--withhold-full-file-write',action='store_true',
@@ -48,6 +50,8 @@ def main():
                         help='Use short edits when a new TravelPlanner checkout contains large files')
     parser.add_argument('--normalize-duplicate-reply',action='store_true',
                         help='Resume a witnessed identical JSON repetition in a completed TravelPlanner worker reply')
+    parser.add_argument('--unfinished-travelplanner-target',metavar='INVOCATION',
+                        help='Resume the last target invocation that failed before native TravelPlanner grading')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
     parser.add_argument('--codex-call-limit', type=int,
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
@@ -56,6 +60,10 @@ def main():
         parser.error('TravelPlanner continuation requires a native worker invocation ID')
     if args.withhold_full_file_write and (args.travelplanner_editor is None or not args.interrupted_continuation):
         parser.error('A sealed TravelPlanner editor continuation is required to narrow the tool schema')
+    if args.codex_reconstruction is not None and (
+        args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
+    ):
+        parser.error('Use one Codex source continuation')
     if args.extension_editor is not None and (
         not args.travelplanner_editor or not args.interrupted_continuation
         or not re.fullmatch(r'worker-[0-9]{6}', args.extension_editor)
@@ -63,6 +71,12 @@ def main():
         parser.error('A native editor invocation ID and the sealed TravelPlanner stages are required')
     if args.normalize_duplicate_reply and not args.extension_editor:
         parser.error('Specify the already sealed worker reply to verify')
+    if args.unfinished_travelplanner_target is not None and (
+        not args.travelplanner_editor or not args.interrupted_continuation
+        or not re.fullmatch(r'source-[0-9]{6}', args.unfinished_travelplanner_target)
+        or args.extension_editor or args.withhold_full_file_write or args.normalize_duplicate_reply
+    ):
+        parser.error('An unfinished target requires a sealed TravelPlanner continuation and target invocation ID')
     if args.compact_new_edits and not (args.withhold_full_file_write or args.normalize_duplicate_reply):
         parser.error('Compact new edits require evidence of a truncated full-file edit')
     environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
@@ -100,7 +114,7 @@ def main():
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
     elif (source/'trust/selection.json').exists():
-        if args.interrupted_continuation or args.codex_call_limit is not None or environment_source:
+        if args.interrupted_continuation or args.codex_call_limit is not None or args.codex_reconstruction or environment_source:
             parser.error('Source continuation applies before native selection')
         spec.pop('invocation_prefix', None)
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
@@ -120,6 +134,12 @@ def main():
         if args.reconciled_index or args.livemath_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
+        if args.codex_reconstruction is not None:
+            restored = args.codex_reconstruction.resolve()
+            spec['invocation_prefix'].update(
+                reconstruction=str(restored),
+                reconstruction_sha256=sha256((restored/'result.json').read_bytes()).hexdigest(),
+            )
         if args.tau_first_episode:
             spec['invocation_prefix']['tau_first_episode'] = True
         if args.banking_source_prefix:
@@ -144,15 +164,24 @@ def main():
             previous = args.interrupted_continuation.resolve()
             extension = bind_manifest(previous)
             if args.travelplanner_editor is not None:
-                terminal = args.extension_editor or args.travelplanner_editor
-                invocation = previous / 'invocations' / terminal
-                extension.update(
-                    terminal_editor=terminal,
-                    editor_result_sha256=sha256((invocation/'result.json').read_bytes()).hexdigest(),
-                )
-                witness = invocation/'continued-turn.json'
-                if witness.is_file():
-                    extension['continued_turn_sha256'] = sha256(witness.read_bytes()).hexdigest()
+                if args.unfinished_travelplanner_target is not None:
+                    terminal = args.unfinished_travelplanner_target
+                    result = previous / 'invocations' / terminal / 'result.json'
+                    episode = previous / 'environment-travelplanner' / (terminal.removeprefix('source-')+'.json')
+                    extension['incomplete_target'] = {
+                        'invocation': terminal, 'result_sha256': sha256(result.read_bytes()).hexdigest(),
+                        'episode_sha256': sha256(episode.read_bytes()).hexdigest(),
+                    }
+                else:
+                    terminal = args.extension_editor or args.travelplanner_editor
+                    invocation = previous / 'invocations' / terminal
+                    extension.update(
+                        terminal_editor=terminal,
+                        editor_result_sha256=sha256((invocation/'result.json').read_bytes()).hexdigest(),
+                    )
+                    witness = invocation/'continued-turn.json'
+                    if witness.is_file():
+                        extension['continued_turn_sha256'] = sha256(witness.read_bytes()).hexdigest()
                 current = json.loads((previous/'manifest.json').read_bytes())['invocation_prefix']
                 if current.get('extension'):
                     extension['preceding'] = current['extension']
