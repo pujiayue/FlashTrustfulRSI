@@ -25,21 +25,34 @@ def main():
     evidence.add_argument('--reconcile-tau',action='store_true',help='Verify an already completed native τ audit before retrying a rejected tool turn')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     evidence.add_argument('--livemath-judge',type=Path,help='Verified host-only judge retry directory for a partial LiveMathBench holdout')
+    evidence.add_argument('--appworld-turn-limit', type=int,
+                          help='Reuse a witnessed AppWorld OPRO baseline and retry the interrupted candidate with this turn limit')
+    evidence.add_argument('--appworld-audit-turn-limit', type=int,
+                          help='Reuse a witnessed AppWorld initial holdout before executing its missing arms')
+    evidence.add_argument('--tau-first-episode', action='store_true',
+                          help='Reconstruct the first τ² episode from its settled target, simulator and judge replies')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--first-tool-cpu-seconds', type=int, help='Continue a first source tool timeout with this per-process CPU bound on all target arms')
     parser.add_argument('--codex-call-limit', type=int,
                         help='Reuse finished Codex source invocations and retry the one interrupted invocation with this request bound')
     args=parser.parse_args();source=args.source_run.resolve()
+    if (args.appworld_turn_limit is not None or args.tau_first_episode) and (
+        args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
+    ):
+        parser.error('Use only one source continuation')
     spec=json.loads((source/'manifest.json').read_text())
     def bind_manifest(directory):
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
 
     index_record=None
-    if args.reconcile_claude or args.reconcile_tau:
+    if args.reconcile_claude or args.reconcile_tau or args.appworld_audit_turn_limit is not None:
         if args.reconcile_tau:
             from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit
             index_record = reconcile_tau_audit(source)
+        elif args.appworld_audit_turn_limit is not None:
+            from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
+            index_record = reconcile_appworld_audit(source)
         else:
             from trustrsi.evidence.claude_receipts import reconcile_claude_audit
             index_record = reconcile_claude_audit(source)
@@ -55,10 +68,15 @@ def main():
         spec['first_source_call'] = bind_manifest(source)
         spec['target'] = {**spec['target'], 'process_cpu_seconds':args.first_tool_cpu_seconds}
     elif (source/'trust/selection.json').exists():
-        if args.interrupted_continuation or args.codex_call_limit is not None:
+        if (args.interrupted_continuation or args.codex_call_limit is not None
+                or args.appworld_turn_limit is not None or args.tau_first_episode):
             parser.error('Source continuation applies before native selection')
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
             (source/'trust'/f'{name}.json').read_bytes()).hexdigest() for name in ('selection','events')}}
+        if args.appworld_audit_turn_limit is not None:
+            spec.pop('invocation_prefix', None)
+            spec['target'] = {**spec['target'], 'max_turns': args.appworld_audit_turn_limit}
+            spec['resume_from']['appworld_audit_turn_limit'] = args.appworld_audit_turn_limit
         if args.reconciled_index:
             index=args.reconciled_index.resolve()
             spec['resume_from']['reconciled_index']={'path':str(index),'sha256':sha256(index.read_bytes()).hexdigest()}
@@ -71,6 +89,11 @@ def main():
         if args.reconciled_index or args.livemath_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
+        if args.tau_first_episode:
+            spec['invocation_prefix']['tau_first_episode'] = True
+        if args.appworld_turn_limit is not None:
+            spec['invocation_prefix']['appworld_turn_limit'] = args.appworld_turn_limit
+            spec['target'] = {**spec['target'], 'max_turns': args.appworld_turn_limit}
         if args.codex_call_limit is not None:
             if args.interrupted_continuation:
                 parser.error('Codex call-limit recovery cannot extend a MiniAgent worker continuation')

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 
 
 def read(path):
@@ -145,18 +145,7 @@ class CodexSourcePrefix(InvocationPrefix):
         return super().original_location(name)
 
     def worker_transport(self, provider):
-        def invoke(protocol, body, request_id=None):
-            if self.worker_calls:
-                key = next(iter(self.worker_calls))
-                q, a = self.worker_calls[key]
-                require(protocol=='chat' and key==request_id and
-                        {'stream':False, 'thinking':{'type':'disabled'}, **body} == q,
-                        'Native worker request differs from its sealed reply')
-                del self.worker_calls[key]
-                return a
-            require(request_id not in self.worker_ids, 'Duplicate sealed worker request')
-            return provider.invoke(protocol,body,request_id=request_id)
-        return SimpleNamespace(budget=provider.budget,invoke=invoke)
+        return text_worker_transport(provider, self.worker_calls, self.worker_ids)
 
     def verify_history(self, trust):
         require(not self.worker_calls, 'Unconsumed native worker receipts')

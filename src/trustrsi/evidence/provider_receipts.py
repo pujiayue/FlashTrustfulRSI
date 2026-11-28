@@ -4,6 +4,7 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import sqlite3
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 
@@ -49,3 +50,21 @@ def settled(run, transport, endpoint):
             if request['model'] != 'deepseek-flash' or response['model'] != request['model'] or min(input_tokens,output_tokens)<0:
                 raise ValueError('Missing original model or usage')
             yield name, request, response, input_tokens, output_tokens, checksum
+
+
+def text_worker_transport(provider, replies, original_ids):
+    """Return ordered verified text replies before allowing new worker calls."""
+    def invoke(protocol, body, request_id=None):
+        if replies:
+            expected = next(iter(replies))
+            request, answer = replies[expected]
+            if (protocol != 'chat' or expected != request_id or
+                    {'stream': False, 'thinking': {'type': 'disabled'}, **body} != request):
+                raise ValueError('Native worker request differs from its sealed reply')
+            del replies[expected]
+            return answer
+        if request_id in original_ids:
+            raise ValueError('Duplicate sealed worker request')
+        return provider.invoke(protocol, body, request_id=request_id)
+
+    return SimpleNamespace(budget=provider.budget, invoke=invoke)

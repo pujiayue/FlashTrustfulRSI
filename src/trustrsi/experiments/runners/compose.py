@@ -181,6 +181,7 @@ async def execute(args):
             'remaining_output_tokens':budget.output_tokens}
     prefix = None
     codex_prefix = None
+    environment_prefix = None
     if spec.get('invocation_prefix'):
         if frozen_only or spec.get('cached_audits'):
             raise ValueError('Invocation prefix applies to source evolution only')
@@ -189,6 +190,13 @@ async def execute(args):
         if 'reconstruction' in binding or 'call_limit_retry' in binding:
             from trustrsi.evidence.codex_prefix import CodexSourcePrefix
             codex_prefix = prefix = CodexSourcePrefix(binding, spec, args.image, version.commit)
+        elif 'appworld_turn_limit' in binding:
+            from trustrsi.integrations.flashrsi.appworld_receipts import AppWorldSourcePrefix
+            environment_prefix = prefix = AppWorldSourcePrefix(binding, spec, args.image, version.commit)
+        elif binding.get('tau_first_episode') is True:
+            from trustrsi.integrations.flashrsi.tau_source import TauFirstEpisodePrefix
+            environment_prefix = prefix = TauFirstEpisodePrefix(binding, spec, args.image, version.commit)
+            await prefix.recover()
         else:
             prefix = InvocationPrefix(binding, spec, args.image, version.commit)
         if hasattr(prefix, 'usage'):
@@ -245,7 +253,8 @@ async def execute(args):
         from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
         responses_provider = (DeepSeekResponsesProvider(directory/'provider-responses',args.job_id+'-responses',
                               budget,timeout=180,cash_scope=cash) if spec['harness']=='codex' else None)
-        worker_provider = codex_prefix.worker_transport(provider) if codex_prefix else provider
+        worker_prefix = environment_prefix or codex_prefix
+        worker_provider = worker_prefix.worker_transport(provider) if worker_prefix else provider
         if getattr(prefix,'path_feedback',None):
             worker_provider = prefix.path_feedback.transport(provider)
         wire = SearchQAFlashTransport(worker_provider)
@@ -265,12 +274,14 @@ async def execute(args):
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
-                    prefix=prefix if role=='source' else None, first_call=first_call if role=='source' else None)
+                    prefix=prefix if role=='source' and environment_prefix is None else None,
+                    first_call=first_call if role=='source' else None)
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug,
                     prefix=prefix if role=='source' else None)
-            harnesses.bind_environment(agent, task_environment)
+            runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
+            harnesses.bind_environment(agent, runtime)
             return agent
 
         def benchmark(config):

@@ -42,9 +42,14 @@ def _container(image, payload, *command):
 
 
 class AppWorldTools(ToolOverlay):
+    MAX_OPERATIONS = 40
     system_prompt = ('Use appworld_api to inspect metadata and docs, then call the named simulated API with '
                      'JSON parameters. Use the supervisor APIs to find accounts and report completion, '
-                     'including the answer when applicable. Large results return a first page; read_result with offset reads more. The separate grader observes the final world state.')
+                     'including the answer when applicable. You have 40 interactions including the '
+                     'reserved supervisor.complete_task call. Perform only the necessary lookups. '
+                     'After supervisor.complete_task succeeds, return your final answer without additional tools. '
+                     'Large results return a first page; read_result with offset reads more. '
+                     'The separate grader observes the final world state.')
     schemas = {'appworld_api': {'name': 'appworld_api', 'description': system_prompt, 'parameters': {
         'type': 'object', 'properties': {'operation': {'enum': ['metadata', 'docs', 'call', 'read_result'], 'type': 'string'},
             'app': {'type': 'string'}, 'api': {'type': 'string'}, 'parameters': {'type': 'object'}, 'offset': {'type': 'integer'}},
@@ -58,9 +63,13 @@ class AppWorldTools(ToolOverlay):
 
     def call(self, body):
         args = body['arguments']
-        if len(self.operations) >= 40:
-            return {'error': '40 AppWorld interactions used'}
         op, app, api = (args.get(field) for field in ('operation', 'app', 'api'))
+        remaining = self.MAX_OPERATIONS - len(self.operations)
+        if remaining <= 0:
+            return {'error': f'{self.MAX_OPERATIONS} AppWorld interactions used'}
+        if remaining == 1 and (body['name'], op, app, api) != (
+                'appworld_api', 'call', 'supervisor', 'complete_task'):
+            return {'error': 'The final AppWorld interaction is reserved for supervisor.complete_task'}
         command = ['exec', '-i', self.container, 'python', '/world/client.py']
         stdin = None
         if body['name'] == 'appworld_api' and op == 'read_result':

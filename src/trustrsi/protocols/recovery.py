@@ -23,8 +23,18 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     state=json.loads((source/'status.json').read_text())
     if state['status'] not in ('failed','completed'):
         raise ValueError('Resume source must be terminal')
-    for key in ('source','audits','algorithm','harness','model','audit_schedule','target','data_sha256','environments'):
+    for key in ('source','audits','algorithm','harness','model','audit_schedule','data_sha256','environments'):
         if spec.get(key)!=manifest.get(key):raise ValueError('Resume changed recipe: '+key)
+    expected_target = manifest.get('target')
+    appworld_limit = binding.get('appworld_audit_turn_limit')
+    if appworld_limit is not None:
+        if (manifest['source']['name'] != 'appworld' or manifest['harness'] != 'pi'
+                or type(appworld_limit) is not int or not expected_target['max_turns'] < appworld_limit <= 64
+                or not binding.get('reconciled_index')):
+            raise ValueError('AppWorld audit turn limit requires an independently witnessed Pi holdout')
+        expected_target = {**expected_target, 'max_turns': appworld_limit}
+    if spec.get('target') != expected_target:
+        raise ValueError('Resume changed recipe: target')
     if manifest.get('runs_formal_eval') is not False or manifest['model']!='deepseek-flash':
         raise ValueError('Only official developer runs can be continued')
     from trustrsi.deepseek_debug import ledger_status
@@ -41,6 +51,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
+        if appworld_limit is not None:
+            from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
+            if index != reconcile_appworld_audit(source):
+                raise ValueError('Unverified AppWorld holdout receipt')
         if index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
