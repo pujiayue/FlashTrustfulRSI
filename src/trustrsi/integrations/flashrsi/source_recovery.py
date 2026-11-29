@@ -3,10 +3,15 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
-    if binding.get("officeqa_pi_turn_limit") is True:
-        from .officeqa_source import OfficeQAPiLimitFirstCall
+    if binding.get("aime_pi_cpu_deadline") is True:
+        from .aime_pi_deadline import AimePiDeadlineSource
 
-        return OfficeQAPiLimitFirstCall(binding, recipe, image, upstream)
+        return AimePiDeadlineSource(binding, recipe, image, upstream)
+    for profile in ("officeqa_pi_turn_limit", "aime_pi_turn_limit"):
+        if binding.get(profile) is True:
+            from .pi_turn_limit import PiTurnLimitFirstCall
+
+            return PiTurnLimitFirstCall(binding, recipe, image, upstream, profile)
     if binding.get("bfcl_balance_prefix") is True:
         from .bfcl_balance import BFCLBalanceFirstCall
 
