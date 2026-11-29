@@ -156,6 +156,7 @@ class EditorTail:
                 allow_placeholder_redaction=allow_placeholder_redaction,
             )
         rejected = choice["message"].get("tool_calls", [])
+        self.rejected_tools = rejected
         allowed = {tool["function"]["name"] for tool in self.request.get("tools", ())}
         self.truncated = (
             allow_truncated and last[4] == "ValueError: Empty or truncated completion"
@@ -188,7 +189,7 @@ class EditorTail:
         if budget_stop:
             self.receipt["interruption"] = "unbilled_request_budget"
 
-    def attach_previous_attempt(self, previous, witness):
+    def attach_previous_attempt(self, previous, witness, *, restore_bounded_file_write=False):
         """Bind a second continuation to the original prompt and bounded editor turn budget."""
         previous.aliases = witness["reference_aliases"]
         if witness != {**previous.receipt, "reference_aliases": previous.aliases}:
@@ -202,8 +203,21 @@ class EditorTail:
         )
         expected, original = previous._contexts(feedback_override=legacy_feedback)
         inherited = self.request["messages"][:len(first_request)]
-        if first_request != expected or inherited != expected or not self.truncated:
+        if first_request != expected or inherited != expected or not (self.truncated or restore_bounded_file_write):
             raise ValueError("Intermediate editor history did not extend its sealed prefix")
+        if restore_bounded_file_write:
+            (rejected,) = self.rejected_tools
+            function = rejected["function"]
+            args = json.loads(function["arguments"])
+            if (
+                self.truncated or previous.withheld_tools != ("write_file",)
+                or function["name"] != "write_file" or set(args) != {"path", "content"}
+                or not isinstance(args["path"], str) or not isinstance(args["content"], str)
+                or not 0 < len(args["content"].encode()) <= 8192
+                or not self.files.get(args["path"], {}).get("mode", 0) & 0o200
+            ):
+                raise ValueError("Expected a short historical write to an existing writable editor file")
+            self.receipt["restored_bounded_file_write"] = {"path": args["path"], "bytes": len(args["content"].encode())}
         self.first = {**self.first, "messages": original}
         self.native_tools = previous.native_tools
         self.prior_turns += previous.prior_turns
@@ -541,7 +555,10 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
                 json.loads(document.read_bytes())["document"], states,
                 sealed_checkout=True, allow_truncated=True,
             )
-            tail.attach_previous_attempt(previous, json.loads(witness_path.read_bytes()))
+            tail.attach_previous_attempt(
+                previous, json.loads(witness_path.read_bytes()),
+                restore_bounded_file_write=extension.get("restore_bounded_file_write") is True,
+            )
             if extension.get("withhold_full_file_write") is True:
                 tail.withhold_full_file_writes()
             prefix.tails[p.name] = tail
