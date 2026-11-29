@@ -85,6 +85,7 @@ class FirstSourceCall:
     """Replay the settled tool turns in order, then bill only new turns."""
 
     hermes_math_limit = False
+    pi_math_limit = False
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
@@ -93,27 +94,36 @@ class FirstSourceCall:
         state = json.loads((self.source / "status.json").read_bytes())
         limit = recipe["target"].get("process_cpu_seconds")
         self.hermes_math_limit = binding.get("hermes_math_limit") is True
+        self.pi_math_limit = binding.get("pi_math_limit") is True
+        old_target = {k: v for k, v in recipe["target"].items() if k != "process_cpu_seconds"}
         if self.hermes_math_limit and (
             set(binding) != {"directory", "manifest_sha256", "hermes_math_limit"}
             or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "arbor", "hermes")
             or old["formal_data_used"] or old.get("first_source_call")
         ):
             raise ValueError("Expected the witnessed Arbor math calculation on Hermes")
+        if self.pi_math_limit:
+            if (
+                set(binding) != {"directory", "manifest_sha256", "pi_math_limit"}
+                or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "evo_harness", "pi")
+                or old["formal_data_used"] or old.get("first_source_call") or old_target["max_turns"] != 40
+            ):
+                raise ValueError("Expected the witnessed EvoHarness math calculation on Pi")
+            old_target["max_turns"] = 32
         if (
             digest(manifest) != binding["manifest_sha256"]
             or old["image"] != image
             or old["upstream_commit"] != upstream
             or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash"
-            or old["harness"] not in {"opencode", "openclaw", "hermes"}
+            or (old["harness"] not in {"opencode", "openclaw", "hermes"} and not self.pi_math_limit)
             or old["source"]["name"] not in {"aime", "evoagentbench-reasoning-subset"}
             or old.get("environments")
             or state.get("status") != "failed"
             or state.get("error") != "Container runtime deadline exceeded"
             or type(limit) is not int
             or not 1 <= limit <= 60
-            or old["target"]
-            != {k: v for k, v in recipe["target"].items() if k != "process_cpu_seconds"}
+            or old["target"] != old_target
         ):
             raise ValueError(
                 "Expected the original timed-out development recipe plus a bounded tool CPU limit"
@@ -214,8 +224,12 @@ class FirstSourceCall:
             raise ValueError("Missing settled tool requests for the interrupted invocation")
         if self.hermes_math_limit and (self.prior is not None or len(self.replies) != 12):
             raise ValueError("The interrupted Hermes calculation must preserve its 12 settled requests")
+        if self.pi_math_limit and (self.prior is not None or len(self.replies) != 16):
+            raise ValueError("The interrupted Pi calculation must preserve its 16 settled requests")
         self.request_count = len(rows)
-        self.spent = settled_spend(self.source, self.request_count) if self.prior or self.hermes_math_limit else 0
+        self.spent = settled_spend(self.source, self.request_count) if (
+            self.prior or self.hermes_math_limit or self.pi_math_limit
+        ) else 0
 
     @property
     def used(self):
@@ -238,10 +252,12 @@ class FirstSourceCall:
         ):
             raise ValueError("Unexpected continuation limits or seed")
         config["source_dir"] = self.input["config"]["source_dir"]
+        if self.pi_math_limit and config["max_turns"] == 40:
+            config["max_turns"] = 32
         if {**payload, "config": config} != self.input:
             raise ValueError("Source invocation differs from the original")
-        if self.hermes_math_limit:
-            return self._bind_hermes_math_answer(out, invoke)
+        if self.hermes_math_limit or self.pi_math_limit:
+            return self._bind_sealed_math_answer(out, invoke)
 
         def chat(protocol, body, request_id=None):
             if not self.used:
@@ -267,10 +283,20 @@ class FirstSourceCall:
 
         return chat
 
-    def _bind_hermes_math_answer(self, out, invoke):
+    def _bind_sealed_math_answer(self, out, invoke):
         first = self.replies[0][1]
         last = self.replies[-1][1]
-        resumed = "source-000001-0013"
+        resumed = f"{self.invocation}-{len(self.replies) + 1:04d}"
+        if self.pi_math_limit:
+            from trustrsi.integrations.flashrsi.runtime.pi_replay import normalize_pi_request
+
+            expected = normalize_pi_request(first)
+            normalize = normalize_pi_request
+        else:
+            expected = hermes_request(first)
+
+            def normalize(request):
+                return hermes_request(_pin_hermes_start(request, first))
 
         def finish(protocol, body, request_id=None):
             actual = {"stream": False, "thinking": {"type": "disabled"}, **body}
@@ -278,14 +304,14 @@ class FirstSourceCall:
                 actual["max_tokens"] = actual.pop("max_completion_tokens")
             if (
                 self.used or protocol != "chat" or request_id != "source-000001-0001"
-                or hermes_request(_pin_hermes_start(actual, first)) != hermes_request(first)
+                or normalize(actual) != expected
             ):
-                raise ValueError("The sealed Arbor math session does not match the resumed snapshot and task")
+                raise ValueError("The sealed math session does not match the resumed snapshot and task")
             self.position = len(self.replies)
             messages = [*last["messages"], {"role": "user", "content":
                         r"The final tool request did not return a result. Use the earlier results to give your "
                         r"best answer in \boxed{...}. Use modular arithmetic and do not run more tools."}]
-            write_json(out / "continued-hermes-sealed.json", {
+            write_json(out / f"continued-{self.harness}-sealed.json", {
                 "source": str(self.source), "native_first_request": request_id, "resumed_request": resumed,
                 "archived_requests": [row[3] for row in self.replies],
                 "unfinished_tool_request": self.replies[-1][0], "reused_context": "sealed_tool_results",
