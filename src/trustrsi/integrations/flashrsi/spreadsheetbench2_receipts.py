@@ -2,6 +2,8 @@
 
 from collections import deque
 from copy import deepcopy
+import base64
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -9,9 +11,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from trustrsi.core.results import EvidenceRef
-from trustrsi.evidence.invocation_prefix import signature
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
 from trustrsi.provider import write_json
 from trustrsi.evidence.store import ArtifactStore
 
@@ -21,8 +23,9 @@ from .runtime.pi_replay import relocate_arguments as _relocate_arguments, replac
 from .spreadsheetbench2 import SpreadsheetBench2Environment, WorkbookTools
 
 
-def spreadsheet_witnesses(run, benchmark, config):
-    tasks = {task.task_id: task for task in benchmark.load()["test"]}
+def spreadsheet_witnesses(run, benchmark, config, *, splits=("test",)):
+    membership = benchmark.load()
+    tasks = {task.task_id: task for split in splits for task in membership[split]}
     directory = run / "environment-spreadsheetbench2"
     receipts = [
         (p, json.loads(p.read_bytes())) for p in sorted(directory.glob("*.json"))
@@ -47,7 +50,7 @@ def spreadsheet_witnesses(run, benchmark, config):
             if receipt.get("event") != event or receipt["status"] != "completed":
                 continue
             suffix = [*receipt["tools"]]
-            if receipt["guard_review"] is not None:
+            if receipt["guard_review"] is not None and task.metadata.get("source_split") == "test":
                 suffix.append(receipt["guard_review"])
             suffix.append(event)
             if row["messages"][-len(suffix) :] != suffix:
@@ -135,8 +138,155 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-def _snapshot_invocation(run, stem, snapshot):
-    directory = run / "invocations" / f"{stem}-000001"
+def _sealed_workbook_reader(run, worker):
+    filename = "tools/sheet_read.py"
+    original = run / "invocations" / worker
+    inputs = _read(original / "input.json")["edit_inputs"]
+    exported = _read(original / "result.json")["document"]["edited_files"]
+    rejected = f"{worker}-0017"
+    receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
+    if receipt is None:
+        raise ValueError("Missing the original workbook editor rejection")
+    _, request, _ = receipt
+    previous, = (reply for name, _, reply, *_ in settled(run, "chat", _CHAT, witnessed_rejection=rejected)
+                 if name == f"{worker}-0016")
+    choice, = previous["choices"]
+    written, = choice["message"]["tool_calls"]
+    assistant, observation = request["messages"][-2:]
+    function = written["function"]
+    args = json.loads(function["arguments"])
+    data = base64.b64decode(exported[filename]["data"], validate=True)
+    if (
+        set(exported) - set(inputs) != {filename} or set(inputs) - set(exported)
+        or choice["finish_reason"] != "tool_calls" or function["name"] != "write_file"
+        or set(args) != {"path", "content"} or args["path"] != filename or not 0 < len(data) <= 32768
+        or not isinstance(args["content"], str) or args["content"].encode() != data
+        or assistant["tool_calls"] != [written]
+        or observation != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {filename}"}
+    ):
+        raise ValueError("Workbook reader addition does not match its real authorized write")
+    return {filename: sha256(data).hexdigest()}
+
+
+class _SpreadsheetSourceArchive:
+    auxiliary = ()
+
+    def __init__(self, run, recipe, filename, rejected, count):
+        from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+
+        benchmark = create_benchmark(recipe["source"])
+        environment, = recipe["environments"]
+        verify = spreadsheet_witnesses(run, benchmark, environment, splits=("train", "dev"))
+        trace = run / "trust/native/trajectories" / filename
+        data = _read(trace)
+        tasks = {task.task_id: task for task in (*benchmark.train, *benchmark.dev)}
+        requests = tuple(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
+        if len(data["trajectories"]) != count:
+            raise ValueError("Expected every graded native spreadsheet source execution")
+        self.ready = deque()
+        self.calls = {}
+        self.proofs = []
+        for index, row in enumerate(data["trajectories"], 1):
+            files, inputs, process, document = _snapshot_invocation(run, "source", data["snapshot_id"], ordinal=index)
+            task = tasks[row["task"]["task_id"]]
+            native = document["native_result"]
+            evidence, suffix_length, _ = verify(row, inputs["snapshot_id"])
+            invocation = files[0].parent.name
+            calls = _matching_calls(requests, invocation, process["inference_calls"])
+            final = calls[-1][2]["choices"][0]
+            if (
+                process.get("wire_errors") or row["status"] != "finished" or native["stop_reason"] != "completed"
+                or document["edited_files"] is not None or native["answer"] != row["output"]
+                or row["messages"][1:-suffix_length] != native["messages"]
+                or row["task"] != native_adapter.records.task_record(task)
+                or final["finish_reason"] != "stop" or final["message"]["content"] != native["answer"]
+            ):
+                raise ValueError("Spreadsheet seed does not match its settled native rollout")
+            original = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
+            graded, = benchmark.grade((original,))
+            if graded.metrics != row["metrics"]:
+                raise ValueError("Original spreadsheet seed score changed")
+            self.ready.append((inputs["snapshot_id"], task, graded))
+            self.calls[invocation] = len(calls)
+            self.proofs.append({"task_id": task.task_id, "scores": graded.metrics,
+                                "files": {str(p.relative_to(run)): digest(p) for p in (trace, *files, *evidence)}})
+
+    def confirm_paid_invocation(self, folder, process, count):
+        if count != self.calls.pop(folder.name, None):
+            raise ValueError("Original spreadsheet source must have all settled requests")
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.ready:
+                return await runtime(agent, task)
+            snapshot, expected, recorded = self.ready.popleft()
+            if task != expected or agent.snapshot.id != snapshot:
+                raise ValueError("Original spreadsheet seed changed task or snapshot")
+            return recorded
+
+        return run
+
+
+class SpreadsheetEditorPrefix(InvocationPrefix):
+    """Keep independently regraded workbooks and resume the rejected native editor."""
+
+    _CASES = {
+        "adas": ("worker-000001", "[ADAS: propose]", "00001-seed.json", 1),
+        "ahe": ("worker-000004", "[AHE: evolve]", "00001-baseline.json", 2),
+    }
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        method = old["algorithm"]["name"]
+        case = self._CASES.get(method)
+        if (
+            set(binding) != {"directory", "manifest_sha256", "spreadsheet_editor_prefix", "editor_rejection"}
+            or digest(manifest) != binding["manifest_sha256"] or case is None
+            or (old["source"]["name"], old["harness"]) != ("spreadsheetbench2", "miniagent")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+        ):
+            raise ValueError("Expected a sealed native spreadsheet editor interruption")
+        worker, marker, filename, count = case
+        if binding["editor_rejection"] != worker or not _read(
+            run / "invocations" / worker / "input.json"
+        )["prompt"].startswith(marker):
+            raise ValueError("Spreadsheet editor stage changed")
+        self.archive = _SpreadsheetSourceArchive(run, old, filename, f"{worker}-0017", count)
+        if method == "ahe":
+            self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_reader(run, worker)}
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
+        tail, = self.tails.values()
+        if tail.remaining != 6 or self.archive.calls:
+            raise ValueError("Spreadsheet editor continuation did not bind all source requests and remaining turns")
+        if method == "adas":
+            if tail.edits:
+                raise ValueError("Expected an untouched truncated ADAS checkout")
+            tail.withhold_full_file_writes()
+        elif (tail.truncated or set(tail.edits) != {"tools/sheet_read.py"}
+              or [row["function"]["name"] for row in tail.rejected_tools] != ["edit_file"]):
+            raise ValueError("Expected the witnessed AHE tool-name rejection and sealed workbook reader edit")
+        self.editor = tail.receipt
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def verify_history(self, directory):
+        if self.archive.ready:
+            raise ValueError("The verified spreadsheet source trajectories were not consumed")
+        super().verify_history(directory)
+        proofs = self.archive.proofs
+        write_json(directory / "continued-spreadsheet-editor.json", {
+            "original": str(self.source), "source_episodes": proofs, "editor": self.editor,
+        })
+
+
+def _snapshot_invocation(run, stem, snapshot, *, ordinal=1):
+    directory = run / "invocations" / f"{stem}-{ordinal:06d}"
     paths = tuple(directory / filename for filename in ("input.json", "process.json", "result.json"))
     inputs, process, receipt = map(_read, paths)
     if (inputs["snapshot_id"] != snapshot or signature(inputs) != receipt["input_sha256"]

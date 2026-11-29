@@ -272,7 +272,8 @@ class InvocationPrefix:
                                                 json.loads((last/'input.json').read_bytes()),
                                                 json.loads((last/'result.json').read_bytes())['document'], states,
                                                 sealed_checkout=archived_source is not None,
-                                                allow_truncated=archived_source is not None)
+                                                allow_truncated=archived_source is not None,
+                                                allowed_additions=getattr(archived_source, 'editor_checkpoint_additions', {}).get(editor_repair))
         elif digest_repair:
             from .final_answer import DigestEvidenceCorrection
             if digest_repair != f"worker-{grouped['worker']:06d}":
