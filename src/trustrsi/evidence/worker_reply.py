@@ -41,6 +41,8 @@ class SealedWorkerReply:
             raise ValueError("Archived worker output does not match the official final reply")
         if rule == "identical_json_repeat" and marker == "[ModularRSI: analyze]":
             normalized = _identical_repeat(raw, rejection)
+        elif rule == "modular_analysis_envelope" and marker == "[ModularRSI: analyze]":
+            normalized = _analysis_envelope(raw, rejection)
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
@@ -81,6 +83,22 @@ def _identical_repeat(raw, rejection):
     normalized = identical_json_repeat(raw, list)
     if normalized == raw:
         raise ValueError("Repeated worker reply has distinct or invalid payloads")
+    return normalized
+
+
+def _analysis_envelope(raw, rejection):
+    from trustrsi.integrations.flashrsi.workers import _has_native_fields, modular_json_envelope
+
+    try:
+        json.loads(raw.strip())
+    except json.JSONDecodeError as error:
+        if error.msg != "Extra data" or str(error) != rejection:
+            raise ValueError("Worker rejection does not match the archived JSON") from error
+    else:
+        raise ValueError("Expected a trailing analysis explanation")
+    normalized = modular_json_envelope(raw, list)
+    if normalized == raw or not _has_native_fields(normalized, list):
+        raise ValueError("Archived analysis has no unambiguous native JSON envelope")
     return normalized
 
 

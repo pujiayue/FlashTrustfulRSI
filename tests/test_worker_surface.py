@@ -15,6 +15,16 @@ from trustrsi.integrations.flashrsi.workers import (
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    def test_sealed_analysis_envelope_uses_only_the_original_json(self):
+        from trustrsi.evidence.worker_reply import _analysis_envelope
+
+        error = "Extra data: line 3 column 1 (char 4)"
+        self.assertEqual(_analysis_envelope("[]\n\n没有可采纳的改动。", error), "[]")
+        with self.assertRaisesRegex(ValueError, "unambiguous"):
+            _analysis_envelope("[]\n\n另一个建议是 [1]", error)
+        with self.assertRaisesRegex(ValueError, "rejection"):
+            _analysis_envelope("[]\n\n没有可采纳的改动。", "Invalid worker output")
+
     @unittest.skipUnless(find_spec("flashrsi"), "optional native FlashRSI")
     def test_sealed_digest_changes_only_framing_and_requires_exact_trace_quotes(self):
         from trustrsi.evidence.worker_reply import _rrsi_digest

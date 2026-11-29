@@ -111,14 +111,16 @@ class InvocationPrefix:
         correction = binding.get("worker_reply_repair")
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
-            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment",
+                or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
                                           "prefaced_fenced_review", "rrsi_digest_suffix")
         ):
             raise ValueError("Unknown sealed worker output correction")
         claude_review = correction and correction["rule"] in ("extra_review_assessment", "prefaced_fenced_review")
         self.archived_claude_source = bool(claude_review and old["harness"] == "claude_code")
-        archived_codex_analysis = bool(correction and correction["rule"] == "identical_json_repeat"
-                                      and old["harness"] == "codex")
+        archived_codex_analysis = bool(correction and old["harness"] == "codex" and (
+            correction["rule"] == "identical_json_repeat"
+            or (correction["rule"] == "modular_analysis_envelope" and old["source"]["name"] == "searchqa")
+        ))
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
                            and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
@@ -246,6 +248,7 @@ class InvocationPrefix:
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
                 or final_only or (claude_review and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)
+                or (rule == "modular_analysis_envelope" and not archived_codex_analysis)
             ):
                 raise ValueError("Only a witnessed terminal stateless worker reply may be corrected")
             from .worker_reply import SealedWorkerReply
