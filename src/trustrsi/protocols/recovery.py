@@ -72,6 +72,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
+            elif index.get('reconciler') == 'widesearch-output-stop':
+                from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit as reconcile
             else:
                 from trustrsi.evidence.claude_receipts import reconcile_claude_audit as reconcile
             if index != reconcile(source):
