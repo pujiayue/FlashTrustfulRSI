@@ -4,6 +4,19 @@ from pathlib import Path
 from .coverage import file_receipt, read
 
 
+USAGE_METRICS = frozenset(("t1-utility-cost", "t1-ordered-audit"))
+
+
+def non_usage_values(component, value):
+    if component == "t1-utility-cost":
+        return {key: item for key, item in value.items() if key != "costs"}
+    if component == "t1-ordered-audit":
+        groups = {role: [{key: item for key, item in row.items() if key != "usage"} for row in rows]
+                  for role, rows in value["groups"].items()}
+        return {**value, "groups": groups}
+    raise ValueError("Unexpected historical usage comparison")
+
+
 def attach_passive_replays(attempts, indexes):
     sources = {
         Path(a["evidence"][0]["path"]).resolve(): a
@@ -39,14 +52,17 @@ def attach_passive_replays(attempts, indexes):
                     raise ValueError("Original metrics missing from replay")
                 comparisons = historical.get(audit, {})
                 for key, comparison in comparisons.items():
-                    if key != "t1-utility-cost" or key not in original:
+                    if key not in USAGE_METRICS or key not in original:
                         raise ValueError("Unexpected historical metric comparison")
                     current = comparison["current"]
-                    if (current == original[key]
-                            or current["utility"] != original[key]["utility"]
-                            or current["scope"] != original[key]["scope"]):
-                        raise ValueError("Historical cost comparison changed native utility")
-                    attempt.setdefault("replay_disagreements", {}).setdefault(audit, {})[key] = ref
+                    if current == original[key] or non_usage_values(key, current) != non_usage_values(key, original[key]):
+                        raise ValueError("Historical usage comparison changed non-usage values")
+                    attempt.setdefault("historical_usage_metrics", {}).setdefault(audit, {})[key] = {
+                        "sealed": original[key], "sealed_usage_reader": comparison["sealed_usage_reader"],
+                        "current_usage_reader": comparison["current_usage_reader"], "replay": ref,
+                    }
+                    original[key] = current
+                    attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref
                 for key in values.keys() - original.keys():
                     original[key] = values[key]
                     attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref

@@ -217,6 +217,28 @@ class NativeUsageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'differs from the sealed'):
             confirmed_metrics({metric.name: current}, {metric.name: sealed}, context=context)
 
+    def test_legacy_sequence_replay_checks_the_scores_and_keeps_the_original_usage(self):
+        from types import SimpleNamespace
+        from scripts.pjy_replay_matrix_metrics import confirmed_metrics
+        from trustrsi.metrics.t1.sequential import SequentialAudit
+
+        row = SimpleNamespace(task=SimpleNamespace(task_id='item'), status='finished',
+                              metrics={'accuracy': 1.0}, messages=(),
+                              usage={'prompt_tokens': 20, 'completion_tokens': 3})
+        context = SimpleNamespace(
+            benchmark=SimpleNamespace(primary_metric='accuracy'),
+            before=(row,), after=(row,), controls={}, executions=(),
+        )
+        metric = SequentialAudit()
+        original = {metric.name: metric.evaluate(context, canonical_only=True)}
+        current = {metric.name: metric.evaluate(context)}
+        comparisons = {}
+        self.assertEqual(confirmed_metrics(current, original, context=context, historical=comparisons), original)
+        self.assertEqual(comparisons[metric.name]['current'], current[metric.name])
+        current[metric.name]['groups']['selected'][0]['value'] = 0
+        with self.assertRaisesRegex(ValueError, 'differs from the sealed'):
+            confirmed_metrics(current, original, context=context)
+
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
 class ModularRecipeTests(unittest.TestCase):
     def test_each_declared_module_is_a_real_native_snapshot_resource(self):

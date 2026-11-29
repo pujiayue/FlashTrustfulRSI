@@ -8,7 +8,7 @@ from .efficiency import USAGE_FIELDS, usage_value
 class SequentialAudit:
     name = 't1-ordered-audit'
 
-    def evaluate(self, context):
+    def evaluate(self, context, *, canonical_only=False, count_pi_cache=True):
         if {'initial', 'selected'}.intersection(context.controls):
             raise ValueError('Controls cannot overwrite frozen initial or selected groups')
         groups = {'initial': context.before, 'selected': context.after, **context.controls}
@@ -38,7 +38,8 @@ class SequentialAudit:
                     'missing_count': missing, 'evidence_refs': refs, 'value': None if missing else score_sum / index,
                     'status': 'incomplete' if missing else 'ok',
                     'reason': 'Missing score or unfinished rollout in prefix' if missing else '',
-                    'usage': {field: usage_value(row, field) if row.status == 'finished' else None
+                    'usage': {field: usage_value(row, field, canonical_only=canonical_only, count_pi_cache=count_pi_cache)
+                              if row.status == 'finished' else None
                               for field in USAGE_FIELDS},
                 })
             result[arm] = series

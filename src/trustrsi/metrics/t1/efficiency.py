@@ -9,7 +9,7 @@ from .aggregation import primary_pair
 USAGE_FIELDS = ('input_tokens', 'output_tokens', 'wall_seconds', 'tool_steps')
 
 
-def usage_value(row, field, *, canonical_only=False):
+def usage_value(row, field, *, canonical_only=False, count_pi_cache=True):
     """Read recorded usage. Archived receipts predate native field aliases."""
     usage = row.usage
     def valid(value):
@@ -18,7 +18,7 @@ def usage_value(row, field, *, canonical_only=False):
     # harnesses expose either normalized totals or Chat Completions totals.
     harness = next((m.get('config',{}).get('name') for m in getattr(row,'messages',())
                     if isinstance(m,Mapping) and m.get('type')=='RunConfig'),None)
-    if not canonical_only and field == 'input_tokens' and harness == 'pi':
+    if not canonical_only and count_pi_cache and field == 'input_tokens' and harness == 'pi':
         values=[usage.get(k) for k in ('input_tokens','cache_read_input_tokens','cache_creation_input_tokens')]
         return sum(values) if all(valid(v) for v in values) else None
     if field in usage:
@@ -45,13 +45,13 @@ class UtilityCostAudit:
 
     name = 't1-utility-cost'
 
-    def evaluate(self, context, *, canonical_only=False):
+    def evaluate(self, context, *, canonical_only=False, count_pi_cache=True):
         groups = {'initial': context.before, 'selected': context.after, **context.controls}
         costs = {}
         for role, rows in groups.items():
             costs[role] = {}
             for field in USAGE_FIELDS:
-                values = [usage_value(row, field, canonical_only=canonical_only)
+                values = [usage_value(row, field, canonical_only=canonical_only, count_pi_cache=count_pi_cache)
                           for row in rows if row.status == 'finished']
                 observed = [value for value in values if value is not None]
                 complete = bool(rows) and len(observed) == len(rows)

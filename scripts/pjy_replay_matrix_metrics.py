@@ -9,7 +9,17 @@ from trustrsi.core.registry import audit_plugins
 from trustrsi.evidence.audit import load_audit_context
 from trustrsi.integrations.flashrsi import create_benchmark
 from trustrsi.experiments.reports.coverage import collect_batch, file_receipt
+from trustrsi.experiments.reports.replay import USAGE_METRICS, non_usage_values
 from trustrsi.provider import write_json
+from trustrsi.metrics.t1.efficiency import UtilityCostAudit
+from trustrsi.metrics.t1.sequential import SequentialAudit
+
+_USAGE_EVALUATORS = {item.name: item for item in (UtilityCostAudit, SequentialAudit)}
+assert _USAGE_EVALUATORS.keys() == USAGE_METRICS
+_HISTORICAL_USAGE_READERS = (
+    ("canonical-fields-and-recorded-calls", {"canonical_only": True}),
+    ("native-usage-before-pi-cache", {"count_pi_cache": False}),
+)
 
 
 def confirmed_metrics(computed, original, *, context=None, historical=None):
@@ -22,19 +32,20 @@ def confirmed_metrics(computed, original, *, context=None, historical=None):
             for field in ("comparison_kind", "evolution_change_observed", "interpretation"):
                 if field not in expected:
                     actual.pop(field, None)
-        if key == "t1-utility-cost" and actual != expected and context is not None:
-            from trustrsi.metrics.t1.efficiency import UtilityCostAudit
-
-            legacy = UtilityCostAudit().evaluate(context, canonical_only=True)
-            legacy = json.loads(json.dumps(legacy, allow_nan=False))
-            if legacy == expected and actual["utility"] == legacy["utility"]:
+        if key in _USAGE_EVALUATORS and actual != expected and context is not None:
+            evaluator = _USAGE_EVALUATORS[key]()
+            for reader, options in _HISTORICAL_USAGE_READERS:
+                legacy = json.loads(json.dumps(evaluator.evaluate(context, **options), allow_nan=False))
+                if legacy != expected or non_usage_values(key, actual) != non_usage_values(key, legacy):
+                    continue
                 if historical is not None:
                     historical[key] = {
-                        "sealed_usage_reader": "canonical-fields-and-recorded-calls",
+                        "sealed_usage_reader": reader,
                         "current_usage_reader": "native-usage-aliases-and-recorded-calls",
                         "current": actual,
                     }
                 actual = legacy
+                break
         if actual != expected:
             raise ValueError(f"Recalculation differs from the sealed {key} result")
     return {**values, **original}
