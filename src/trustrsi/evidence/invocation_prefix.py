@@ -82,13 +82,15 @@ class InvocationPrefix:
         correction = binding.get("worker_reply_repair")
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
-            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment")
+            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment", "rrsi_digest_suffix")
         ):
             raise ValueError("Unknown sealed worker output correction")
         self.archived_claude_source = bool(
             correction and correction["rule"] == "extra_review_assessment"
             and old["harness"] == "claude_code"
         )
+        rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
+                           and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
                       and old['algorithm']['name']=='skillopt' and old['worker']['type']=='llm')
         if binding.get('repair_skill_path') and not skill_path:
@@ -101,7 +103,7 @@ class InvocationPrefix:
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None) or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
-        if not (final_only or skill_path or editor_repair or digest_repair or self.archived_claude_source) and (
+        if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.archived_claude_source) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -185,13 +187,15 @@ class InvocationPrefix:
                     break
         if correction:
             invocation, rule = correction["invocation"], correction["rule"]
+            expected_algorithm = "rrsi" if rrsi_digest else "modular_rsi"
             if (
-                old["algorithm"]["name"] != "modular_rsi" or old["worker"]["type"] != "miniagent"
+                old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
                 or archived_source is not None or binding.get("extension")
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
                 or final_only or (rule == "extra_review_assessment" and not self.archived_claude_source)
+                or (rule == "rrsi_digest_suffix" and not rrsi_digest)
             ):
-                raise ValueError("Only a witnessed terminal stateless ModularRSI reply may be corrected")
+                raise ValueError("Only a witnessed terminal stateless worker reply may be corrected")
             from .worker_reply import SealedWorkerReply
 
             self.worker_reply = SealedWorkerReply.load(self.source, invocation, rule, self.original_error)

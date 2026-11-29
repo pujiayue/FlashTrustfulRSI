@@ -63,6 +63,8 @@ def main():
                           help='Remove a second identical JSON block from the last sealed ModularRSI analysis')
     evidence.add_argument('--normalize-sealed-worker-review', metavar='INVOCATION',
                           help='Remove a witnessed redundant assessment from the last sealed ModularRSI review')
+    evidence.add_argument('--normalize-sealed-worker-digest', metavar='INVOCATION',
+                          help='Restore the native wrapper around an archived RRSI digest with verified quotes')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--withhold-full-file-write',action='store_true',
@@ -122,9 +124,13 @@ def main():
     if args.balance_prefix and (args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None
                                 or args.interrupted_continuation):
         parser.error('Use only one source continuation')
-    worker_reply = args.normalize_sealed_worker_repeat or args.normalize_sealed_worker_review
+    worker_reply = next(((rule, invocation) for rule, invocation in (
+        ('identical_json_repeat', args.normalize_sealed_worker_repeat),
+        ('extra_review_assessment', args.normalize_sealed_worker_review),
+        ('rrsi_digest_suffix', args.normalize_sealed_worker_digest),
+    ) if invocation is not None), None)
     if worker_reply and (
-        not re.fullmatch(r'worker-[0-9]{6}', worker_reply)
+        not re.fullmatch(r'worker-[0-9]{6}', worker_reply[1])
         or args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
     ):
         parser.error('Use the terminal worker invocation for one stateless source continuation')
@@ -184,10 +190,8 @@ def main():
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
         if worker_reply:
-            spec['invocation_prefix']['worker_reply_repair'] = {
-                'invocation': worker_reply,
-                'rule': 'identical_json_repeat' if args.normalize_sealed_worker_repeat else 'extra_review_assessment',
-            }
+            rule, invocation = worker_reply
+            spec['invocation_prefix']['worker_reply_repair'] = {'invocation': invocation, 'rule': rule}
         if args.codex_reconstruction is not None:
             restored = args.codex_reconstruction.resolve()
             spec['invocation_prefix'].update(

@@ -1,9 +1,10 @@
-"""Repair the representation of an archived ModularRSI worker reply."""
+"""Repair the representation of a verified, archived worker reply."""
 
 from collections import deque
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import re
 
 from .provider_receipts import settled
 
@@ -20,29 +21,32 @@ class SealedWorkerReply:
     def load(cls, run, invocation, rule, rejection):
         directory = run / "invocations" / invocation
         request = json.loads((directory / "input.json").read_bytes())
-        result = json.loads((directory / "result.json").read_bytes())["document"]["native_result"]
+        document = json.loads((directory / "result.json").read_bytes())["document"]
+        result = document["native_result"]
         marker = request["prompt"].splitlines()[0]
         if result["stop_reason"] != "completed":
-            raise ValueError("Expected a completed ModularRSI worker reply")
+            raise ValueError("Expected a completed worker reply")
         raw = result["answer"]
-        if rule == "identical_json_repeat" and marker == "[ModularRSI: analyze]":
-            normalized = _identical_repeat(raw, rejection)
-        elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
-            normalized = _review_assessment(raw, rejection)
-        else:
-            raise ValueError("ModularRSI worker stage does not match its correction")
         calls = (
-            (answer, checksum) for name, _, answer, _, _, checksum in
+            (body, answer, checksum) for name, body, answer, _, _, checksum in
             settled(run, "chat", "https://api.deepseek.com/chat/completions")
             if name.startswith(invocation + "-")
         )
         terminal = deque(calls, maxlen=1)
         if not terminal:
             raise ValueError("No official reply for the archived worker output")
-        answer, checksum = terminal[0]
+        body, answer, checksum = terminal[0]
         (choice,) = answer["choices"]
-        if choice["finish_reason"] != "stop" or choice["message"]["content"] != raw:
+        if choice["finish_reason"] != "stop" or choice["message"].get("tool_calls") or choice["message"]["content"] != raw:
             raise ValueError("Archived worker output does not match the official final reply")
+        if rule == "identical_json_repeat" and marker == "[ModularRSI: analyze]":
+            normalized = _identical_repeat(raw, rejection)
+        elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
+            normalized = _review_assessment(raw, rejection)
+        elif rule == "rrsi_digest_suffix" and marker == "[RRSI: digest]":
+            normalized = _rrsi_digest(raw, rejection, request, document, body)
+        else:
+            raise ValueError("Worker stage does not match its correction")
         return cls(invocation, rule, raw, normalized, checksum)
 
     def repair(self, document):
@@ -76,14 +80,15 @@ def _identical_repeat(raw, rejection):
     return normalized
 
 
-def _review_assessment(raw, rejection):
-    def fields(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("Ambiguous duplicate review field")
-        return result
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Ambiguous duplicate worker field")
+    return result
 
-    review = json.loads(raw, object_pairs_hook=fields)
+
+def _review_assessment(raw, rejection):
+    review = json.loads(raw, object_pairs_hook=_unique_fields)
     if (
         rejection != "ModularRSI review requires boolean accept and non-empty reason"
         or type(review) is not dict or review.keys() != {"accept", "reason", "assessment"}
@@ -93,3 +98,35 @@ def _review_assessment(raw, rejection):
     ):
         raise ValueError("Expected the archived review with its redundant assessment")
     return json.dumps({"accept": review["accept"], "reason": review["reason"]}, ensure_ascii=False)
+
+
+def _rrsi_digest(raw, rejection, request, document, body):
+    from trustrsi.integrations.flashrsi.workers import validate_rrsi_digest
+
+    opening = "<DIGEST>"
+    trailer = "</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+    if rejection != "RRSI digest invalid: Expecting value: line 1 column 1 (char 0)" or not raw.startswith(opening):
+        raise ValueError("Expected the witnessed RRSI digest framing rejection")
+    encoded = raw.removeprefix(opening)
+    value, end = json.JSONDecoder(object_pairs_hook=_unique_fields).raw_decode(encoded)
+    if encoded[end:].strip() != trailer:
+        raise ValueError("Unexpected trailing material in the archived RRSI digest")
+    edits, exported = request.get("edit_inputs"), document["edited_files"]
+    if set(edits or ()) != {"trace.json"} or set(exported) != {"trace.json"}:
+        raise ValueError("Expected the original read-only digest trace")
+    checksum = edits["trace.json"]["sha256"]
+    if exported["trace.json"].get("unchanged_sha256") != checksum:
+        raise ValueError("The archived digest worker changed its trace")
+    traces = {
+        row["content"] for row in body["messages"]
+        if row.get("role") == "tool" and isinstance(row.get("content"), str)
+        and sha256(row["content"].encode()).hexdigest() == checksum
+    }
+    if len(traces) != 1:
+        raise ValueError("The same trace bytes must be present in the archived request")
+    trace = json.loads(traces.pop())
+    task = re.search(r"(?m)^Task: ([^;]+); lens: ([^;]+); follow-up questions:", request["prompt"])
+    if not task or trace["task_id"] != task[1]:
+        raise ValueError("The source trace belongs to a different RRSI task")
+    validate_rrsi_digest(value, trace, task[1], task[2], end)
+    return opening + encoded[:end] + "</DIGEST>"

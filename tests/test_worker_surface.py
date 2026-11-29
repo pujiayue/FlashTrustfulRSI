@@ -16,6 +16,28 @@ from trustrsi.integrations.flashrsi.workers import (
 
 class WorkerSurfaceTests(unittest.TestCase):
     @unittest.skipUnless(find_spec("flashrsi"), "optional native FlashRSI")
+    def test_sealed_digest_changes_only_framing_and_requires_exact_trace_quotes(self):
+        from trustrsi.evidence.worker_reply import _rrsi_digest
+
+        trace = json.dumps({"task_id": "task", "answer": "original phrase"})
+        checksum = sha256(trace.encode()).hexdigest()
+        request = {"prompt": "[RRSI: digest]\nTask: task; lens: failure; follow-up questions: []",
+                   "edit_inputs": {"trace.json": {"sha256": checksum}}}
+        document = {"edited_files": {"trace.json": {"unchanged_sha256": checksum}}}
+        body = {"messages": [{"role": "tool", "content": trace}]}
+        digest = '{"task_id":"task","lens":"failure","evidence":[{"quote":"original phrase"}]}'
+        trailer = "</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+        original = "<DIGEST>" + digest + trailer
+        rejection = "RRSI digest invalid: Expecting value: line 1 column 1 (char 0)"
+        self.assertEqual(_rrsi_digest(original, rejection, request, document, body), f"<DIGEST>{digest}</DIGEST>")
+        with self.assertRaisesRegex(ValueError, "exact quote"):
+            _rrsi_digest(original.replace("original phrase", "invented phrase"), rejection, request, document, body)
+        with self.assertRaisesRegex(ValueError, "same trace bytes"):
+            _rrsi_digest(original, rejection, request, document, {"messages": []})
+        with self.assertRaisesRegex(ValueError, "trailing material"):
+            _rrsi_digest(original + "extra", rejection, request, document, body)
+
+    @unittest.skipUnless(find_spec("flashrsi"), "optional native FlashRSI")
     def test_claude_cached_source_keeps_snapshot_validation_and_opens_no_provider(self):
         from trustrsi.legacy.claude_container import bind_claude_code
 

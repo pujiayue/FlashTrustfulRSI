@@ -89,6 +89,22 @@ def _has_native_fields(text, expected):
     return set(value) == {'accept','reason'}
 
 
+def validate_rrsi_digest(value, trace, task_id, lens, characters):
+    """Apply the native RRSI evidence checks without running a worker."""
+    from flashrsi.algorithms.rrsi import _DIGEST_MAX_CHARS, _quote_in_trace
+
+    if (type(value) is not dict or characters > _DIGEST_MAX_CHARS
+            or value.get("task_id") != task_id or value.get("lens") != lens):
+        raise ValueError("The archived RRSI digest must match its native task, lens and length limit")
+    quotes = value.get("evidence")
+    if (
+        not isinstance(quotes, list) or not quotes
+        or any(not isinstance(row, dict) or not isinstance(row.get("quote"), str) or not row["quote"]
+               or not _quote_in_trace(row["quote"], trace) for row in quotes)
+    ):
+        raise ValueError("The archived RRSI digest must pass native exact quote verification")
+
+
 def encode_quoted_tool_evidence(response, prompt):
     """Protect a literal marker quoted inside complete ModularRSI JSON from MiniAgent's cleanup."""
     kind = {'[ModularRSI: analyze]': list, '[ModularRSI: review]': dict}.get(prompt.splitlines()[0] if prompt else '')
