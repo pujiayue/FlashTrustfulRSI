@@ -105,6 +105,8 @@ class InvocationPrefix:
             correction and correction["rule"] == "extra_review_assessment"
             and old["harness"] == "claude_code"
         )
+        archived_codex_analysis = bool(correction and correction["rule"] == "identical_json_repeat"
+                                      and old["harness"] == "codex")
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
                            and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
@@ -122,7 +124,7 @@ class InvocationPrefix:
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
             old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
         if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.failed_candidate
-                or self.archived_claude_source or bfcl_digest) and (
+                or self.archived_claude_source or archived_codex_analysis or bfcl_digest) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -144,18 +146,24 @@ class InvocationPrefix:
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
         auxiliary = archived_source.auxiliary if archived_source is not None else ()
-        if self.archived_claude_source:
+        if self.archived_claude_source or archived_codex_analysis:
             from trustrsi.deepseek_anthropic import MESSAGES_URL, validate_message
+            from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider, validate_response
             from .provider_receipts import settled
 
-            auxiliary = tuple(settled(self.source, "messages", MESSAGES_URL))
+            transport, endpoint, validate = (
+                ("messages", MESSAGES_URL, validate_message) if self.archived_claude_source
+                else ("responses", DeepSeekResponsesProvider.endpoint, validate_response)
+            )
+            source_label = "Claude Code" if self.archived_claude_source else "Codex"
+            auxiliary = tuple(settled(self.source, transport, endpoint))
             if not auxiliary or any(role.startswith("source-") for role in calls):
-                raise ValueError("Expected settled Claude Code source requests")
+                raise ValueError(f"Expected settled {source_label} source requests")
             for name, _, response, *_ in auxiliary:
                 role, ordinal = name.rsplit("-", 1)
                 if not re.fullmatch(r"source-[0-9]{6}", role) or ordinal != f"{calls[role] + 1:04d}":
-                    raise ValueError("Noncontiguous Claude Code source requests")
-                validate_message(response)
+                    raise ValueError(f"Noncontiguous {source_label} source requests")
+                validate(response)
                 calls[role] += 1
         self.usage = dict(requests=len(ledger['calls'])+len(auxiliary),
                           input_tokens=ledger['accounted_input']+sum(row[3] for row in auxiliary),

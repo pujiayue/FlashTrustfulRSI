@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
+from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
 from trustrsi.provider import write_json
@@ -21,6 +22,8 @@ class InvocationPrefixTests(unittest.TestCase):
         examples = (
             ("openclaw", "analyze", "identical_json_repeat", "[]\n\n```json\n[]\n```",
              "Extra data: line 3 column 1 (char 4)", []),
+            ("codex", "analyze", "identical_json_repeat", "[]\n\n```json\n[]\n```",
+             "Extra data: line 3 column 1 (char 4)", []),
             ("claude_code", "review", "extra_review_assessment", json.dumps(review),
              "ModularRSI review requires boolean accept and non-empty reason",
              {"accept": review["accept"], "reason": review["reason"]}),
@@ -31,13 +34,18 @@ class InvocationPrefixTests(unittest.TestCase):
                 source = root / "original"
                 target = root / "replay"
                 chat = DeepSeekProvider(source / "provider-chat", "fixture-chat")
-                transport = (DeepSeekAnthropicProvider(source / "provider-messages", "fixture-source")
-                             if harness == "claude_code" else chat)
+                transport = chat
                 final_message = {
                     "id": "fixture-target", "type": "message", "model": "deepseek-flash", "role": "assistant",
                     "stop_reason": "end_turn", "content": [{"type": "text", "text": "answer"}],
                 }
-                if harness != "claude_code":
+                if harness == "claude_code":
+                    transport = DeepSeekAnthropicProvider(source / "provider-messages", "fixture-source")
+                elif harness == "codex":
+                    transport = DeepSeekResponsesProvider(source / "provider-responses", "fixture-source")
+                    final_message = {"id": "fixture-responses", "object": "response", "model": "deepseek-flash",
+                                     "status": "completed", "output": [{"type": "message"}]}
+                else:
                     final_message = {"model": "deepseek-flash", "choices": [
                         {"finish_reason": "stop", "message": {"content": "answer"}},
                     ]}
@@ -90,10 +98,10 @@ class InvocationPrefixTests(unittest.TestCase):
                 self.assertEqual(digest(original_worker), archived_sha)
                 with self.assertRaisesRegex(ValueError, "Repeated"):
                     prefix.take(worker, requests["worker-000001"])
-                ledger, error = ((transport, "Noncontiguous Claude Code") if harness == "claude_code"
+                ledger, error = ((transport, "Noncontiguous") if transport is not chat
                                  else (chat, "Unsettled or changed"))
                 with sqlite3.connect(ledger.db) as db:
-                    if harness == "claude_code":
+                    if transport is not chat:
                         db.execute("UPDATE calls SET call_id='source-000001-0002'")
                     else:
                         db.execute("UPDATE calls SET request_hash='invalid' WHERE call_id='worker-000001-0001'")
