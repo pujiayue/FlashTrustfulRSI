@@ -32,9 +32,28 @@ class BrowsePlusSubset(Benchmark):
         if role not in ('train', 'test'):
             raise ValueError('Choose one official retrieval split')
         members = released_membership(self.config['release_root'])['domains']['Information Retrieval'][role]
-        raw = Path(self.config['data_path']).read_bytes()
+        files, hashes = self.config['data_path'], self.config['sha256']
+        if isinstance(files, dict):
+            if role != 'train' or set(files) != {'train', 'dev'} or not isinstance(hashes, dict) or hashes.keys() != files.keys():
+                raise ValueError('A development selector requires distinct train and dev files from the official train split')
+        else:
+            files, hashes = {role: files}, {role: hashes}
+        splits = {key: () for key in ('train', 'dev', 'test')}
+        tasks, references = {}, {}
+        for part, path in files.items():
+            task, row = self._load_task(path, hashes[part], role, members)
+            if task.task_id in tasks or any(' '.join(task.question.casefold().split()) ==
+                                           ' '.join(other.question.casefold().split()) for other in tasks.values()):
+                raise ValueError('BrowseComp-Plus train and dev tasks must be distinct')
+            tasks[task.task_id], references[task.task_id] = task, row
+            splits[part] = (task,)
+        self.tasks, self.references, self._splits = tasks, references, splits
+        return splits
+
+    def _load_task(self, path, checksum, role, members):
+        raw = Path(path).read_bytes()
         digest = sha256(raw).hexdigest()
-        if digest != self.config['sha256']:
+        if digest != checksum:
             raise ValueError('BrowseComp-Plus slice differs from the frozen manifest')
         (row,) = json.loads(raw)
         task_id = row['query_id']
@@ -45,10 +64,7 @@ class BrowsePlusSubset(Benchmark):
             if not ids or any(not isinstance(docid, str) for docid in ids) or len(set(ids)) != len(ids):
                 raise ValueError('Need nonempty, unique relevance labels')
         task = Task(task_id, row['query'], env=self.name, metadata={'source_split': role, 'task_checksum': digest})
-        self.tasks[task_id] = task
-        self.references[task_id] = row
-        self._splits = {key: (task,) if key == role else () for key in ('train', 'dev', 'test')}
-        return self._splits
+        return task, row
 
     def grade(self, trajectories):
         results = []

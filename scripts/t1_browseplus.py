@@ -2,8 +2,6 @@
 
 import argparse
 import asyncio
-from hashlib import file_digest, sha1, sha256
-from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 
@@ -12,65 +10,19 @@ from flashrsi.core import Trajectory
 from scripts.t1_pjy_live import StudyWorker, complete, provider_for
 from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, create_benchmark
 from trustrsi.benchmarks.evoagentbench_browseplus import (
-    BrowsePlusSubset, EVALUATOR_REVISION, EVALUATOR_SHA256, INDEX_REVISION,
+    BrowsePlusSubset, EVALUATOR_REVISION, INDEX_REVISION,
 )
 from trustrsi.cny_budget import CashScope
 from trustrsi.deepseek_debug import CHAT_URL, MODEL
 from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.integrations.flashrsi.browseplus import (HIT_CHAR_LIMIT, SEARCH_LIMIT, TOP_K, TREE_SHA256,
+                                                     load_judge, open_index, search)
 from trustrsi.provider import write_json
 
 
-JAR_SHA256 = 'a1b885db852e4a65b3ca1624de3ffd635205b14311b1ad3cabd616d54e2edcde'
-TREE_SHA256 = '65301f737cce9930650fecf5bf140a0992759f1fbf881d25c9b4cb48121fd115'
-SEARCH_LIMIT = 3
-TOP_K = 5
-HIT_CHAR_LIMIT = 4000
 TOOL = {'type': 'function', 'function': {'name': 'search', 'description': 'Search the frozen local document corpus.',
         'parameters': {'type': 'object', 'properties': {'query': {'type': 'string'}},
                        'required': ['query'], 'additionalProperties': False}}}
-
-
-def digest(path):
-    with path.open('rb') as stream:
-        return file_digest(stream, 'sha256').hexdigest()
-
-
-def open_index(index, jar, jvm):
-    import jpype
-
-    tree = index.parent / 'index-tree.json'
-    if digest(jar) != JAR_SHA256 or digest(tree) != TREE_SHA256:
-        raise ValueError('Anserini or index manifest differs from the official revision')
-    for row in json.loads(tree.read_text()):
-        path = index / Path(row['path']).name
-        if path.stat().st_size != row['size']:
-            raise ValueError(f'Incomplete official index file {path.name}')
-        if row.get('lfs'):
-            expected, actual = row['lfs']['oid'], digest(path)
-        else:
-            data = path.read_bytes()
-            expected, actual = row['oid'], sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
-        if actual != expected:
-            raise ValueError(f'Invalid official index bytes {path.name}')
-    jpype.startJVM(str(jvm), '-Xmx768m', classpath=[str(jar)], convertStrings=True)
-    return jpype.JClass('io.anserini.search.SimpleSearcher')(str(index))
-
-
-def search(index, query):
-    results = []
-    for hit in index.search(query, TOP_K):
-        raw = json.loads(hit.lucene_document.get('raw'))
-        results.append({'docid': hit.docid, 'score': float(hit.score), 'text': raw['contents'][:HIT_CHAR_LIMIT]})
-    return results
-
-
-def load_judge(path):
-    if digest(path) != EVALUATOR_SHA256:
-        raise ValueError('EvoAgentBench judge source differs from the pinned release')
-    spec = spec_from_file_location('evoagentbench_ir_judge', path)
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 async def run(args):
