@@ -91,6 +91,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile_widesearch_audit(source):
                 raise ValueError('Unverified WideSearch audit receipt')
             discarded = index.get('discarded')
+        elif index.get('reconciler') == 'browseplus-output-stop':
+            from trustrsi.integrations.flashrsi.browseplus_receipts import reconcile_browseplus_audit
+
+            if index != reconcile_browseplus_audit(source):
+                raise ValueError('Unverified BrowseComp-Plus audit receipt')
+            discarded = index.get('discarded')
         elif index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
