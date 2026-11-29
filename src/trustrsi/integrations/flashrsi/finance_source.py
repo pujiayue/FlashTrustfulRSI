@@ -13,6 +13,7 @@ from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend,
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.evidence.worker_reply import SealedWorkerReply
+from trustrsi.integrations.finance import FinancePolicyEnvironment
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
@@ -172,7 +173,45 @@ class RecordedFinanceEpisodes:
                            if role in ("train", "dev") for task in rows)
         requests = list(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
         for index, baseline_name in enumerate(baseline_names, 1):
-            self._recover(run, requests, f"source-{index:06d}", baseline_name)
+            name = f"source-{index:06d}"
+            if baseline_name.endswith("-gate.json"):
+                self._reproduce_rejected_gate(run, requests, name, baseline_name)
+            else:
+                self._recover(run, requests, name, baseline_name)
+
+    def _reproduce_rejected_gate(self, run, requests, invocation, filename):
+        path = run / "trust/native/trajectories" / filename
+        gate = _read(path)
+        folder = run / "invocations" / invocation
+        files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
+        inputs, process, result = map(_read, files)
+        outcome = result["document"]
+        replies = [row for row in requests if row[0].startswith(invocation + "-")]
+        prompt = inputs.get("original_prompt", inputs["prompt"])
+        task, = (item for item in self.tasks if prompt.startswith(item.question + "\n"))
+        final = replies[-1][2]["choices"][0] if replies else {}
+        content = final.get("message", {}).get("content")
+        if (
+            signature(inputs) != result["input_sha256"] or process["returncode"] or process["wire_errors"]
+            or process["inference_calls"] != len(replies) or gate["snapshot_id"] != inputs["snapshot_id"]
+            or [row[0] for row in replies] != [f"{invocation}-{i:04d}" for i in range(1, len(replies) + 1)]
+            or outcome["status"] != "finished" or gate["passed"] is not False or final.get("finish_reason") != "stop"
+            or not isinstance(content, str) or not content.strip()
+            or not outcome["output"].strip().endswith(content.strip())
+        ):
+            raise ValueError("The native policy rejection does not match its real execution")
+        trajectory = native_adapter.records.decode({k: v for k, v in outcome.items() if k != "task"}, task=task)
+        try:
+            FinancePolicyEnvironment.select_policy(trajectory, task, POLICIES)
+        except ValueError as error:
+            if str(error) != gate["problem"]:
+                raise ValueError("The original finance gate rejection did not reproduce") from error
+            self.episodes.append((inputs["snapshot_id"], task, error))
+        else:
+            raise ValueError("The original finance gate unexpectedly accepted the replayed policy")
+        self.counts[invocation] = len(replies)
+        self.proofs.append({"task_id": task.task_id, "native_gate_rejection": gate,
+                            "witnesses": {str(p.relative_to(run)): digest(p) for p in (*files, path)}})
 
     def _recover(self, run, requests, invocation, baseline_name):
         baseline = run / "trust/native/trajectories" / baseline_name
@@ -278,6 +317,8 @@ class _FinanceEpisodePrefix(InvocationPrefix):
             snapshot, expected, observed = self.archived.episodes.popleft()
             if agent.snapshot.id != snapshot or task != expected:
                 raise ValueError("Native finance source order or snapshot changed")
+            if isinstance(observed, ValueError):
+                raise observed
             return observed
 
         return run
@@ -363,22 +404,29 @@ class FinanceWorkerReplyPrefix(_FinanceEpisodePrefix):
         original = _read(path)
         extension = binding.get("extension")
         original_binding = {key: value for key, value in binding.items() if key != "extension"}
-        worker = "worker-000001"
+        harness = original["harness"]
+        worker, sources = {"openclaw": ("worker-000001", 2), "opencode": ("worker-000009", 11)}.get(harness, ("", 0))
+        invocations = run / "invocations"
         if (
             set(original_binding) != {"directory", "manifest_sha256", "finance_duplicate_json_worker"}
             or digest(path) != binding["manifest_sha256"]
-            or (original["source"]["name"], original["algorithm"]["name"], original["harness"])
-            != ("evopath-finance-subset", "modular_rsi", "openclaw")
+            or (original["source"]["name"], original["algorithm"]["name"]) != ("evopath-finance-subset", "modular_rsi")
             or original["scope"] != "development_only" or original["formal_data_used"]
-            or original["worker"]["type"] != "miniagent"
-            or {p.name for p in (run / "invocations").iterdir()} != {"source-000001", "source-000002", worker}
+            or original["worker"]["type"] != "miniagent" or not worker
+            or len(list(invocations.glob("source-*"))) != sources
+            or max(p.name for p in invocations.glob("worker-*")) != worker
+            or (extension is not None and harness != "openclaw")
         ):
             raise ValueError("Expected the witnessed duplicate JSON finance analyzer failure")
-        self.archived = RecordedFinanceEpisodes(
-            run, original, None, ("00001-contrast.json", "00002-contrast.json")
-        )
+        trajectories = run / "trust/native/trajectories"
+        source_files = [p.name for p in sorted(trajectories.glob("*-contrast.json"))]
+        if harness == "opencode":
+            source_files.insert(2, "00008-gate.json")
+        if len(source_files) != sources:
+            raise ValueError("Incomplete source evidence before the archived analyzer")
+        self.archived = RecordedFinanceEpisodes(run, original, None, source_files)
         super().__init__(original_binding, recipe, image, upstream, archived_source=self.archived)
-        if self.archived.counts or set(self.pending) != {worker}:
+        if self.archived.counts or set(self.pending) != {f"worker-{i:06d}" for i in range(1, int(worker[7:]) + 1)}:
             raise ValueError("Expected only the sealed finance analyzer after source regrading")
         self.worker_reply = SealedWorkerReply.load(self.source, worker, "identical_json_repeat", self.original_error)
         self.normalize_duplicate_reply = extension is not None

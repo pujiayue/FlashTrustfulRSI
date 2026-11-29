@@ -30,12 +30,16 @@ class FinancePolicyEnvironment:
             'No additional market data or simulator files are available to you; do not search for them. '
             'Choose using the supplied information, even if uncertain. '
             'The independent benchmark simulator will execute and score it.')
+        return self.select_policy(result, task, self.policies)
+
+    @staticmethod
+    def select_policy(result, task, policies):
         # A final decision line is an explicit task output convention, not a
         # model judge or substring search through reasoning. Preserve the full
         # answer and reject ambiguous/non-policy endings.
         lines=result.output.strip().splitlines()
         policy=lines[-1].strip().casefold() if lines else ''
-        if result.status!='finished' or policy not in self.policies:
+        if result.status!='finished' or policy not in policies:
             raise ValueError('Native agent did not return one valid bounded finance policy')
         event={'type':'FinancePolicySelection','task_id':task.task_id,
                'raw_output':result.output,'policy':policy,'parser':'casefold_final_line_v1'}
