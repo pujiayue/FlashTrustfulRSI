@@ -140,6 +140,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .finance_source import FinanceWorkerReplyPrefix
 
         return FinanceWorkerReplyPrefix(binding, recipe, image, upstream)
+    if binding.get("finance_incomplete_json_worker") is True:
+        from .finance_source import FinanceAnalysisPrefix
+
+        return FinanceAnalysisPrefix(binding, recipe, image, upstream)
     if binding.get("officeqa_digest_prefix") is True:
         from .officeqa_source import OfficeQADigestPrefix
 

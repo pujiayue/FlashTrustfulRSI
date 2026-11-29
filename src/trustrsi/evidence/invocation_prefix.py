@@ -121,6 +121,9 @@ class InvocationPrefix:
             correction["rule"] == "identical_json_repeat"
             or (correction["rule"] == "modular_analysis_envelope" and old["source"]["name"] == "searchqa")
         ))
+        archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
+            old["source"]["name"], old["algorithm"]["name"], old["harness"]
+        ) == ("evopath-finance-subset", "modular_rsi", "codex")
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
                            and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'

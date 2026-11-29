@@ -164,14 +164,22 @@ class RecordedFinanceEpisodes:
 
     auxiliary = ()
 
-    def __init__(self, run, manifest, rejected, baseline_names):
+    def __init__(self, run, manifest, rejected, baseline_names, *, responses=False):
         self.episodes = deque()
         self.counts = {}
         self.proofs = []
         self.benchmark = create_benchmark(manifest["source"])
         self.tasks = tuple(task for role, rows in self.benchmark.load().items()
                            if role in ("train", "dev") for task in rows)
-        requests = list(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
+        self.responses = responses
+        if responses:
+            from .runtime.responses import DeepSeekResponsesProvider, validate_response
+
+            requests = list(settled(run, "responses", DeepSeekResponsesProvider.endpoint))
+            for _, _, response, *_ in requests:
+                validate_response(response)
+        else:
+            requests = list(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
         for index, baseline_name in enumerate(baseline_names, 1):
             name = f"source-{index:06d}"
             if baseline_name.endswith("-gate.json"):
@@ -189,13 +197,12 @@ class RecordedFinanceEpisodes:
         replies = [row for row in requests if row[0].startswith(invocation + "-")]
         prompt = inputs.get("original_prompt", inputs["prompt"])
         task, = (item for item in self.tasks if prompt.startswith(item.question + "\n"))
-        final = replies[-1][2]["choices"][0] if replies else {}
-        content = final.get("message", {}).get("content")
+        content = self._answer_text(replies[-1][2]) if replies else None
         if (
             signature(inputs) != result["input_sha256"] or process["returncode"] or process["wire_errors"]
             or process["inference_calls"] != len(replies) or gate["snapshot_id"] != inputs["snapshot_id"]
             or [row[0] for row in replies] != [f"{invocation}-{i:04d}" for i in range(1, len(replies) + 1)]
-            or outcome["status"] != "finished" or gate["passed"] is not False or final.get("finish_reason") != "stop"
+            or outcome["status"] != "finished" or gate["passed"] is not False
             or not isinstance(content, str) or not content.strip()
             or not outcome["output"].strip().endswith(content.strip())
         ):
@@ -231,8 +238,7 @@ class RecordedFinanceEpisodes:
         snapshot, *messages = row["messages"]
         selection, simulator = messages[-2:]
         policy = selection["policy"]
-        final = replies[-1][2]["choices"][0] if replies else {}
-        content = final.get("message", {}).get("content")
+        content = self._answer_text(replies[-1][2]) if replies else None
         if (
             not replies or process["inference_calls"] != len(replies) or process["returncode"]
             or process.get("wire_errors") or signature(inputs) != result["input_sha256"]
@@ -243,7 +249,7 @@ class RecordedFinanceEpisodes:
             or row["task"] != native_adapter.records.task_record(task)
             or selection["type"] != "FinancePolicySelection" or selection["task_id"] != task.task_id
             or selection["raw_output"] != native["output"] or policy != row["output"]
-            or policy not in POLICIES or final.get("finish_reason") != "stop"
+            or policy not in POLICIES
             or not isinstance(content, str) or not content.strip()
             or not native["output"].strip().endswith(content.strip())
         ):
@@ -256,6 +262,14 @@ class RecordedFinanceEpisodes:
         self.counts[invocation] = len(replies)
         self.proofs.append({"task_id": task.task_id, "scores": dict(graded.metrics),
                             "witnesses": {str(f.relative_to(run)): digest(f) for f in (*files, baseline)}})
+
+    def _answer_text(self, response):
+        if not self.responses:
+            choice, = response["choices"]
+            return choice["message"].get("content") if choice.get("finish_reason") == "stop" else None
+        return "\n".join(part["text"] for item in response["output"]
+                         if item.get("role") == "assistant" and item.get("phase") == "final_answer"
+                         for part in item["content"] if part["type"] == "output_text")
 
     def confirm_paid_invocation(self, invocation, process, count):
         if self.counts.pop(invocation.name, None) != count:
@@ -440,3 +454,84 @@ class FinanceWorkerReplyPrefix(_FinanceEpisodePrefix):
     def verify_history(self, directory):
         self.record_history(directory, "continued-finance-worker.json",
                             worker_normalization=self.worker_reply.rule)
+
+
+class _IncompleteFinanceAnalysis:
+    """Ask for a complete analysis only at the worker whose official answer was incomplete."""
+
+    def __init__(self, run, worker, error):
+        folder = run / "invocations" / worker
+        inputs = _read(folder / "input.json")
+        document = _read(folder / "result.json")["document"]
+        receipt, = [r for r in settled(run, "chat", _CHAT) if r[0].startswith(worker + "-")]
+        name, self.request, response, _, _, checksum = receipt
+        choice, = response["choices"]
+        answer = choice["message"]["content"]
+        if (
+            not inputs["prompt"].startswith("[ModularRSI: analyze]") or inputs["editing"]
+            or document["edited_files"] is not None or document["native_result"]["stop_reason"] != "completed"
+            or choice["message"].get("tool_calls") or choice["finish_reason"] != "stop"
+            or answer != "I" or document["native_result"]["answer"] != answer
+            or error != "Expecting value: line 1 column 1 (char 0)"
+        ):
+            raise ValueError("Expected the witnessed one-character finance analysis reply")
+        self.remaining = inputs["config"]["max_turns"]
+        self.aliases = {}
+        self.dispatched = False
+        self.witness = {"original_call": name, "original_request_sha256": checksum,
+                        "original_result_sha256": digest(folder / "result.json")}
+
+    def bind(self, invoke, out):
+        def submit(protocol, body, request_id=None):
+            original = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if self.dispatched or protocol != "chat" or original != self.request:
+                raise ValueError("The resumed finance worker request differs from its sealed input")
+            self.dispatched = True
+            messages = [*body["messages"], {"role": "user", "content":
+                        "Return one complete JSON array using the requested findings schema. "
+                        "Use [] when there are no findings. Return the array alone without prose, fences or tools."}]
+            write_json(out / "continued-finance-analysis.json", self.witness)
+            return invoke(protocol, {**body, "messages": messages, "tool_choice": "none"}, request_id=request_id)
+
+        return submit
+
+    def verify_export(self, document):
+        native = document["native_result"]
+        if (
+            not self.dispatched or native["stop_reason"] != "completed" or document["edited_files"] is not None
+            or type(json.loads(native["answer"].strip())) is not list
+        ):
+            raise ValueError("The resumed finance worker did not produce a valid analysis array")
+
+
+class FinanceAnalysisPrefix(_FinanceEpisodePrefix):
+    """Replay completed Codex source simulations before completing one invalid analyzer reply."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        worker = "worker-000003"
+        if (
+            set(binding) != {"directory", "manifest_sha256", "finance_incomplete_json_worker"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("evopath-finance-subset", "modular_rsi", "codex")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or old["worker"]["type"] != "miniagent"
+        ):
+            raise ValueError("Expected the original Codex finance analyzer parse rejection")
+        source_files = [p.name for p in sorted((run / "trust/native/trajectories").glob("*-contrast.json"))]
+        if len(source_files) != 6:
+            raise ValueError("Expected every completed native finance contrast before the analyzer")
+        self.archived = RecordedFinanceEpisodes(run, old, None, source_files, responses=True)
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        if self.archived.counts or self.pending.keys() != {f"worker-{i:06d}" for i in range(1, 4)}:
+            raise ValueError("Incomplete native finance worker chain")
+        self.tails[worker] = _IncompleteFinanceAnalysis(run, worker, self.original_error)
+
+    def verify_history(self, directory):
+        tail, = self.tails.values()
+        if not tail.dispatched:
+            raise ValueError("The sealed analyzer request was not continued")
+        self.record_history(directory, "continued-finance-worker.json", analyzer=tail.witness)
