@@ -51,6 +51,8 @@ def main():
                           help='Reuse completed Banking source episodes and their worker replies')
     evidence.add_argument('--deepsearch-source-prefix', action='store_true',
                           help='Reuse graded DeepSearchQA source episodes after a witnessed provider stop')
+    evidence.add_argument('--widesearch-source-prefix', action='store_true',
+                          help='Reuse graded WideSearch source episodes after a missing public retrieval result')
     evidence.add_argument('--terminal-source-prefix', action='store_true',
                           help='Regrade and reuse a sealed Terminal-Bench source submission')
     evidence.add_argument('--workbench-source-prefix', action='store_true',
@@ -115,7 +117,7 @@ def main():
         parser.error('Compact new edits require evidence of a truncated full-file edit')
     environment_source = (args.appworld_turn_limit is not None or args.tau_first_episode
                           or args.bfcl_turn_limit is not None or args.banking_source_prefix
-                          or args.deepsearch_source_prefix or args.terminal_source_prefix
+                          or args.deepsearch_source_prefix or args.widesearch_source_prefix or args.terminal_source_prefix
                           or args.workbench_source_prefix
                           or args.travelplanner_editor is not None)
     if environment_source and (
@@ -207,6 +209,8 @@ def main():
             spec['invocation_prefix']['banking_source_prefix'] = True
         if args.deepsearch_source_prefix:
             spec['invocation_prefix']['deepsearch_source_prefix'] = True
+        if args.widesearch_source_prefix:
+            spec['invocation_prefix']['widesearch_source_prefix'] = True
         if args.terminal_source_prefix:
             spec['invocation_prefix']['terminal_source_prefix'] = True
         if args.workbench_source_prefix:

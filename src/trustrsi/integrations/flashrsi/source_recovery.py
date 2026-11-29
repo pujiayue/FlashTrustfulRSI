@@ -44,12 +44,16 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .tau_bank_source import BankingSourcePrefix
 
         return BankingSourcePrefix(binding, recipe, image, upstream)
-    if binding.get("deepsearch_source_prefix") is True:
-        from .web_research_source import DeepSearchSourcePrefix
+    if binding.get("deepsearch_source_prefix") is True or binding.get("widesearch_source_prefix") is True:
+        from .web_research_source import WebResearchSourcePrefix
 
-        prefix = DeepSearchSourcePrefix(binding, recipe, image, upstream)
+        prefix = WebResearchSourcePrefix(binding, recipe, image, upstream)
         await prefix.recover()
         return prefix
+    if binding.get("research_editor_prefix") is True:
+        from .web_research_editor import ResearchEditorPrefix
+
+        return await ResearchEditorPrefix.prepare(binding, recipe, image, upstream)
     if binding.get("terminal_source_prefix") is True:
         from .terminal_bench_source import TerminalBenchSourcePrefix
 
