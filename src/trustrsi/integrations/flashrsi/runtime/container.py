@@ -30,14 +30,15 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         raise ValueError('Codex Linux execution requires explicit target.container_sandbox=true; isolation is enforced by the dedicated Docker runner')
     preflight_native_image(image,agent.name)
     sequence = 0
+    failed_candidate = getattr(prefix, 'failed_candidate', None)
 
-    def checked_trajectory(instance, document):
+    def checked_trajectory(instance, document, *, witnessed_candidate_failure=False):
         expected = {n: sha256(v.content).hexdigest() for n, v in instance.snapshot.files.items()}
         if document['usage'].get('trustrsi_materialized_files') != expected:
             raise ValueError('Selected snapshot resources were not materialized exactly')
         if infrastructure_issues(document):
             raise RuntimeError('Native tool environment failed: '+str(infrastructure_issues(document)))
-        if document['status'] != 'finished':
+        if document['status'] != 'finished' and not witnessed_candidate_failure:
             raise RuntimeError('Native trajectory failed: ' + str(document.get('error_message'))[:1500])
         return Trajectory(**document)
 
@@ -73,7 +74,8 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         if prefix is not None:
             cached = prefix.take(output, payload)
             if cached is not None:
-                return checked_trajectory(instance, cached)
+                return checked_trajectory(instance, cached, witnessed_candidate_failure=(
+                    failed_candidate is not None and output.name == failed_candidate.invocation))
         write_json(output / 'input.json', payload)
         with tempfile.TemporaryDirectory(prefix='trustrsi-harness-') as tmp:
             root = Path(tmp)
@@ -119,7 +121,9 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
         document = decode_trajectory(result.stdout)
         write_json(output / 'result.json', {'input_sha256': sha256(json.dumps(payload, sort_keys=True, default=dict).encode()).hexdigest(),
                                             'document': document})
-        return checked_trajectory(instance, document)
+        witnessed = (failed_candidate is not None and not wire.calls and not wire.errors
+                     and failed_candidate.matches(instance.snapshot.id, document))
+        return checked_trajectory(instance, document, witnessed_candidate_failure=witnessed)
 
     async def run(instance, prompt, working_dir=None):
         task = asyncio.create_task(asyncio.to_thread(execute, instance, prompt, working_dir))

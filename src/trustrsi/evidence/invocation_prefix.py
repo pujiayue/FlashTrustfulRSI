@@ -87,6 +87,14 @@ class InvocationPrefix:
             raise ValueError('Select one terminal worker correction')
         self.path_feedback = None
         self.worker_reply = None
+        failed_candidate = binding.get("witnessed_candidate_failure")
+        self.failed_candidate = None
+        if failed_candidate is not None:
+            from .candidate_failure import verify_candidate_failure
+
+            if set(binding) != {"directory", "manifest_sha256", "witnessed_candidate_failure"}:
+                raise ValueError("Select only the witnessed candidate error")
+            self.failed_candidate = verify_candidate_failure(self.source, old, failed_candidate)
         correction = binding.get("worker_reply_repair")
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
@@ -113,7 +121,7 @@ class InvocationPrefix:
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
             old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
-        if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest
+        if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.failed_candidate
                 or self.archived_claude_source or bfcl_digest) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
@@ -168,6 +176,7 @@ class InvocationPrefix:
         self.used = set()
         grouped = Counter()
         confirmed_source = False
+        failed_invocation = self.failed_candidate.invocation if self.failed_candidate else None
         for path in sorted((self.source / "invocations").iterdir()):
             role, _, number = path.name.partition("-")
             grouped[role] += 1
@@ -182,8 +191,8 @@ class InvocationPrefix:
             if (
                 proc["returncode"]
                 or proc.get("wire_errors")
-                or not calls[path.name]
-                or proc["inference_calls"] != calls.pop(path.name)
+                or (not calls[path.name] and path.name != failed_invocation)
+                or proc["inference_calls"] != calls.pop(path.name, 0)
             ):
                 raise ValueError(f"Incomplete provider evidence for {path.name}")
             if role == "source" and archived_source is not None:
@@ -380,7 +389,8 @@ class InvocationPrefix:
                 },
             }
 
-        if document.get(
+        failure = getattr(self, "failed_candidate", None)
+        if not (failure and output.name == failure.invocation) and document.get(
             "status", document.get("native_result", {}).get("stop_reason")
         ) not in ("finished", "completed"):
             raise ValueError("Original execution did not finish")
