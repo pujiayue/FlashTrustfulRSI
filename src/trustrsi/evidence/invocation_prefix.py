@@ -149,7 +149,10 @@ class InvocationPrefix:
             from .worker_path import SkillPathFeedback
             from trustrsi.integrations.flashrsi import native_adapter
             native_snapshot = native_adapter.snapshots.load_verified(self.source/'trust/initial.json')
-            self.path_feedback = SkillPathFeedback(self.source, state.get('error',''), native_snapshot.component_rules['skill'])
+            self.path_feedback = SkillPathFeedback(
+                self.source, state.get("error", ""), native_snapshot.component_rules["skill"],
+                allow_single_reflection=archived_source is not None and old["source"]["name"] == "alfworld",
+            )
             if calls.pop('text-worker', 0) == 0:
                 raise ValueError('Missing settled text worker calls')
         self.original_error = state.get("error", "")

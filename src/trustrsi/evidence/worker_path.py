@@ -7,7 +7,7 @@ from .provider_receipts import settled
 
 
 class SkillPathFeedback:
-    def __init__(self, source, message, rules):
+    def __init__(self, source, message, rules, *, allow_single_reflection=False):
         if (
             not message.startswith("path must match exactly one component: ")
             or not rules
@@ -31,12 +31,18 @@ class SkillPathFeedback:
                     self.rejected = name, request, answer
                 else:
                     self.replies[name] = request, answer
+        if self.rejected is None and allow_single_reflection and len(self.replies) == 1:
+            name, (request, answer) = next(iter(self.replies.items()))
+            prompt = request["messages"][-1]["content"]
+            if prompt.startswith("[SkillOpt: success]\n"):
+                self.rejected = name, request, answer
+                del self.replies[name]
         if self.rejected is None:
-            raise ValueError("Missing original SkillOpt merge request")
+            raise ValueError("Missing original SkillOpt candidate request")
         patch = json.loads(self.rejected[2]["choices"][0]["message"]["content"])
         path = message.removeprefix("path must match exactly one component: ")
         if path not in [edit["path"] for edit in patch["edits"]]:
-            raise ValueError("Recorded merge did not propose the rejected path")
+            raise ValueError("Recorded candidate did not propose the rejected path")
 
     def transport(self, provider):
         def invoke(protocol, body, request_id=None):
@@ -55,7 +61,7 @@ class SkillPathFeedback:
             name, request, answer = self.rejected
             if protocol != "chat" or name != request_id or original != request:
                 raise ValueError(
-                    "SkillOpt consolidation differs from its original receipt"
+                    "SkillOpt candidate request differs from its original receipt"
                 )
             previous = answer["choices"][0]["message"]["content"]
             corrected = {

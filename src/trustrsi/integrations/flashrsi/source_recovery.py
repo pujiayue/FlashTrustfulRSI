@@ -66,6 +66,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_source import WorkBenchSkillPathPrefix
 
         return WorkBenchSkillPathPrefix(binding, recipe, image, upstream)
+    if binding.get("repair_skill_path") is True and recipe["source"]["name"] == "alfworld":
+        from .alfworld_source import ALFWorldSkillPathPrefix
+
+        return ALFWorldSkillPathPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_source_prefix") is True:
         from .workbench_source import WorkBenchSourcePrefix
 
