@@ -54,6 +54,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .web_research_editor import ResearchEditorPrefix
 
         return await ResearchEditorPrefix.prepare(binding, recipe, image, upstream)
+    if binding.get("web_research_completion_prefix") is True:
+        from .web_research_completion import WebResearchCompletionPrefix
+
+        return WebResearchCompletionPrefix(binding, recipe, image, upstream)
     if binding.get("terminal_source_prefix") is True:
         from .terminal_bench_source import TerminalBenchSourcePrefix
 

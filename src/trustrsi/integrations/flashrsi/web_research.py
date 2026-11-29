@@ -1,6 +1,7 @@
 """Three native web-research scorers sharing a task-local search and host judge."""
 
 import asyncio
+from contextvars import ContextVar
 from dataclasses import replace
 from itertools import count
 
@@ -8,6 +9,9 @@ from trustrsi.core.plugins import PluginSpec
 from .runtime.public_search import PublicSearchTools
 from .runtime.role_relay import role_relay
 from .runtime.tools import run_with_tools
+
+
+archived_public_tools = ContextVar("archived_public_tools", default=None)
 
 
 async def browse_grade(bench, task, output, config):
@@ -85,7 +89,8 @@ class WebResearchEnvironment:
         frozen, bench = self.tasks[task.task_id]
         if task != frozen:
             raise ValueError("Web task changed since preparation")
-        tools = PublicSearchTools(task)
+        archived = archived_public_tools.get()
+        tools = archived(task) if archived else PublicSearchTools(task)
         row = await run_with_tools(agent, task.question, tools)
         if row.status != "finished" or not row.output.strip():
             raise ValueError("Missing finished web research answer")
