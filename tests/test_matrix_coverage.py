@@ -2,6 +2,14 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_signed_finance_score_only_excludes_rrsi_source(self):
+        inventory = {'algorithms': ['ace', 'rrsi'], 'benchmarks': ['hotpotqa'], 'harnesses': ['pi', 'hermes']}
+        cells = grid(inventory, [], extra_benchmarks=['evopath-finance-subset'])
+        exclusions = [x for x in cells if x['status'] == 'not_applicable_source_score']
+        self.assertEqual({(x['algorithm'], x['benchmark'], x['harness']) for x in exclusions},
+                         {('rrsi', 'evopath-finance-subset', 'pi'), ('rrsi', 'evopath-finance-subset', 'hermes')})
+        self.assertTrue(all('signed episode_score' in x['source_incompatibility'] for x in exclusions))
+
     def test_corrected_preflight_remains_waiting_until_its_first_online_run(self):
         inventory = {'algorithms': ['ace'], 'benchmarks': ['widesearch'], 'harnesses': ['pi']}
         recipe = {'algorithm': 'ace', 'harness': 'pi', 'source_benchmark': 'widesearch',

@@ -7,7 +7,7 @@ import re
 import tempfile
 
 from trustrsi.protocols.holdout import validate_holdout
-from trustrsi.core.applicability import IncompatibleConfiguration, validate_session
+from trustrsi.core.applicability import IncompatibleConfiguration, source_score_incompatibility, validate_session
 from trustrsi.core.registry import audit_plugins
 from trustrsi.core.types import AuditSchedule, AuditSpec
 from trustrsi.evidence.provenance import digest
@@ -87,6 +87,10 @@ async def execute(args):
     if spec.get('cached_audits') and not spec.get('frozen'):
         raise ValueError('Cached audit observations require sealed frozen evaluation')
     source_bench = create_benchmark(spec['source'])
+    if not (spec.get('frozen') or resume_plan or args.action == 'evaluate'):
+        reason = source_score_incompatibility(spec['algorithm']['name'], source_bench.name, source_bench.primary_metric)
+        if reason:
+            raise IncompatibleConfiguration(spec['algorithm']['name'], [reason])
     source_splits = source_bench.load()
     if not source_splits['train'] or source_splits['test']:
         raise ValueError('Native optimizer must load nonempty train data and no test tasks')

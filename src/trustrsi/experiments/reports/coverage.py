@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from trustrsi.core.applicability import source_score_incompatibility
 from trustrsi.evidence.provider_receipts import official_provider_counts as unfinished_provider_counts
 
 
@@ -126,9 +127,22 @@ def grid(inventory, attempts, extra_benchmarks=()):
                      or (a['state']['status']=='preflight_failed' and not ready) for a in source)
         incompatible=[a for a in source if a['state']['status']=='preflight_failed' and 'unsupported components: skill' in a['state'].get('reason','')]
         running=[a for a in source if a['state']['status']=='running']
+        source_contract = source_score_incompatibility(method, benchmark)
+        status = 'not_verified'
+        if completed:
+            status = 'source_recipe_completed'
+        elif running:
+            status = 'running'
+        elif source_contract:
+            status = 'not_applicable_source_score'
+        elif incompatible:
+            status = 'not_applicable_stock_harness'
+        elif failed:
+            status = 'needs_fix'
         cells.append({'algorithm':method,'benchmark':benchmark,'harness':harness,
             'benchmark_origin':'FlashRSI' if benchmark in native else 'TrustRSI plugin',
-            'status':'source_recipe_completed' if completed else 'running' if running else 'not_applicable_stock_harness' if incompatible else 'needs_fix' if failed else 'not_verified',
+            'status':status,
+            **({'source_incompatibility': source_contract} if source_contract else {}),
             'source_attempts':[a['batch']+'/'+a['job_id'] for a in source if a['state']['status']!='not_started'],
             'transfer_only_completed':sum(a['state']['status']=='completed' and a.get('online_verified',False) for a in transfer),
             'coverage_limit':'Exact frozen development recipe only; not all components or whole benchmark'})

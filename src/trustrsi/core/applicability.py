@@ -103,6 +103,13 @@ def known_nonbinary(benchmark, metric):
         benchmark in ('evopath-finance-subset', 'evoagentbench-gdpval-subset', 'deepsearchqa', 'jobbench') and metric is None)
 
 
+def source_score_incompatibility(algorithm, benchmark, metric=None):
+    """Identify stock source-score contracts incompatible with this optimizer."""
+    if (algorithm, benchmark) == ('rrsi', 'evopath-finance-subset') and metric in (None, 'episode_score'):
+        return 'RRSI requires primary scores in [0, 1]; the EvoPath finance source uses signed episode_score'
+    return None
+
+
 def validate_session(evaluators, schedule, benchmarks, *, independent_holdout, algorithm=None):
     """Reject impossible configurations. Unknown evidence is checked by each evaluator."""
     from .registry import discover

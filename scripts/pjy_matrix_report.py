@@ -89,7 +89,9 @@ def main():
                     reg.get('numerator'),reg.get('denominator'),attempt['job_id'],attempt['batch'],name,attempt['state']['status'],
                     attempt.get('snapshot_comparison',{}).get('comparison_kind','unknown_snapshots')])
     rows=[]
-    labels={'not_applicable_stock_harness':'原生 Harness 缺必需组件','source_recipe_completed':'源任务小跑完成','running':'正在运行','needs_fix':'失败待修复','not_verified':'尚未验证'}
+    labels={'not_applicable_stock_harness':'原生 Harness 缺必需组件',
+            'not_applicable_source_score':'源任务评分与原生选版不兼容',
+            'source_recipe_completed':'源任务小跑完成','running':'正在运行','needs_fix':'失败待修复','not_verified':'尚未验证'}
     for cell in result['cells']:
         rows.append('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in
             (cell['algorithm'],cell['benchmark'],cell['harness'],labels[cell['status']],cell['transfer_only_completed']))+'</tr>')
