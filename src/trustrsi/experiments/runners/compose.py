@@ -268,7 +268,8 @@ async def execute(args):
             config = target_config(spec['harness'], seed, llm, spec.get('target'))
             if spec['harness'] == 'claude_code':
                 agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image,
-                    provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug)
+                    provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
+                    prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,

@@ -29,7 +29,7 @@ def task_tool_config(config, environment, native_tools):
     return configured
 
 
-def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
+def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role, prefix=None):
     from flashrsi.core import Trajectory
     from trustrsi.integrations.flashrsi.runtime import prompt_with_tool_contract
 
@@ -40,6 +40,14 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
     dest = Path(artifact_dir)
     dest.mkdir(parents=True,exist_ok=True)
     sequence = 0
+
+    def checked_trajectory(instance, document):
+        if document['status'] != 'finished':
+            raise RuntimeError('Native ClaudeCode trajectory failed: ' + str(document.get('error_message'))[:1500])
+        expected = {name: sha256(entry.content).hexdigest() for name, entry in instance.snapshot.files.items()}
+        if document['usage'].get('ftrsi_materialized_files') != expected:
+            raise ValueError('The native container did not materialize the selected resource files')
+        return Trajectory(**document)
 
     def execute(instance,prompt,working_dir):
         nonlocal sequence
@@ -67,6 +75,10 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
         if environment is not None:payload['environment']=environment.identity
         if prompt != original_prompt:payload['original_prompt']=original_prompt
         if native_tools:payload['task_tool_schemas'] = environment.claude_schemas
+        if prefix is not None:
+            cached = prefix.take(output, payload)
+            if cached is not None:
+                return checked_trajectory(instance, cached)
         write_json(output/'input.json',payload)
         with tempfile.TemporaryDirectory(prefix='ftrsi-claude-') as tmp:
             root = Path(tmp)
@@ -98,12 +110,7 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role):
         document = json.loads(result.stdout)
         write_json(output/'result.json',{'input_sha256':sha256(json.dumps(payload,sort_keys=True,default=dict).encode()).hexdigest(),
                                          'document':document})
-        if document['status']!='finished':
-            raise RuntimeError('Native ClaudeCode trajectory failed: '+str(document.get('error_message'))[:1500])
-        expected = {name:sha256(entry.content).hexdigest() for name,entry in instance.snapshot.files.items()}
-        if document['usage'].get('ftrsi_materialized_files') != expected:
-            raise ValueError('The native container did not materialize the selected resource files')
-        return Trajectory(**document)
+        return checked_trajectory(instance, document)
 
     async def run(instance,prompt,working_dir=None):
         task = asyncio.create_task(asyncio.to_thread(execute,instance,prompt,working_dir))

@@ -1,11 +1,13 @@
 import asyncio
 from dataclasses import dataclass
+from hashlib import sha256
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 from trustrsi.integrations.flashrsi.workers import (
     unique_json_suffix, bind_modular_json_suffix, modular_json_envelope, identical_json_repeat,
@@ -13,6 +15,47 @@ from trustrsi.integrations.flashrsi.workers import (
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("flashrsi"), "optional native FlashRSI")
+    def test_claude_cached_source_keeps_snapshot_validation_and_opens_no_provider(self):
+        from trustrsi.legacy.claude_container import bind_claude_code
+
+        config = {"llm": {"model_name": "deepseek-flash", "api_key": "no-secret", "base_url": "http://model-gateway"}}
+        actor = NS(config=config, snapshot=NS(id="snapshot", files={"CLAUDE.md": NS(content=b"old")}))
+        prefix = NS(take=Mock(return_value={"status": "finished", "output": "archived",
+            "usage": {"ftrsi_materialized_files": {"CLAUDE.md": sha256(b"old").hexdigest()}}}))
+        with tempfile.TemporaryDirectory() as tmp, patch("trustrsi.legacy.claude_container.AnthropicSocket") as socket:
+            root = Path(tmp)
+            bind_claude_code(actor, image="local", provider=NS(), artifact_dir=root / "invocations",
+                             upstream=root / "unused", role="source", prefix=prefix)
+            self.assertEqual(asyncio.run(actor._run("frozen question")).output, "archived")
+            self.assertEqual(prefix.take.call_args.args, (
+                root / "invocations/source-000001",
+                {"prompt": "frozen question", "snapshot_id": "snapshot", "config": config, "editing": False},
+            ))
+            actor.snapshot.files["CLAUDE.md"].content = b"different"
+            with self.assertRaisesRegex(ValueError, "materialize"):
+                asyncio.run(actor._run("frozen question"))
+            socket.assert_not_called()
+
+    def test_sealed_review_removes_only_the_witnessed_assessment(self):
+        from trustrsi.evidence.worker_reply import _review_assessment
+
+        rejection = "ModularRSI review requires boolean accept and non-empty reason"
+        reply = {"accept": True, "reason": 'Reviewed "scope"\nexactly.',
+                 "assessment": "consistent with requested scope"}
+        self.assertEqual(
+            json.loads(_review_assessment(json.dumps(reply), rejection)),
+            {"accept": True, "reason": reply["reason"]},
+        )
+        for unexpected in (
+            json.dumps({**reply, "accept": False}),
+            json.dumps({**reply, "assessment": "must reject"}),
+            json.dumps(reply)[:-1] + ', "accept": false}',
+            json.dumps({**reply, "reason": ""}),
+        ):
+            with self.subTest(unexpected=unexpected), self.assertRaises(ValueError):
+                _review_assessment(unexpected, rejection)
+
     def test_repeated_json_must_have_the_same_values_and_native_fields(self):
         fence = chr(96) * 3
         duplicate = '[]\n' + fence + 'json\n[]\n' + fence

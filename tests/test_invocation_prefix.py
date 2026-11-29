@@ -1,17 +1,106 @@
 """Historical output can be used once and only for the same effective native request."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
+from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
+from trustrsi.legacy.deepseek_debug import DeepSeekProvider
 from trustrsi.provider import write_json
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_terminal_worker_correction_is_bound_to_both_archives(self):
+        review = {"accept": True, "reason": "Preserve this rationale.", "assessment": "consistent with requested scope"}
+        examples = (
+            ("openclaw", "analyze", "identical_json_repeat", "[]\n\n```json\n[]\n```",
+             "Extra data: line 3 column 1 (char 4)", []),
+            ("claude_code", "review", "extra_review_assessment", json.dumps(review),
+             "ModularRSI review requires boolean accept and non-empty reason",
+             {"accept": review["accept"], "reason": review["reason"]}),
+        )
+        for harness, stage, rule, raw, rejection, corrected in examples:
+            with self.subTest(harness=harness), TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                source = root / "original"
+                target = root / "replay"
+                chat = DeepSeekProvider(source / "provider-chat", "fixture-chat")
+                transport = (DeepSeekAnthropicProvider(source / "provider-messages", "fixture-source")
+                             if harness == "claude_code" else chat)
+                final_message = {
+                    "id": "fixture-target", "type": "message", "model": "deepseek-flash", "role": "assistant",
+                    "stop_reason": "end_turn", "content": [{"type": "text", "text": "answer"}],
+                }
+                if harness != "claude_code":
+                    final_message = {"model": "deepseek-flash", "choices": [
+                        {"finish_reason": "stop", "message": {"content": "answer"}},
+                    ]}
+                source_payload = {"status": "finished", "output": "answer"}
+                worker_payload = {"native_result": {"stop_reason": "completed", "answer": raw}}
+                cases = (
+                    ("source-000001", "frozen question", source_payload, transport, final_message, "seed"),
+                    ("worker-000001", f"[ModularRSI: {stage}]", worker_payload, chat,
+                     {"model": "deepseek-flash", "choices": [{"finish_reason": "stop", "message": {"content": raw}}]},
+                     "worker-seed"),
+                )
+                requests = {}
+                checksums = {}
+                for name, prompt, payload, provider, response, seed in cases:
+                    path = source / "invocations" / name
+                    request = {"prompt": prompt, "config": {"source_dir": str(source / seed)}, "snapshot_id": "frozen"}
+                    write_json(path / "input.json", request)
+                    write_json(path / "result.json", {"input_sha256": signature(request), "document": payload})
+                    write_json(path / "process.json", {"returncode": 0, "inference_calls": 1})
+                    requests[name] = {**request, "config": {"source_dir": str(target / seed)}}
+                    body = json.dumps({"model": "deepseek-flash", "fixture_invocation": name})
+                    checksum = sha256((provider.endpoint + "\0" + body).encode()).hexdigest()
+                    checksums[name] = checksum
+                    with sqlite3.connect(provider.db) as db:
+                        db.execute(
+                            "INSERT INTO calls (call_id,request_hash,request,status,input_reserved,output_reserved,"
+                            "input_reported,output_reported,response,started) VALUES (?,?,?,'success',20,3,20,3,?,0)",
+                            (name + "-0001", checksum, body, json.dumps(response)),
+                        )
+                manifest = source / "manifest.json"
+                recipe = {"model": "deepseek-flash", "algorithm": {"name": "modular_rsi"},
+                          "worker": {"type": "miniagent"}, "harness": harness}
+                write_json(manifest, {**recipe, "upstream_commit": "code", "image": "image", "runs_formal_eval": False})
+                write_json(source / "status.json", {"status": "failed", "error": rejection})
+                binding = {"directory": str(source), "manifest_sha256": digest(manifest),
+                           "worker_reply_repair": {"invocation": "worker-000001", "rule": rule}}
+                original_worker = source / "invocations/worker-000001/result.json"
+                archived_sha = digest(original_worker)
+                with patch("trustrsi.evidence.invocation_prefix.settled_spend", return_value=99) as spent:
+                    prefix = InvocationPrefix(binding, recipe, "image", "code")
+                spent.assert_called_once_with(source, 2)
+                self.assertEqual(prefix.usage, {"requests": 2, "input_tokens": 40, "output_tokens": 6})
+                cached = prefix.take(target / "invocations/source-000001", requests["source-000001"])
+                self.assertEqual(cached, source_payload)
+                worker = target / "invocations/worker-000001"
+                output = prefix.take(worker, requests["worker-000001"])
+                self.assertEqual(json.loads(output["native_result"]["answer"]), corrected)
+                receipt = json.loads((worker / "worker-reply-normalization.json").read_bytes())
+                self.assertEqual(receipt["provider_request_sha256"], checksums["worker-000001"])
+                self.assertEqual(digest(original_worker), archived_sha)
+                with self.assertRaisesRegex(ValueError, "Repeated"):
+                    prefix.take(worker, requests["worker-000001"])
+                ledger, error = ((transport, "Noncontiguous Claude Code") if harness == "claude_code"
+                                 else (chat, "Unsettled or changed"))
+                with sqlite3.connect(ledger.db) as db:
+                    if harness == "claude_code":
+                        db.execute("UPDATE calls SET call_id='source-000001-0002'")
+                    else:
+                        db.execute("UPDATE calls SET request_hash='invalid' WHERE call_id='worker-000001-0001'")
+                with (patch("trustrsi.evidence.invocation_prefix.settled_spend", return_value=99),
+                      self.assertRaisesRegex(ValueError, error)):
+                    InvocationPrefix(binding, recipe, "image", "code")
+
     def test_replay_binds_request_provenance_and_preserves_output(self):
         with TemporaryDirectory() as temp:
             root = Path(temp).resolve()

@@ -59,6 +59,10 @@ def main():
                           help='Reuse graded TravelPlanner source episodes and continue a rejected editor tool turn')
     evidence.add_argument('--codex-reconstruction',type=Path,
                           help='Verified offline restoration of the interrupted Codex source trajectory')
+    evidence.add_argument('--normalize-sealed-worker-repeat', metavar='INVOCATION',
+                          help='Remove a second identical JSON block from the last sealed ModularRSI analysis')
+    evidence.add_argument('--normalize-sealed-worker-review', metavar='INVOCATION',
+                          help='Remove a witnessed redundant assessment from the last sealed ModularRSI review')
     parser.add_argument('--interrupted-continuation',type=Path,
                         help='An intermediate native prefix run stopped by a settled editor tool-schema rejection')
     parser.add_argument('--withhold-full-file-write',action='store_true',
@@ -118,6 +122,12 @@ def main():
     if args.balance_prefix and (args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None
                                 or args.interrupted_continuation):
         parser.error('Use only one source continuation')
+    worker_reply = args.normalize_sealed_worker_repeat or args.normalize_sealed_worker_review
+    if worker_reply and (
+        not re.fullmatch(r'worker-[0-9]{6}', worker_reply)
+        or args.codex_call_limit is not None or args.first_tool_cpu_seconds is not None or args.interrupted_continuation
+    ):
+        parser.error('Use the terminal worker invocation for one stateless source continuation')
     spec=json.loads((source/'manifest.json').read_text())
     def bind_manifest(directory):
         return {'directory':str(directory),'manifest_sha256':sha256((directory/'manifest.json').read_bytes()).hexdigest()}
@@ -150,7 +160,8 @@ def main():
     elif args.balance_prefix:
         spec['first_source_call'] = {**bind_manifest(source), args.balance_prefix: True}
     elif (source/'trust/selection.json').exists():
-        if args.interrupted_continuation or args.codex_call_limit is not None or args.codex_reconstruction or environment_source:
+        if (args.interrupted_continuation or args.codex_call_limit is not None or args.codex_reconstruction
+                or environment_source or worker_reply):
             parser.error('Source continuation applies before native selection')
         spec.pop('invocation_prefix', None)
         spec['resume_from']={**bind_manifest(source),**{name+'_sha256':sha256(
@@ -172,6 +183,11 @@ def main():
         if args.reconciled_index or args.livemath_judge or args.reconcile_retail_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
+        if worker_reply:
+            spec['invocation_prefix']['worker_reply_repair'] = {
+                'invocation': worker_reply,
+                'rule': 'identical_json_repeat' if args.normalize_sealed_worker_repeat else 'extra_review_assessment',
+            }
         if args.codex_reconstruction is not None:
             restored = args.codex_reconstruction.resolve()
             spec['invocation_prefix'].update(

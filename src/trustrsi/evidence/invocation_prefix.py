@@ -74,9 +74,21 @@ class InvocationPrefix:
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
         final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
-        if sum(bool(binding.get(key)) for key in ('repair_skill_path','editor_rejection','digest_evidence_rejection')) > 1:
+        if sum(bool(binding.get(key)) for key in ('repair_skill_path','editor_rejection','digest_evidence_rejection',
+                                                   'worker_reply_repair')) > 1:
             raise ValueError('Select one terminal worker correction')
         self.path_feedback = None
+        self.worker_reply = None
+        correction = binding.get("worker_reply_repair")
+        if correction is not None and (
+            not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
+            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment")
+        ):
+            raise ValueError("Unknown sealed worker output correction")
+        self.archived_claude_source = bool(
+            correction and correction["rule"] == "extra_review_assessment"
+            and old["harness"] == "claude_code"
+        )
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
                       and old['algorithm']['name']=='skillopt' and old['worker']['type']=='llm')
         if binding.get('repair_skill_path') and not skill_path:
@@ -89,7 +101,7 @@ class InvocationPrefix:
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None) or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
-        if not (final_only or skill_path or editor_repair or digest_repair) and (
+        if not (final_only or skill_path or editor_repair or digest_repair or self.archived_claude_source) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -111,6 +123,19 @@ class InvocationPrefix:
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
         auxiliary = archived_source.auxiliary if archived_source is not None else ()
+        if self.archived_claude_source:
+            from trustrsi.deepseek_anthropic import MESSAGES_URL, validate_message
+            from .provider_receipts import settled
+
+            auxiliary = tuple(settled(self.source, "messages", MESSAGES_URL))
+            if not auxiliary or any(role.startswith("source-") for role in calls):
+                raise ValueError("Expected settled Claude Code source requests")
+            for name, _, response, *_ in auxiliary:
+                role, ordinal = name.rsplit("-", 1)
+                if not re.fullmatch(r"source-[0-9]{6}", role) or ordinal != f"{calls[role] + 1:04d}":
+                    raise ValueError("Noncontiguous Claude Code source requests")
+                validate_message(response)
+                calls[role] += 1
         self.usage = dict(requests=len(ledger['calls'])+len(auxiliary),
                           input_tokens=ledger['accounted_input']+sum(row[3] for row in auxiliary),
                           output_tokens=ledger['accounted_output']+sum(row[4] for row in auxiliary))
@@ -158,6 +183,19 @@ class InvocationPrefix:
                     self.legacy_modular_contract = not archived.endswith(
                         "The decoded evidence must still match the source. The JSON is the sole authoritative payload.")
                     break
+        if correction:
+            invocation, rule = correction["invocation"], correction["rule"]
+            if (
+                old["algorithm"]["name"] != "modular_rsi" or old["worker"]["type"] != "miniagent"
+                or archived_source is not None or binding.get("extension")
+                or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
+                or final_only or (rule == "extra_review_assessment" and not self.archived_claude_source)
+            ):
+                raise ValueError("Only a witnessed terminal stateless ModularRSI reply may be corrected")
+            from .worker_reply import SealedWorkerReply
+
+            self.worker_reply = SealedWorkerReply.load(self.source, invocation, rule, self.original_error)
+
         self.extra, self.tails = {}, {}
         self.restored_turns = set()
         self.history = self.source
@@ -319,6 +357,10 @@ class InvocationPrefix:
             "status", document.get("native_result", {}).get("stop_reason")
         ) not in ("finished", "completed"):
             raise ValueError("Original execution did not finish")
+        repair = getattr(self, "worker_reply", None)
+        if repair and output.name == repair.invocation:
+            document, witness = repair.repair(document)
+            write_json(output / "worker-reply-normalization.json", witness)
         write_json(output / "input.json", payload)
         write_json(
             output / "result.json",
