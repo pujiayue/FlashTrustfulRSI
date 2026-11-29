@@ -4,12 +4,52 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from trustrsi.evidence.failed_execution import archived_invalid_tool
 from trustrsi.evidence.invocation_prefix import signature
 
 
 class FailedExecutionTests(unittest.TestCase):
+    def test_an_invalid_office_child_requires_its_native_rejection(self):
+        spec = {"harness": "miniagent", "source": {"name": "officeqa_pro"}, "algorithm": {"name": "adas"}}
+        call = {"call_id": "source-000002-0001", "state": "invalid_response"}
+        with TemporaryDirectory() as work:
+            source = Path(work)
+
+            def write_fixture(path, data):
+                destination = source / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(json.dumps(data))
+
+            parent, candidate = {"id": "parent"}, {"id": "candidate"}
+            selection = {"snapshots": {"initial": parent, "selected": parent}, "native_policy_unchanged": True}
+            decision = {"kind": "admit", "parent_id": "parent", "candidate_id": "candidate", "accepted": False}
+            invocation = "invocations/source-000002"
+            inputs = {"snapshot_id": "candidate", "editing": False, "environment": {"task_id": "q"}}
+            native = {"stop_reason": "llm_error: invalid tool", "messages": []}
+            messages = [{"snapshot_id": "candidate"}, {"type": "OfficeQACorpus", "task_id": "q"}]
+            row = {"status": "error", "output": "", "metrics": {"accuracy": 0.0}, "messages": messages,
+                   "error_message": native["stop_reason"]}
+            write_fixture("status.json", {"status": "failed", "error": "Incomplete official inference receipts"})
+            write_fixture("trust/selection.json", selection)
+            write_fixture("trust/events.json", [{"decision": decision}])
+            write_fixture("trust/native/trajectories/00002-candidate.json",
+                        {"snapshot_id": "candidate", "trajectories": [row]})
+            write_fixture(f"{invocation}/input.json", inputs)
+            write_fixture(f"{invocation}/result.json",
+                        {"input_sha256": signature(inputs), "document": {"native_result": native}})
+            write_fixture(f"{invocation}/process.json", {"returncode": 0, "inference_calls": 1})
+            ledger = source / "provider-chat/deepseek-debug.sqlite3"
+            with patch("trustrsi.evidence.failed_execution._undeclared_tool_reply", return_value=True):
+                self.assertTrue(archived_invalid_tool(source, spec, ledger, call))
+                write_fixture("trust/events.json", [{"decision": {**decision, "accepted": True}}])
+                self.assertFalse(archived_invalid_tool(source, spec, ledger, call))
+                write_fixture("trust/events.json", [{"decision": decision}])
+                selection["snapshots"]["selected"] = candidate
+                write_fixture("trust/selection.json", selection)
+                self.assertFalse(archived_invalid_tool(source, spec, ledger, call))
+
     def test_finished_source_requires_an_exact_successful_native_retry(self):
         endpoint = "https://api.deepseek.com/chat/completions"
         rejected = "source-000001-0001"

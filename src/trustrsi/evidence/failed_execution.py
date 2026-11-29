@@ -17,6 +17,8 @@ def archived_invalid_tool(source, spec, db, call):
         return _rejected_initial_snapshot_turn(source, spec, db, call)
     if pair == ("evoagentbench-reasoning-subset", "hermes") and not spec.get("environments"):
         return _completed_source_retry(source, db, call)
+    if pair == ("officeqa_pro", "miniagent") and spec.get("algorithm", {}).get("name") == "adas":
+        return _rejected_office_candidate(source, db, call)
     if (
         call["state"] != "invalid_response"
         or spec.get("harness") != "miniagent"
@@ -157,6 +159,10 @@ def _rejected_initial_snapshot_turn(source, spec, db, call):
         or process["wire_errors"] != [{"error_type": "TransportError", "calls": number}]
     ):
         return False
+    return _undeclared_tool_reply(db, name)
+
+
+def _undeclared_tool_reply(db, name):
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         (settings,) = conn.execute("SELECT value FROM settings").fetchone()
         row = conn.execute(
@@ -176,6 +182,48 @@ def _rejected_initial_snapshot_turn(source, spec, db, call):
     proposed = {t["function"]["name"] for t in answer["choices"][0]["message"].get("tool_calls", ())}
     declared = {t["function"]["name"] for t in question.get("tools", ())}
     return question["model"] == answer["model"] == "deepseek-flash" and bool(proposed - declared)
+
+
+def _rejected_office_candidate(source, db, call):
+    name = call.get("call_id", "")
+    identity = re.fullmatch(r"(source-[0-9]{6})-([0-9]{4})", name)
+    if call["state"] != "invalid_response" or not identity or db.parent.name != "provider-chat":
+        return False
+
+    def read(path):
+        return json.loads((source / path).read_bytes())
+
+    status = read("status.json")
+    if status["status"] != "failed" or status.get("error") != "Incomplete official inference receipts":
+        return False
+    selection = read("trust/selection.json")
+    snapshots = selection["snapshots"]
+    if selection["native_policy_unchanged"] is not True or snapshots["initial"] != snapshots["selected"]:
+        return False
+    invocation = "invocations/" + identity[1]
+    inputs, result, process = [read(f"{invocation}/{item}.json") for item in ("input", "result", "process")]
+    candidate, parent = inputs["snapshot_id"], snapshots["initial"]["id"]
+    native = result["document"]["native_result"]
+    if (candidate == parent or inputs["editing"] or signature(inputs) != result["input_sha256"]
+            or process["returncode"] or process["inference_calls"] != int(identity[2])
+            or not native["stop_reason"].startswith("llm_error:")
+            or not _undeclared_tool_reply(db, name)):
+        return False
+    expected = {"kind": "admit", "parent_id": parent, "candidate_id": candidate, "accepted": False}
+    if [event["decision"] for event in read("trust/events.json")
+            if event.get("decision", {}).get("candidate_id") == candidate] != [expected]:
+        return False
+    matching = [trace for path in sorted((source / "trust/native/trajectories").glob("*-candidate.json"))
+                if (trace := json.loads(path.read_bytes()))["snapshot_id"] == candidate]
+    if len(matching) != 1 or len(matching[0]["trajectories"]) != 1:
+        return False
+    row, = matching[0]["trajectories"]
+    config, *messages, retrieval = row["messages"]
+    return (row["status"] == "error" and row["output"] == "" and row["metrics"] == {"accuracy": 0.0}
+            and row["error_message"] == native["stop_reason"]
+            and config["snapshot_id"] == candidate and messages == native["messages"]
+            and retrieval["type"] == "OfficeQACorpus"
+            and all(retrieval[key] == value for key, value in inputs["environment"].items()))
 
 
 def _completed_source_retry(source, path, call):
