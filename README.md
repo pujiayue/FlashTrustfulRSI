@@ -144,7 +144,7 @@ Codex 的 Linux 镜像须包含 `tree-sitter==0.25.2` 和 `tree-sitter-bash==0.2
 | MiniAgent 编辑器在 ADAS 反思的最终交卷被判空 | 常规续跑 | 取回已变更文件和完整对话，仅重做无工具交卷，再由 ADAS 选版。 |
 | ModularRSI 在结构化分析或复核步骤中断 | 常规续跑，见支持的 Harness | 对照原输入重放已完成执行。存在多个 JSON 或原生算法拒绝发现内容时，仅请求工作器重新填写该步。 |
 
-高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
+高级入口：`trustrsi compose inventory/plan/run/evaluate/inspect-recovery/recover-audit`。含 `frozen` 配置的配方用 `trustrsi compose evaluate`，预检回执中的 `resolved_worker.type` 应为 `none`。冻结评估和恢复需要已封存的快照与配置，不能通过覆盖参数改变已完成实验的含义。
 
 单次配对的独立无更新对照中断时，可用 `trustrsi compose inspect-recovery --source-run "$RUN"` 核对 `cached_audits` 与 `remaining_roles`。例如初始版和选中版都已交卷时，计划只列出 `frozen`。恢复会核对题目、原生得分、快照和文件哈希，执行清单用 `reused` 区分原回执与新推理。重复采样和多检查点配方使用上面的逐执行续审入口。
 
