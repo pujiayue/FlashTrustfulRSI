@@ -29,6 +29,9 @@ _CALL_HINT_RUNTIME = (
     "c55956e83914a0b5050fbe80502ba0f5afc23851227d9b056cf02c0db6cf8b39",
     "f9f1e30e74c3d4502841fb2ca0d96c05f9d2d528bbecb5ad8c6c46b51937e711",
 )
+# The older generic shell recorded neither of the transport/catalog defaults.
+_GENERIC_SHELL_RUNTIME = ("ea76482014b8e7f325d3f8788ccb996961ab706027d6d0689f3752562b2418e6",
+                          _CALL_HINT_RUNTIME[1])
 
 
 def _read(path):
@@ -97,6 +100,8 @@ def _replay_native_state(recipe, task, archived, compatible_runtime=()):
         implementations = (recorded_runtime["implementation_sha256"], environment.identity["implementation_sha256"])
         if implementations == compatible_runtime and not config.get("report_remaining_calls"):
             recorded_runtime = {**recorded_runtime, "implementation_sha256": implementations[1]}
+            if implementations == _GENERIC_SHELL_RUNTIME:
+                recorded_runtime = {"claude_transport": "shell", "tool_catalog": "generic", **recorded_runtime}
         _require(environment.identity == recorded_runtime, "WorkBench runtime identity changed")
         native = environment.tasks[task.task_id]
         with closing(environment._start(native, directory)) as session:
@@ -184,7 +189,8 @@ class _ArchivedWorkBenchContrasts:
 
     auxiliary = ()
 
-    def __init__(self, run, recipe, *, witnessed_rejection=None, trace_roles=("contrast",), compatible_runtime=()):
+    def __init__(self, run, recipe, *, witnessed_rejection=None, trace_roles=("contrast",), compatible_runtime=(),
+                 receipt_route=("chat", _ENDPOINT)):
         self.run, self.recipe = run, recipe
         self.compatible_runtime = compatible_runtime
         self.benchmark = create_benchmark(recipe["source"])
@@ -196,7 +202,7 @@ class _ArchivedWorkBenchContrasts:
             if entry.stem.partition("-")[2] in trace_roles
             for row in _read(entry)["trajectories"]
         )
-        self.calls = {row[0] for row in settled(run, "chat", _ENDPOINT, witnessed_rejection=witnessed_rejection)
+        self.calls = {row[0] for row in settled(run, *receipt_route, witnessed_rejection=witnessed_rejection)
                       if row[0].startswith("source-")}
         self.ready = deque()
         self.proofs = []
@@ -536,4 +542,67 @@ class WorkBenchSkillPathPrefix(InvocationPrefix):
         write_json(directory / "continued-workbench-skill-path.json", {
             "source": str(self.source), "source_episodes": self.archived.proofs,
             "new_model_calls_in_replay": 0,
+        })
+
+
+class WorkBenchDigestPrefix(InvocationPrefix):
+    """Regrade Codex source episodes before revising a rejected RRSI evidence quote."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        from .runtime.responses import DeepSeekResponsesProvider
+
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        _require(digest(manifest) == binding["manifest_sha256"]
+                 and (old["source"]["name"], old["algorithm"]["name"], old["harness"]) == ("workbench", "rrsi", "codex")
+                 and set(binding) == {"directory", "manifest_sha256", "digest_evidence_rejection"},
+                 "Expected a sealed WorkBench RRSI digest rejection on Codex")
+        self.archived = _ArchivedWorkBenchContrasts(
+            run, recipe, trace_roles=("baseline",),
+            compatible_runtime=_GENERIC_SHELL_RUNTIME, receipt_route=("responses", DeepSeekResponsesProvider.endpoint),
+        )
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        _require(not self.archived.calls and not self.archived.archived and self.archived.ready,
+                 "Unmatched WorkBench RRSI source evidence")
+        worker = self.tails[binding["digest_evidence_rejection"]]
+        self._verify_rejected_quotes(run, worker)
+
+    @staticmethod
+    def _verify_rejected_quotes(run, worker):
+        from flashrsi.algorithms.rrsi import _quote_in_trace, _replies
+
+        checksum = worker.witness["trace_sha256"]
+        (source, evidence), = (
+            (path, row)
+            for path in (run / "trust/native/trajectories").glob("*-measurement.json")
+            for row in _read(path)["evidence"]
+            if sha256(json.dumps(row, ensure_ascii=False, indent=2).encode()).hexdigest() == checksum
+        )
+        answer = _replies.tagged(worker.history[-1]["content"], "DIGEST")
+        quotes = json.loads(answer)["evidence"]
+        invalid = [index for index, item in enumerate(quotes)
+                   if not _quote_in_trace(item["quote"], evidence)]
+        _require(invalid and f"evidence[{invalid[0]}]" in worker.reason,
+                 "The original digest rejection did not match the traced evidence")
+        worker.verified_feedback = (
+            f" In the original digest, zero-based evidence entries {invalid} all failed exact matching. "
+            "Correct every listed entry. Each replacement must be a short contiguous phrase copied "
+            "from one decoded trace value, without labels, ellipses or paraphrasing. "
+            "Keep the other evidence entries verbatim."
+        )
+        worker.witness["evidence_measurement_sha256"] = digest(source)
+        worker.witness["rejected_quote_indices"] = invalid
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archived.bind(runtime)
+
+    def verify_history(self, directory):
+        _require(not self.archived.ready, "A sealed WorkBench source task was not consumed")
+        super().verify_history(directory)
+        write_json(directory / "continued-workbench-digest.json", {
+            "source": str(self.source), "source_episodes": self.archived.proofs, "model_calls_in_replay": 0,
         })

@@ -245,6 +245,7 @@ class IntegrationFinalAnswer(EditorFinalAnswer):
 class DigestEvidenceCorrection:
     """Ask the native worker to revise its rejected digest using the original read-only evidence."""
     remaining = 0
+    verified_feedback = ""
 
     def __init__(self, run, name, reason):
         from .provider_receipts import settled
@@ -283,7 +284,8 @@ class DigestEvidenceCorrection:
                     or msgs[:-1]!=self.first or msgs[-1]['role']!='user'):
                 raise ValueError('Native digest finalizer differs from the original worker')
             feedback = (self.reason+'. Revise the complete original DIGEST using only verbatim evidence visible '
-                        'in your original tool results. Preserve the requested task and lens.')
+                        'in your original tool results. Preserve the requested task and lens.'
+                        + self.verified_feedback)
             write_json(out/'continued-digest.json',self.witness)
             return invoke(protocol,{**body,'messages':[*self.history,{'role':'user','content':feedback}]},
                           request_id=request_id)

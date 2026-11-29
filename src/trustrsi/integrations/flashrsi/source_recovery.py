@@ -70,6 +70,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_source import WorkBenchAnalysisPrefix
 
         return WorkBenchAnalysisPrefix(binding, recipe, image, upstream)
+    if binding.get("digest_evidence_rejection") and (recipe["source"]["name"], recipe["harness"]) == ("workbench", "codex"):
+        from .workbench_source import WorkBenchDigestPrefix
+
+        return WorkBenchDigestPrefix(binding, recipe, image, upstream)
     if binding.get("repair_skill_path") is True and recipe["source"]["name"] == "workbench":
         from .workbench_source import WorkBenchSkillPathPrefix
 

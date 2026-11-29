@@ -128,7 +128,9 @@ class InvocationPrefix:
         if binding.get('repair_skill_path') and not skill_path:
             raise ValueError('Unsupported skill path recovery recipe')
         digest_repair = binding.get('digest_evidence_rejection')
-        if digest_repair and (old['algorithm']['name']!='rrsi' or old['harness']!='pi'
+        workbench_codex_digest = bool(digest_repair and archived_source is not None
+            and (old["source"]["name"], old["harness"]) == ("workbench", "codex"))
+        if digest_repair and (old['algorithm']['name']!='rrsi' or not (old['harness']=='pi' or workbench_codex_digest)
                               or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
             raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')
@@ -160,7 +162,7 @@ class InvocationPrefix:
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
         auxiliary = archived_source.auxiliary if archived_source is not None else ()
-        if self.archived_claude_source or archived_codex_analysis:
+        if self.archived_claude_source or archived_codex_analysis or workbench_codex_digest:
             from trustrsi.deepseek_anthropic import MESSAGES_URL, validate_message
             from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider, validate_response
             from .provider_receipts import settled
