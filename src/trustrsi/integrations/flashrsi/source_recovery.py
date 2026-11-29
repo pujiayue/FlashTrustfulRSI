@@ -31,6 +31,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("livecode_worker_prefix") is True:
+        from .livecode_source import LiveCodeWorkerPrefix
+
+        return await LiveCodeWorkerPrefix.prepare(binding, recipe, image, upstream)
     if "appworld_turn_limit" in binding:
         from .appworld_receipts import AppWorldSourcePrefix
 
