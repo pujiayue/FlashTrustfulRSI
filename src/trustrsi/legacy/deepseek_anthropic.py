@@ -102,10 +102,22 @@ _CHANGED_HEADER = re.compile(
 )
 
 
-def attach_native_file_notice(messages, notice):
+_BACKGROUND_TASK_NOTICE = re.compile(
+    r'\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n'
+    r'This is an automated background-task event, NOT a message from the user\.\n'
+    r'(?:[^\n]+\n)*\n<task-notification>\n'
+    r'<task-id>([a-z0-9]+)</task-id>\n<tool-use-id>([\w-]+)</tool-use-id>\n'
+    r'<output-file>(/tmp/[\w./-]+)</output-file>\n<status>completed</status>\n'
+    r'<summary>[\s\S]*?</summary>\n</task-notification>'
+    r'(?:\n\n<total_tokens>\d+ tokens left</total_tokens>)?'
+)
+
+
+def attach_native_tool_notice(messages, notice):
     if len(messages) < 2:
         return False
     changed = _CHANGED_HEADER.match(notice)
+    background = _BACKGROUND_TASK_NOTICE.fullmatch(notice)
     allowed = {'Read'}
     if changed:
         path = changed.group(1)
@@ -117,6 +129,8 @@ def attach_native_file_notice(messages, notice):
         ):
             return False
         allowed = {'Read', 'Write', 'Edit', 'Bash'}
+    elif background:
+        allowed = {'Bash'}
     elif not _READ_PAGE_NOTICE.fullmatch(notice):
         return False
     call, observation = messages[-2:]
@@ -131,6 +145,13 @@ def attach_native_file_notice(messages, notice):
     if not any(part.get('type') == 'tool_use' and part.get('name') in allowed
                and part.get('id') and part['id'] == reply.get('tool_use_id') for part in calls):
         return False
+    if background:
+        task_id, tool_id, path = background.groups()
+        marker = f'Command running in background with ID: {task_id}. Output is being written to: {path}.'
+        if (reply.get('tool_use_id') != tool_id or '..' in Path(path).parts
+                or not any(line.startswith(marker) for line in reply['content'].splitlines())):
+            return False
+        notice = f'Background task {task_id} completed. Output file: {path}.'
     messages[-1] = {**observation, 'content': [{**reply, 'content': reply['content'] + '\n\n' + notice}]}
     return True
 
@@ -139,7 +160,8 @@ def normalize_native_messages(body):
     """Move initial native environment system rows to the vendor system field.
 
     The pinned SDK CLI emits initial environment context after its first user
-    row. Pagination and scratch file notices stay at tool-result privilege.
+    row. Pagination, scratch file and background completion notices stay at
+    tool-result privilege.
     Unrecognized late system messages are rejected.
     Original and normalized bodies are retained as distinct artifacts.
     """
@@ -155,7 +177,7 @@ def normalize_native_messages(body):
                 '# Environment\nYou have been invoked in the following environment:') or
                 re.fullmatch(r'<total_tokens>\d+ tokens left</total_tokens>',content))
             if seen_assistant and not known_control:
-                if isinstance(content, str) and attach_native_file_notice(messages, content):
+                if isinstance(content, str) and attach_native_tool_notice(messages, content):
                     continue
                 raise ValueError('A late native system intervention requires a separate adapter')
             blocks = [{'type':'text','text':content}] if isinstance(content,str) else content

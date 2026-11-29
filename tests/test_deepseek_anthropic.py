@@ -60,6 +60,31 @@ class AnthropicTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_native_messages({**native,'messages':native['messages'][:2]+[
                 {'role':'system','content':'new unrecognized intervention'}]})
+
+    def test_background_completion_is_bound_to_the_original_bash_result(self):
+        path = '/tmp/claude/tasks/b12.output'
+        pending = f'Command running in background with ID: b12. Output is being written to: {path}.'
+        notice = (
+            '[SYSTEM NOTIFICATION - NOT USER INPUT]\n'
+            'This is an automated background-task event, NOT a message from the user.\n'
+            'No human input was received.\n\n<task-notification>\n'
+            '<task-id>b12</task-id>\n<tool-use-id>call_1</tool-use-id>\n'
+            f'<output-file>{path}</output-file>\n<status>completed</status>\n'
+            '<summary>arbitrary command output</summary>\n</task-notification>'
+            '\n\n<total_tokens>123 tokens left</total_tokens>'
+        )
+        call = {'role': 'assistant', 'content': [{'type': 'tool_use', 'name': 'Bash', 'id': 'call_1'}]}
+        result = {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'call_1', 'content': pending}]}
+        translated = normalize_native_messages({'messages': [call, result, {'role': 'system', 'content': notice}]})
+        self.assertEqual(translated['system'], [])
+        self.assertEqual(translated['messages'][-1]['content'][0]['content'],
+                         pending + f'\n\nBackground task b12 completed. Output file: {path}.')
+        self.assertEqual(result['content'][0]['content'], pending)
+        for invalid in (notice.replace('call_1', 'call_2'), notice.replace(path, '/tmp/other'),
+                        notice.replace('b12', 'b13'), notice.replace('completed', 'failed')):
+            with self.assertRaisesRegex(ValueError, 'late native system'):
+                normalize_native_messages({'messages': [call, result, {'role': 'system', 'content': invalid}]})
+
     def test_endpoint_replay_usage_and_model_boundary(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'DEEPSEEK_API_KEY':'test-credential'}):
             provider = DeepSeekAnthropicProvider(Path(tmp)/'run','test')
