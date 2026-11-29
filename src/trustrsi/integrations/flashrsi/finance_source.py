@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from trustrsi.benchmarks.evopath_finance import POLICIES
 from trustrsi.deepseek_debug import ledger_status
-from trustrsi.evidence.invocation_prefix import settled_spend, signature
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
@@ -153,4 +153,113 @@ class FinanceSubmissionPrefix:
             "source": str(self.source), "source_episodes": self.proofs,
             "reused_worker_replies": self.worker_count, "interrupted_submission": self.failure,
             "format_instruction": _INSTRUCTION,
+        })
+
+
+class RecordedFinanceBaseline:
+    """Verify the native simulator's single completed pre-editor source rollout."""
+
+    auxiliary = ()
+
+    def __init__(self, run, manifest, rejected):
+        baseline = run / "trust/native/trajectories/00001-baseline.json"
+        row, = _read(baseline)["trajectories"]
+        folder = run / "invocations/source-000001"
+        files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
+        inputs, process, result = map(_read, files)
+        native = result["document"]
+        replies = [r for r in settled(run, "chat", _CHAT, witnessed_rejection=rejected)
+                   if r[0].startswith(folder.name + "-")]
+        self.calls = len(replies)
+        benchmark = create_benchmark(manifest["source"])
+        task, = (task for role, tasks in benchmark.load().items() if role in ("train", "dev")
+                 for task in tasks if task.task_id == row["task"]["task_id"])
+        snapshot, *messages = row["messages"]
+        selection, simulator = messages[-2:]
+        policy = selection["policy"]
+        final = replies[-1][2]["choices"][0] if replies else {}
+        content = final.get("message", {}).get("content")
+        if (
+            not replies or process["inference_calls"] != self.calls or process["returncode"]
+            or process["wire_errors"] or signature(inputs) != result["input_sha256"]
+            or [r[0] for r in replies] != [f"{folder.name}-{i:04d}" for i in range(1, self.calls + 1)]
+            or native["status"] != row["status"] or row["status"] != "finished"
+            or snapshot["snapshot_id"] != inputs["snapshot_id"] or messages[:-2] != native["messages"]
+            or not inputs.get("original_prompt", inputs["prompt"]).startswith(task.question + "\n")
+            or row["task"] != native_adapter.records.task_record(task)
+            or selection["type"] != "FinancePolicySelection" or selection["task_id"] != task.task_id
+            or selection["raw_output"] != native["output"] or policy != row["output"]
+            or policy not in POLICIES or final.get("finish_reason") != "stop"
+            or not isinstance(content, str) or not content.strip()
+            or not native["output"].strip().endswith(content.strip())
+        ):
+            raise ValueError("Sealed finance baseline differs from its native task or transcript")
+        result = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
+        graded, = benchmark.grade((result,))
+        if graded.metrics != row["metrics"] or dict(graded.messages[-1]) != simulator:
+            raise ValueError("Independent finance baseline simulation did not reproduce")
+        self.baseline = (inputs["snapshot_id"], task, graded)
+        self.confirmed = False
+        self.proof = {"task_id": task.task_id, "scores": dict(graded.metrics),
+                      "witnesses": {str(f.relative_to(run)): digest(f) for f in (*files, baseline)}}
+
+    def confirm_paid_invocation(self, invocation, process, count):
+        if self.confirmed or invocation.name != "source-000001" or self.calls != count:
+            raise ValueError("Unexpected historical finance source request count")
+        self.confirmed = True
+
+
+class FinanceEditorPrefix(InvocationPrefix):
+    """Keep the verified baseline and worker replies, then finish a truncated editor."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = _read(run / "manifest.json")
+        name = binding["editor_rejection"]
+        if (set(binding) != {"directory", "manifest_sha256", "finance_editor_prefix", "editor_rejection"}
+                or (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+                != ("evopath-finance-subset", "ahe", "hermes") or name != "worker-000003"
+                or not _read(run / "invocations" / name / "input.json")["prompt"].startswith("[AHE: evolve]")):
+            raise ValueError("Expected the witnessed AHE finance editor interruption")
+        failed, = [row for row in ledger_status(run / "provider-chat")["calls"] if row["state"] != "success"]
+        if failed["state"] != "invalid_response" or failed["call_id"].rsplit("-", 1)[0] != name:
+            raise ValueError("The original finance editor must have one terminal provider rejection")
+        self.archived = RecordedFinanceBaseline(run, manifest, failed["call_id"])
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        tail, = self.tails.values()
+        if not tail.truncated or tail.remaining != 1 or tail.edits or not self.archived.confirmed:
+            raise ValueError("Expected an unused finance checkout with one original editor turn left")
+        tools = tail.first.get("tools")
+        if tail.native_tools or not tools or any(
+            request.get("tools") != tools
+            for ident, request, *_ in settled(run, "chat", _CHAT, witnessed_rejection=failed["call_id"])
+            if ident.startswith(name + "-")
+        ):
+            raise ValueError("Expected stable editor tools followed by a final-only truncated request")
+        tail.native_tools = tools
+        tail.remaining += 4
+        tail.receipt["extension_after_truncation"] = {"previous_remaining_turns": 1, "additional_turns": 4}
+        self.editor = tail.receipt
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if self.archived.baseline is None:
+                return await runtime(agent, task)
+            snapshot, expected, observed = self.archived.baseline
+            if agent.snapshot.id != snapshot or task != expected:
+                raise ValueError("Native finance baseline order or snapshot changed")
+            self.archived.baseline = None
+            return observed
+
+        return run
+
+    def verify_history(self, directory):
+        if self.archived.baseline is not None:
+            raise ValueError("Original finance baseline was not consumed")
+        super().verify_history(directory)
+        write_json(directory / "continued-finance-editor.json", {
+            "source": str(self.source), "source_episode": self.archived.proof, "editor": self.editor,
         })

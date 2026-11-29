@@ -95,6 +95,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .finance_source import FinanceSubmissionPrefix
 
         return FinanceSubmissionPrefix(binding, recipe, image, upstream)
+    if binding.get("finance_editor_prefix") is True:
+        from .finance_source import FinanceEditorPrefix
+
+        return FinanceEditorPrefix(binding, recipe, image, upstream)
     if binding.get("travelplanner_source_prefix") is True:
         from .travelplanner_source import TravelPlannerSourcePrefix
 
