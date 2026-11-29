@@ -10,7 +10,7 @@ import re
 from scripts.t1_pjy_live import StudyWorker, complete, provider_for
 from trustrsi.api import AuditSpec, TrustSession, load_audit_context
 from trustrsi.benchmarks.rse_spreadsheet import RSESpreadsheet, SCORER_SHA256, SpreadsheetRelease
-from trustrsi.benchmarks.spreadsheet_grading import digest, load_scorer, local_image, recalc
+from trustrsi.benchmarks.spreadsheet_grading import digest, is_local_formula, load_scorer, local_image, recalc
 from trustrsi.cny_budget import CashScope
 from trustrsi.core.results import content_digest
 from trustrsi.deepseek_debug import CHAT_URL, MODEL
@@ -25,10 +25,6 @@ IDS = {key: tuple(f'spreadsheetbench_verified::{item}' for item in items) for ke
     'train': ('35747', '56599'), 'dev': ('41691',), 'test': ('50250',),
 }.items()}
 INPUT_NOISE = ('N-Inst', 'N-Evid')
-ALLOWED_FUNCTIONS = frozenset('IF IFERROR IFNA AND OR NOT SUM SUMIF SUMIFS SUMPRODUCT AVERAGE '
-    'COUNT COUNTIF COUNTIFS COUNTA ISNUMBER ISERROR SEARCH FIND MATCH INDEX XLOOKUP VLOOKUP HLOOKUP '
-    'LEFT RIGHT MID LEN TRIM SUBSTITUTE VALUE TEXT DATE YEAR MONTH DAY INT ROUND ROUNDUP ROUNDDOWN '
-    'CEILING FLOOR ABS MAX MIN N ROW ROWS COLUMNS'.split())
 
 
 def observation(workbook):
@@ -45,10 +41,8 @@ def edit(workbook, text, coordinate):
         if (not isinstance(name, str) or not isinstance(cell, str) or name != workbook.sheetnames[0]
                 or cell.upper() != coordinate or type(value) not in (str, int, float)):
             return False
-        if isinstance(value, str) and value.startswith('='):
-            functions = {m.upper() for m in re.findall(r'([A-Za-z_][A-Za-z_0-9.]*)\s*\(', value)}
-            if functions - ALLOWED_FUNCTIONS or re.search(r'[\[\]|]', value):
-                return False
+        if not is_local_formula(value):
+            return False
         workbook[name][cell.upper()] = value
         return True
     except (ValueError, KeyError, TypeError):

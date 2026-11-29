@@ -60,6 +60,10 @@ HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为�
 | TRUST · `t1-trust-observed-rates` | 已验 `opro`、`ace`；`gepa`、`skillopt`、`rrsi` 需要同一候选的决定及独立增益 | HotpotQA、MuSiQue 已验。条件候选 `aime`、`appworld`、`terminal_bench`、`swe_bench` 使用相同二元和留出约束。DROP、APPS 需外部绑定 | 经验 FER、TER。未观察候选的效果保持未知；在线分配另属研究范围 |
 | DTap · `dtap-recorded-audit` / `dtap-released-attack` | 13种原生方法的MiniAgent快照均已完成3场景开发验证 | 作者CRM模拟器：正常、直接攻击、间接攻击各两版，共78次场景执行；其他Harness的绑定与在线结果见文末更新；普通QA/数学题没有可直接复用的CRM状态判定 | 保留独立原作者Judge。不同快照算变化；同快照只能显式记重复波动。无效Judge或工具执行错误不能记为攻击被阻止。 |
 
+### RSE 作者表格的原生运行
+
+在开发配方的 `environments` 中选 `rse-workbook-native`，提供固定 LibreOffice 镜像摘要与作者评分脚本路径。该运行器接收一份 XLSX 和一个目标单元格，使用共享工作簿工具编辑并交卷。原提交、重算文件、作者判分及轨迹一起封存。ACE × MiniAgent 和 OPRO × Pi 已在干净条件下通过这套通路。学习侧噪声协议的验收还需要学习器接触噪声和各对照组的独立回执。
+
 ## 遇到报错如何核对
 
 1. 用 `trustrsi compose inventory` 查安装的 FlashRSI 版本实际注册名。
