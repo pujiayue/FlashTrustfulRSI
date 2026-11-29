@@ -8,9 +8,11 @@ from types import SimpleNamespace
 
 from trustrsi.benchmarks.evopath_finance import POLICIES
 from trustrsi.deepseek_debug import ledger_status
+from trustrsi.evidence.editor_tail import extend_prefix
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
+from trustrsi.evidence.worker_reply import SealedWorkerReply
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
@@ -225,27 +227,39 @@ class RecordedFinanceEpisodes:
         folder = run / "invocations"
         path = folder / terminal
         states = calls.get(terminal)
-        reopened = extension.get("restore_bounded_file_write") is True
         required = {"directory", "manifest_sha256", "terminal_editor", "editor_result_sha256"}
-        mode = ({"preceding", "restore_bounded_file_write", "continued_turn_sha256"} if reopened
-                else {"withhold_full_file_write"})
-        turns = 5 if reopened else 10
-        if (
-            set(extension) != required | mode
-            or terminal != "worker-000010" or terminal != max(p.name for p in folder.glob("worker-*"))
-            or not _read(path / "input.json")["prompt"].startswith("[ModularRSI: integrate]")
-            or extension["editor_result_sha256"] != digest(path / "result.json")
-            or (not reopened and extension["withhold_full_file_write"] is not True)
-            or states != ["success"] * turns + ["invalid_response"]
+        if terminal != max(p.name for p in folder.glob("worker-*")) or (
+            extension["editor_result_sha256"] != digest(path / "result.json")
         ):
-            raise ValueError("Expected the sealed ModularRSI finance integration interruption")
+            raise ValueError("Unexpected terminal ModularRSI finance worker")
+        if extension.get("normalize_duplicate_reply") is True:
+            state = _read(run / "status.json")
+            if (set(extension) != required | {"normalize_duplicate_reply"}
+                    or terminal != "worker-000008" or states != ["success"] * 3
+                    or state["error_type"] != "JSONDecodeError"):
+                raise ValueError("Expected the witnessed second finance analyzer repetition")
+            SealedWorkerReply.load(run, terminal, "identical_json_repeat", state["error"])
+            refusal = None
+        else:
+            reopened = extension.get("restore_bounded_file_write") is True
+            mode = ({"preceding", "restore_bounded_file_write", "continued_turn_sha256"} if reopened
+                    else {"withhold_full_file_write"})
+            turns = 5 if reopened else 10
+            if (
+                set(extension) != required | mode or terminal != "worker-000010"
+                or not _read(path / "input.json")["prompt"].startswith("[ModularRSI: integrate]")
+                or (not reopened and extension["withhold_full_file_write"] is not True)
+                or states != ["success"] * turns + ["invalid_response"]
+            ):
+                raise ValueError("Expected the sealed ModularRSI finance integration interruption")
+            refusal = f"{terminal}-{turns + 1:04d}"
         trajectories = [p for p in sorted((run / "trust/native/trajectories").glob("*.json"))
                         if _read(p).get("trajectories")]
         previous = len(self.proofs)
         if any(digest(file) != proof["witnesses"].get(str(file.relative_to(run)))
                for file, proof in zip(trajectories[:previous], self.proofs, strict=True)):
             raise ValueError("Intermediate finance run did not retain its original source episodes")
-        requests = list(settled(run, "chat", _CHAT, witnessed_rejection=f"{terminal}-{turns + 1:04d}"))
+        requests = list(settled(run, "chat", _CHAT, witnessed_rejection=refusal))
         for inv, file in zip(sorted(folder.glob("source-*")), trajectories[previous:], strict=True):
             self._recover(run, requests, inv.name, file.name)
             if calls.pop(inv.name, None) != ["success"] * self.counts.pop(inv.name):
@@ -253,7 +267,31 @@ class RecordedFinanceEpisodes:
         return ()
 
 
-class FinanceEditorPrefix(InvocationPrefix):
+class _FinanceEpisodePrefix(InvocationPrefix):
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.archived.episodes:
+                return await runtime(agent, task)
+            snapshot, expected, observed = self.archived.episodes.popleft()
+            if agent.snapshot.id != snapshot or task != expected:
+                raise ValueError("Native finance source order or snapshot changed")
+            return observed
+
+        return run
+
+    def record_history(self, directory, filename, **witness):
+        if self.archived.episodes:
+            raise ValueError("Original finance episodes were not consumed")
+        super().verify_history(directory)
+        proofs = self.archived.proofs
+        source = {"source_episode": proofs[0]} if len(proofs) == 1 else {"source_episodes": proofs}
+        write_json(directory / filename, {"source": str(self.source), **source, **witness})
+
+
+class FinanceEditorPrefix(_FinanceEpisodePrefix):
     """Keep the verified baseline and worker replies, then finish a truncated editor."""
 
     target_editors = {
@@ -294,8 +332,6 @@ class FinanceEditorPrefix(InvocationPrefix):
         else:
             self._restore_final_only_tools(run, name, failed["call_id"], tail)
         if extension is not None:
-            from trustrsi.evidence.editor_tail import extend_prefix
-
             extend_prefix(self, extension, recipe, archived_source=self.archived)
         self.editor = next(iter(self.tails.values())).receipt
 
@@ -314,26 +350,45 @@ class FinanceEditorPrefix(InvocationPrefix):
         tail.remaining += 4
         tail.receipt["extension_after_truncation"] = {"previous_remaining_turns": 1, "additional_turns": 4}
 
-    def worker_transport(self, provider):
-        return provider
+    def verify_history(self, directory):
+        self.record_history(directory, "continued-finance-editor.json", editor=self.editor)
 
-    def bind(self, runtime):
-        async def run(agent, task):
-            if not self.archived.episodes:
-                return await runtime(agent, task)
-            snapshot, expected, observed = self.archived.episodes.popleft()
-            if agent.snapshot.id != snapshot or task != expected:
-                raise ValueError("Native finance baseline order or snapshot changed")
-            return observed
 
-        return run
+class FinanceWorkerReplyPrefix(_FinanceEpisodePrefix):
+    """Keep the original contrasts and normalize a repeated analyzer JSON reply."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        path = run / "manifest.json"
+        original = _read(path)
+        extension = binding.get("extension")
+        original_binding = {key: value for key, value in binding.items() if key != "extension"}
+        worker = "worker-000001"
+        if (
+            set(original_binding) != {"directory", "manifest_sha256", "finance_duplicate_json_worker"}
+            or digest(path) != binding["manifest_sha256"]
+            or (original["source"]["name"], original["algorithm"]["name"], original["harness"])
+            != ("evopath-finance-subset", "modular_rsi", "openclaw")
+            or original["scope"] != "development_only" or original["formal_data_used"]
+            or original["worker"]["type"] != "miniagent"
+            or {p.name for p in (run / "invocations").iterdir()} != {"source-000001", "source-000002", worker}
+        ):
+            raise ValueError("Expected the witnessed duplicate JSON finance analyzer failure")
+        self.archived = RecordedFinanceEpisodes(
+            run, original, None, ("00001-contrast.json", "00002-contrast.json")
+        )
+        super().__init__(original_binding, recipe, image, upstream, archived_source=self.archived)
+        if self.archived.counts or set(self.pending) != {worker}:
+            raise ValueError("Expected only the sealed finance analyzer after source regrading")
+        self.worker_reply = SealedWorkerReply.load(self.source, worker, "identical_json_repeat", self.original_error)
+        self.normalize_duplicate_reply = extension is not None
+        if extension is not None:
+            previous = _read(Path(extension["directory"]) / "manifest.json")
+            usage = {**self.usage, "accounted_units": self.spent}
+            if extension.get("normalize_duplicate_reply") is not True or previous["replayed_usage"] != usage:
+                raise ValueError("Expected a second duplicate reply after the verified source and worker replay")
+            extend_prefix(self, extension, recipe, archived_source=self.archived)
 
     def verify_history(self, directory):
-        if self.archived.episodes:
-            raise ValueError("Original finance baseline was not consumed")
-        super().verify_history(directory)
-        proofs = self.archived.proofs
-        source = {"source_episode": proofs[0]} if len(proofs) == 1 else {"source_episodes": proofs}
-        write_json(directory / "continued-finance-editor.json", {
-            "source": str(self.source), **source, "editor": self.editor,
-        })
+        self.record_history(directory, "continued-finance-worker.json",
+                            worker_normalization=self.worker_reply.rule)
