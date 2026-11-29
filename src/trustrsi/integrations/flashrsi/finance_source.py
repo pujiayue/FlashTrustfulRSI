@@ -161,8 +161,8 @@ class RecordedFinanceBaseline:
 
     auxiliary = ()
 
-    def __init__(self, run, manifest, rejected):
-        baseline = run / "trust/native/trajectories/00001-baseline.json"
+    def __init__(self, run, manifest, rejected, baseline_name):
+        baseline = run / "trust/native/trajectories" / baseline_name
         row, = _read(baseline)["trajectories"]
         folder = run / "invocations/source-000001"
         files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
@@ -212,34 +212,50 @@ class RecordedFinanceBaseline:
 class FinanceEditorPrefix(InvocationPrefix):
     """Keep the verified baseline and worker replies, then finish a truncated editor."""
 
+    target_editors = {
+        ("ahe", "hermes"): ("worker-000003", "[AHE: evolve]", "00001-baseline.json"),
+        ("adas", "pi"): ("worker-000001", "[ADAS: propose]", "00001-seed.json"),
+    }
+
     def __init__(self, binding, recipe, image, upstream):
         run = Path(binding["directory"]).resolve()
         manifest = _read(run / "manifest.json")
         name = binding["editor_rejection"]
+        target = self.target_editors.get((manifest["algorithm"]["name"], manifest["harness"]))
         if (set(binding) != {"directory", "manifest_sha256", "finance_editor_prefix", "editor_rejection"}
-                or (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
-                != ("evopath-finance-subset", "ahe", "hermes") or name != "worker-000003"
-                or not _read(run / "invocations" / name / "input.json")["prompt"].startswith("[AHE: evolve]")):
-            raise ValueError("Expected the witnessed AHE finance editor interruption")
+                or manifest["source"]["name"] != "evopath-finance-subset" or target is None or name != target[0]
+                or not _read(run / "invocations" / name / "input.json")["prompt"].startswith(target[1])):
+            raise ValueError("Expected a witnessed finance editor interruption")
         failed, = [row for row in ledger_status(run / "provider-chat")["calls"] if row["state"] != "success"]
         if failed["state"] != "invalid_response" or failed["call_id"].rsplit("-", 1)[0] != name:
             raise ValueError("The original finance editor must have one terminal provider rejection")
-        self.archived = RecordedFinanceBaseline(run, manifest, failed["call_id"])
+        self.archived = RecordedFinanceBaseline(run, manifest, failed["call_id"], target[2])
         super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
         tail, = self.tails.values()
-        if not tail.truncated or tail.remaining != 1 or tail.edits or not self.archived.confirmed:
+        if not tail.truncated or not self.archived.confirmed:
+            raise ValueError("Expected a truncated editor after the verified finance baseline")
+        if manifest["algorithm"]["name"] == "adas":
+            if tail.remaining != 2 or set(tail.edits) != {"runtime/pi_native/compaction.py"}:
+                raise ValueError("Expected the witnessed ADAS compaction edit and two remaining turns")
+            tail.withhold_full_file_writes()
+        else:
+            self._restore_final_only_tools(run, name, failed["call_id"], tail)
+        self.editor = tail.receipt
+
+    @staticmethod
+    def _restore_final_only_tools(run, name, rejected, tail):
+        if tail.remaining != 1 or tail.edits:
             raise ValueError("Expected an unused finance checkout with one original editor turn left")
         tools = tail.first.get("tools")
         if tail.native_tools or not tools or any(
             request.get("tools") != tools
-            for ident, request, *_ in settled(run, "chat", _CHAT, witnessed_rejection=failed["call_id"])
+            for ident, request, *_ in settled(run, "chat", _CHAT, witnessed_rejection=rejected)
             if ident.startswith(name + "-")
         ):
             raise ValueError("Expected stable editor tools followed by a final-only truncated request")
         tail.native_tools = tools
         tail.remaining += 4
         tail.receipt["extension_after_truncation"] = {"previous_remaining_turns": 1, "additional_turns": 4}
-        self.editor = tail.receipt
 
     def worker_transport(self, provider):
         return provider
