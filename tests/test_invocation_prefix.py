@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
@@ -17,6 +18,39 @@ from trustrsi.provider import write_json
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_meta_history_rebases_only_disposable_paths(self):
+        with TemporaryDirectory() as temporary:
+            parent = Path(temporary).resolve()
+            snapshot = 'seed-snapshot'
+
+            def prepare(label, answer):
+                run = parent / label
+                root = f'history-{label}'
+                checkout = f'sources/checkout-{label}'
+                index = [{'snapshot_id': snapshot, 'parent_id': None, 'directory': checkout}]
+                checksum = sha256(json.dumps(index, ensure_ascii=False, indent=2).encode()).hexdigest()
+                record = run / 'trust/native/trajectories/00001-baseline.json'
+                write_json(record, {'snapshot_id': snapshot, 'trajectories': [
+                    {'output': answer, 'messages': [{'config': {'source_dir': str(run / 'seed')}}]},
+                ]})
+                return run, {'prompt': f'Read `{root}/index.json`', 'edit_inputs': {
+                    f'{root}/index.json': {'sha256': checksum, 'mode': 0o664},
+                    f'{root}/trajectories/00001-baseline.json': {'sha256': digest(record), 'mode': 0o664},
+                    f'{root}/{checkout}/AGENTS.md': {'sha256': 'same-file', 'mode': 0o644},
+                }}
+
+            old_root, old = prepare('original', 'answer')
+            new_root, new = prepare('continuation', 'answer')
+            aliases, hashes = rebase_single_snapshot_history(old, new, snapshot, old_root, new_root)
+            self.assertEqual(relocate(old['prompt'], aliases), new['prompt'])
+            self.assertEqual({relocate(key, aliases): value for key, value in old['edit_inputs'].items()},
+                             new['edit_inputs'])
+            self.assertEqual(len(hashes), 2)
+            old_root, old = prepare('original', 'answer')
+            new_root, new = prepare('continuation', 'different answer')
+            with self.assertRaisesRegex(ValueError, 'changed beyond'):
+                rebase_single_snapshot_history(old, new, snapshot, old_root, new_root)
+
     def test_terminal_worker_correction_is_bound_to_both_archives(self):
         review = {"accept": True, "reason": "Preserve this rationale.", "assessment": "consistent with requested scope"}
         examples = (
@@ -27,6 +61,9 @@ class InvocationPrefixTests(unittest.TestCase):
             ("claude_code", "review", "extra_review_assessment", json.dumps(review),
              "ModularRSI review requires boolean accept and non-empty reason",
              {"accept": review["accept"], "reason": review["reason"]}),
+            ("claude_code", "review", "prefaced_fenced_review",
+             'The evidence does not support the change.\n\n```json\n{"accept": false, "reason": "Missing evidence."}\n```',
+             "Expecting value: line 1 column 1 (char 0)", {"accept": False, "reason": "Missing evidence."}),
         )
         for harness, stage, rule, raw, rejection, corrected in examples:
             with self.subTest(harness=harness), TemporaryDirectory() as temporary:

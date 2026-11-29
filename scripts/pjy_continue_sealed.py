@@ -63,6 +63,8 @@ def main():
                           help='Remove a second identical JSON block from the last sealed ModularRSI analysis')
     evidence.add_argument('--normalize-sealed-worker-review', metavar='INVOCATION',
                           help='Remove a witnessed redundant assessment from the last sealed ModularRSI review')
+    evidence.add_argument('--normalize-sealed-fenced-review', metavar='INVOCATION',
+                          help='Preserve the sole fenced decision in the last sealed ModularRSI review')
     evidence.add_argument('--normalize-sealed-worker-digest', metavar='INVOCATION',
                           help='Restore the native wrapper around an archived RRSI digest with verified quotes')
     parser.add_argument('--interrupted-continuation',type=Path,
@@ -127,6 +129,7 @@ def main():
     worker_reply = next(((rule, invocation) for rule, invocation in (
         ('identical_json_repeat', args.normalize_sealed_worker_repeat),
         ('extra_review_assessment', args.normalize_sealed_worker_review),
+        ('prefaced_fenced_review', args.normalize_sealed_fenced_review),
         ('rrsi_digest_suffix', args.normalize_sealed_worker_digest),
     ) if invocation is not None), None)
     if worker_reply and (

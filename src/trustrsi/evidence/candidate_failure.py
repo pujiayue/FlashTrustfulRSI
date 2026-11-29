@@ -6,25 +6,33 @@ import json
 from .provenance import digest
 
 
-_ERROR = "cannot access local variable 'assistant_calls' where it is not associated with a value"
+_ERRORS = {
+    ("darwinx", "opencode", "searchqa"):
+        "cannot access local variable 'assistant_calls' where it is not associated with a value",
+    ("meta_harness", "opencode", "triviaqa"):
+        "cannot access local variable 'prompt_template' where it is not associated with a value",
+}
 
 
 @dataclass(frozen=True)
 class CandidateFailure:
     invocation: str
     snapshot: str
+    error: str
+    meta_history_parent: str | None = None
 
     def matches(self, snapshot, document):
         return (snapshot == self.snapshot and document["status"] == "error"
-                and not document["output"] and document.get("error_message") == _ERROR)
+                and not document["output"] and document.get("error_message") == self.error)
 
 
 def verify_candidate_failure(run, manifest, receipt):
-    """Require a specific observed DarwinX child error with no provider request."""
+    """Require an observed child error with no provider request."""
+    combination = manifest["algorithm"]["name"], manifest["harness"], manifest["source"]["name"]
+    error = _ERRORS.get(combination)
     if (set(receipt) != {"invocation", "result_sha256"} or manifest.get("environments")
-            or (manifest["algorithm"]["name"], manifest["harness"], manifest["source"]["name"])
-            != ("darwinx", "opencode", "searchqa") or manifest["worker"]["type"] != "miniagent"):
-        raise ValueError("Expected a sealed, isolated DarwinX candidate failure")
+            or not error or manifest["worker"]["type"] != "miniagent"):
+        raise ValueError("Expected a sealed, isolated candidate failure")
     path = max((run / "invocations").glob("source-*"))
     if path.name != receipt["invocation"] or digest(path / "result.json") != receipt["result_sha256"]:
         raise ValueError("Candidate failure result seal changed")
@@ -38,8 +46,9 @@ def verify_candidate_failure(run, manifest, receipt):
     document = result["document"]
     parent = read(run / "trust/initial.json")["id"]
     state = read(run / "status.json")
-    failure = CandidateFailure(path.name, inputs["snapshot_id"])
-    if (state.get("error") != f"Native trajectory failed: {_ERROR}"
+    failure = CandidateFailure(path.name, inputs["snapshot_id"], error,
+                               parent if combination[0] == "meta_harness" else None)
+    if (state.get("error") != f"Native trajectory failed: {error}"
             or inputs["snapshot_id"] == parent or process["returncode"] or process["inference_calls"]
             or process["wire_errors"] or not failure.matches(inputs["snapshot_id"], document)):
         raise ValueError("Expected the witnessed child-only error before any model request")

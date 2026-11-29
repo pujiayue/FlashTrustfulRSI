@@ -98,13 +98,12 @@ class InvocationPrefix:
         correction = binding.get("worker_reply_repair")
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
-            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment", "rrsi_digest_suffix")
+            or correction["rule"] not in ("identical_json_repeat", "extra_review_assessment",
+                                          "prefaced_fenced_review", "rrsi_digest_suffix")
         ):
             raise ValueError("Unknown sealed worker output correction")
-        self.archived_claude_source = bool(
-            correction and correction["rule"] == "extra_review_assessment"
-            and old["harness"] == "claude_code"
-        )
+        claude_review = correction and correction["rule"] in ("extra_review_assessment", "prefaced_fenced_review")
+        self.archived_claude_source = bool(claude_review and old["harness"] == "claude_code")
         archived_codex_analysis = bool(correction and correction["rule"] == "identical_json_repeat"
                                       and old["harness"] == "codex")
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
@@ -232,7 +231,7 @@ class InvocationPrefix:
                     (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
                     or binding["extension"].get("unbilled_editor_budget_stop") is True))
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
-                or final_only or (rule == "extra_review_assessment" and not self.archived_claude_source)
+                or final_only or (claude_review and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)
             ):
                 raise ValueError("Only a witnessed terminal stateless worker reply may be corrected")
@@ -368,8 +367,16 @@ class InvocationPrefix:
             },
         }
         aliases = {}
+        history_hashes = {}
         if payload.get("editing") and source_input["prompt"] != payload["prompt"]:
-            aliases = reference_aliases(source_input["prompt"], payload["prompt"])
+            failure = getattr(self, "failed_candidate", None)
+            if failure and failure.meta_history_parent:
+                from .editor_tail import rebase_single_snapshot_history
+
+                aliases, history_hashes = rebase_single_snapshot_history(
+                    source_input, payload, failure.meta_history_parent, origin, output.parents[1].resolve())
+            else:
+                aliases = reference_aliases(source_input["prompt"], payload["prompt"])
             source_input["prompt"] = relocate(source_input["prompt"], aliases)
             source_input["edit_inputs"] = {
                 relocate(k, aliases): v for k, v in source_input["edit_inputs"].items()
@@ -396,6 +403,11 @@ class InvocationPrefix:
                     relocate(k, aliases): v for k, v in document["edited_files"].items()
                 },
             }
+        for path, (old_hash, new_hash) in history_hashes.items():
+            exported = document["edited_files"][path]
+            if exported.get("unchanged_sha256") != old_hash:
+                raise ValueError("The proposer changed archived Meta-Harness history")
+            exported["unchanged_sha256"] = new_hash
 
         failure = getattr(self, "failed_candidate", None)
         if not (failure and output.name == failure.invocation) and document.get(

@@ -41,6 +41,47 @@ def reference_aliases(old_prompt, new_prompt):
     return aliases
 
 
+def rebase_single_snapshot_history(old, new, snapshot, source, target):
+    """Rebase only verified disposable paths in a Meta-Harness proposer request."""
+    def layout(payload):
+        history, = set(re.findall(r"`(history-[a-z0-9_]+)/index\.json`", payload["prompt"]))
+        pattern = re.compile(re.escape(history) + r"/(sources/checkout-[a-z0-9_]+)/")
+        checkout, = {match[1] for key in payload["edit_inputs"] if (match := pattern.match(key))}
+        index = f"{history}/index.json"
+        content = json.dumps([{"snapshot_id": snapshot, "parent_id": None, "directory": checkout}],
+                             ensure_ascii=False, indent=2)
+        checksum = sha256(content.encode()).hexdigest()
+        if payload["edit_inputs"][index]["sha256"] != checksum:
+            raise ValueError("Meta-Harness history index differs from the native seed")
+        return history, checkout, index, checksum
+
+    old_root, old_checkout, old_index, old_hash = layout(old)
+    new_root, new_checkout, new_index, new_hash = layout(new)
+    record = "trajectories/00001-baseline.json"
+
+    def baseline(payload, run, history):
+        file = run / "trust/native" / record
+        key = f"{history}/{record}"
+        checksum = digest(file)
+        document = json.loads(file.read_bytes())
+        row, = document["trajectories"]
+        config = row["messages"][0]["config"]
+        if (payload["edit_inputs"][key]["sha256"] != checksum or document["snapshot_id"] != snapshot
+                or Path(config["source_dir"]).resolve() != run / "seed"):
+            raise ValueError("Meta-Harness baseline does not match the original execution")
+        del config["source_dir"]
+        return key, checksum, document
+
+    old_baseline, original, before = baseline(old, source, old_root)
+    new_baseline, observed, after = baseline(new, target, new_root)
+    if before != after:
+        raise ValueError("Meta-Harness baseline changed beyond its disposable source directory")
+    old["edit_inputs"][old_index]["sha256"] = new_hash
+    old["edit_inputs"][old_baseline]["sha256"] = observed
+    return ({f"{old_root}/{old_checkout}": f"{new_root}/{new_checkout}", old_root: new_root},
+            {new_index: (old_hash, new_hash), new_baseline: (original, observed)})
+
+
 def relocate(text, aliases):
     if not aliases or not isinstance(text, str):
         return text

@@ -43,6 +43,8 @@ class SealedWorkerReply:
             normalized = _identical_repeat(raw, rejection)
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
+        elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
+            normalized = _prefaced_fenced_review(raw, rejection)
         elif rule == "rrsi_digest_suffix" and marker == "[RRSI: digest]":
             normalized = _rrsi_digest(raw, rejection, request, document, body)
         else:
@@ -98,6 +100,25 @@ def _review_assessment(raw, rejection):
     ):
         raise ValueError("Expected the archived review with its redundant assessment")
     return json.dumps({"accept": review["accept"], "reason": review["reason"]}, ensure_ascii=False)
+
+
+def _prefaced_fenced_review(raw, rejection):
+    try:
+        json.loads(raw.strip())
+    except json.JSONDecodeError as error:
+        if error.msg != "Expecting value" or str(error) != rejection:
+            raise ValueError("Worker rejection does not match the archived review") from error
+    else:
+        raise ValueError("Expected the original prefaced review rejection")
+    match = re.fullmatch(r"(?s)(.{1,4000}?)\n```json[ \t]*\r?\n(.*?)\r?\n```", raw.strip())
+    if not match or "```" in match[1] or re.search(r"(?m)^[ \t]*[\[{]", match[1]):
+        raise ValueError("Expected one fenced review with an unambiguous prose preface")
+    review = json.loads(match[2], object_pairs_hook=_unique_fields)
+    if (type(review) is not dict or review.keys() != {"accept", "reason"}
+            or type(review["accept"]) is not bool or not isinstance(review["reason"], str)
+            or not review["reason"].strip()):
+        raise ValueError("The original fenced review must satisfy the native decision schema")
+    return match[2]
 
 
 def _rrsi_digest(raw, rejection, request, document, body):
