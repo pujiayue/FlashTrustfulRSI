@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import shutil
 
-from trustrsi.benchmarks.evopath_finance import POLICIES
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
@@ -26,6 +25,8 @@ class FinanceAuditPrefix:
     """Reopen an initial arm at the sole task whose official final line was malformed."""
 
     def __init__(self, run, manifest):
+        from trustrsi.benchmarks.evopath_finance import POLICIES
+
         audit, = manifest["audits"]
         trust = run / "trust"
         self.role = f'{audit["name"]}-initial'
