@@ -15,6 +15,9 @@ from trustrsi.evidence.provider_receipts import settled
 from trustrsi.provider import write_json
 from trustrsi.evidence.store import ArtifactStore
 
+from .runtime.pi_replay import PI_CHECKOUT as _PI_CHECKOUT, PI_CWD as _PI_CWD
+from .runtime.pi_replay import pi_sandbox_paths as _pi_sandbox_paths
+from .runtime.pi_replay import relocate_arguments as _relocate_arguments, replace_paths as _replace_paths
 from .spreadsheetbench2 import SpreadsheetBench2Environment, WorkbookTools
 
 
@@ -77,11 +80,6 @@ _CHAT = "https://api.deepseek.com/chat/completions"
 _FORMULA_ADDRESS = re.compile(
     r"<(openpyxl\.worksheet\.formula\.(?:ArrayFormula|DataTableFormula)) object at 0x[0-9a-fA-F]+>"
 )
-_PI_CHECKOUT = re.compile(
-    r'(?m)^(- Main documentation: |- Additional docs: |- Examples: |<project_instructions path=")'
-    r'(/tmp/checkout-[a-z0-9_]{8})(?=/runtime/pi_native/reference/|/AGENTS\.md">)'
-)
-_PI_CWD = re.compile(r'(<cwd>\n)(/tmp/flashrsi-pi-[a-z0-9_]{8}/work)(?=\n</cwd>)')
 _BUNDLE_LISTING = re.compile(
     r"(?m)^([d-][rwx-]{9}\s+\d+\s+root\s+root\s+)(\d+)\s+"
     r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+"
@@ -91,36 +89,6 @@ _PI_WORKDIR_LISTING = re.compile(
     r"(?m)^(d[rwx-]{9}\s+\d+\s+nobody\s+nogroup\s+\d+)\s+"
     r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+(\.{1,2})$"
 )
-
-
-def _pi_sandbox_paths(request):
-    system = next((m["content"] for m in request["messages"] if m.get("role") == "system"), "")
-    paths = {}
-    for identity, regex in (("<pi checkout>", _PI_CHECKOUT), ("<pi workdir>", _PI_CWD)):
-        matches = {m[2] for m in regex.finditer(system)}
-        if len(matches) > 1:
-            raise ValueError("Ambiguous Pi sandbox paths in the sealed request")
-        if matches:
-            paths[identity] = matches.pop()
-    return paths
-
-
-def _relocate_arguments(message, paths):
-    if not message.get("tool_calls"):
-        return message
-    return {**message, "tool_calls": [
-        {**call, "function": {
-            **call["function"],
-            "arguments": _replace_paths(call["function"]["arguments"], paths),
-        }}
-        for call in message["tool_calls"]
-    ]}
-
-
-def _replace_paths(value, paths):
-    for source, target in paths.items():
-        value = value.replace(source, target)
-    return value
 
 
 def _workbook_request_values(request, harness):

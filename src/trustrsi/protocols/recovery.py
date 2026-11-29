@@ -73,6 +73,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     banking_tail = None
     spreadsheet_tail = None
     jobbench_tail = None
+    browseplus_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -119,6 +120,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile_browseplus_audit(source):
                 raise ValueError('Unverified BrowseComp-Plus audit receipt')
             discarded = index.get('discarded')
+        elif index.get('reconciler') == 'browseplus-pi-output-stop':
+            from trustrsi.integrations.flashrsi.browseplus_receipts import reconcile_browseplus_pi_audit
+
+            expected, browseplus_tail = reconcile_browseplus_pi_audit(source)
+            if index != expected:
+                raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
+            discarded = index['discarded']
         elif index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
@@ -213,7 +221,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
-            'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix}
+            'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
+            'browseplus_audit_tail':browseplus_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -263,6 +272,12 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         })
     if prefix := plan.get('finance_audit_prefix'):
         prefix.verify(dest)
+    if tail := plan.get('browseplus_audit_tail'):
+        if not tail.used:
+            raise ValueError('BrowseComp-Plus did not continue its verified final request')
+        write_json(dest/'continued-browseplus-audit.json', {
+            'role': tail.role, 'reused_requests': tail.replayed, 'retried_request': tail.interrupted,
+        })
     if plan.get('banking_audit_tail'):
         role, tail = plan['banking_audit_tail']
         if not tail.used:

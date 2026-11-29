@@ -12,6 +12,45 @@ from unittest.mock import patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class BrowsePlusTest(unittest.TestCase):
+    def test_pi_replay_keeps_tool_turns_and_retries_only_the_original_final_request(self):
+        from trustrsi.integrations.flashrsi.browseplus_receipts import BrowsePlusPiTail
+
+        role = "heldout-initial-rep2"
+        invocation = role + "-000001"
+        first, terminal = (f"{invocation}-{i:04d}" for i in (1, 2))
+        config = {"source_dir": "/original/seed"}
+        payload = {"config": config, "snapshot_id": "sealed"}
+
+        def body(suffix, evidence):
+            return {"messages": [
+                {"role": "system", "content": f"<cwd>\n/tmp/flashrsi-pi-{suffix}/work\n</cwd>"},
+                {"role": "user", "content": evidence},
+            ]}
+
+        def archived(evidence):
+            return {"stream": False, "thinking": {"type": "disabled"}, **body("oldpath1", evidence)}
+
+        original = {"choices": [{"message": {"content": "sealed reply"}}]}
+        tail = BrowsePlusPiTail(role, invocation, payload,
+                                [(first, archived("query"), original, 8, 3, "hash")],
+                                terminal, archived("retrieved text"))
+        sent = []
+
+        def invoke(protocol, request, request_id=None):
+            sent.append((request_id, request["tool_choice"]))
+            return "new answer"
+
+        relay = tail.bind(None, {**payload, "config": {"source_dir": "/fresh/seed"}}, invoke)
+        self.assertEqual(relay("chat", body("newpath2", "query"), first), original)
+        with self.assertRaisesRegex(ValueError, "changed the original request"):
+            relay("chat", body("newpath2", "different evidence"), terminal)
+        self.assertEqual(sent, [])
+        self.assertEqual(relay("chat", body("newpath2", "retrieved text"), terminal), "new answer")
+        self.assertTrue(tail.used)
+        with self.assertRaisesRegex(ValueError, "changed the original request"):
+            relay("chat", body("newpath2", "retrieved text"), terminal)
+        self.assertEqual(sent, [(terminal, "none")])
+
     def test_selects_on_a_distinct_developer_task_from_the_official_training_split(self):
         from trustrsi.api import create_benchmark
 
