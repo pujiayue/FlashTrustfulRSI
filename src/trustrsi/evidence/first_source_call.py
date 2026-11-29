@@ -55,8 +55,36 @@ def hermes_request(request):
     return {**request, "messages":[{**messages[0], "content":text}, *messages[1:]]}
 
 
+def _hermes_scratch(request):
+    system = request["messages"][0]["content"]
+    paths = re.findall(r"(?m)^Scratch directory: (/tmp/flashrsi-hermes-shell-[a-z0-9_]{8}/scratch)(?=$|[. ])", system)
+    if len(paths) != 1:
+        raise ValueError("Expected the declared Hermes scratch directory")
+    return paths[0]
+
+
+_HERMES_START = re.compile(
+    r"(?m)^Conversation started: [A-Z][a-z]+, [A-Z][a-z]+ \d{1,2}, \d{4} \(UTC, UTC\+00:00\)$"
+)
+
+
+def _pin_hermes_start(request, original):
+    """Retain the original conversation date when replaying a historical session."""
+    messages = request["messages"]
+    archived = _HERMES_START.findall(original["messages"][0]["content"])
+    if len(archived) != 1 or messages[0]["role"] != "system":
+        raise ValueError("Hermes replay has no unique conversation start")
+    text, count = _HERMES_START.subn(archived[0], messages[0]["content"])
+    if count != 1:
+        raise ValueError("Hermes changed the session date format")
+    return {**request, "messages": [{**messages[0], "content": text}, *messages[1:]]}
+
+
+
 class FirstSourceCall:
     """Replay the settled tool turns in order, then bill only new turns."""
+
+    hermes_math_limit = False
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
@@ -64,6 +92,13 @@ class FirstSourceCall:
         old = json.loads(manifest.read_bytes())
         state = json.loads((self.source / "status.json").read_bytes())
         limit = recipe["target"].get("process_cpu_seconds")
+        self.hermes_math_limit = binding.get("hermes_math_limit") is True
+        if self.hermes_math_limit and (
+            set(binding) != {"directory", "manifest_sha256", "hermes_math_limit"}
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "arbor", "hermes")
+            or old["formal_data_used"] or old.get("first_source_call")
+        ):
+            raise ValueError("Expected the witnessed Arbor math calculation on Hermes")
         if (
             digest(manifest) != binding["manifest_sha256"]
             or old["image"] != image
@@ -161,18 +196,26 @@ class FirstSourceCall:
             self.output_tokens += usage["completion_tokens"]
             if self.prior is not None and call.rsplit("-", 1)[0] != self.invocation:
                 continue
+            allow_scratch = self.hermes_math_limit and call == "source-000001-0012"
+            if allow_scratch:
+                scratch = _hermes_scratch(request)
+                aliases = set(re.findall(r"/tmp/flashrsi-hermes-[a-z0-9_-]+/scratch", a))
+                if aliases != {scratch}:
+                    raise ValueError("Unexpected scratch alias in the interrupted math request")
             if (call != f"{self.invocation}-{len(self.replies)+1:04d}"
                     or request["model"] != "deepseek-flash" or response["choices"][0]["finish_reason"] != "tool_calls"
                     or not response["choices"][0]["message"].get("tool_calls") or "/tmp/checkout-" in a
-                    or (self.harness == "hermes" and "/tmp/flashrsi-hermes-" in a)):
+                    or (self.harness == "hermes" and "/tmp/flashrsi-hermes-" in a and not allow_scratch)):
                 raise ValueError("Expected a settled official tool request")
             self.replies.append((call, request, response, {**self.seal, "call_id": call,
                                  "provider_request_sha256": checksum,
                                  "provider_response_sha256": sha256(a.encode()).hexdigest()}))
         if not self.replies:
             raise ValueError("Missing settled tool requests for the interrupted invocation")
+        if self.hermes_math_limit and (self.prior is not None or len(self.replies) != 12):
+            raise ValueError("The interrupted Hermes calculation must preserve its 12 settled requests")
         self.request_count = len(rows)
-        self.spent = settled_spend(self.source, self.request_count) if self.prior else 0
+        self.spent = settled_spend(self.source, self.request_count) if self.prior or self.hermes_math_limit else 0
 
     @property
     def used(self):
@@ -197,6 +240,8 @@ class FirstSourceCall:
         config["source_dir"] = self.input["config"]["source_dir"]
         if {**payload, "config": config} != self.input:
             raise ValueError("Source invocation differs from the original")
+        if self.hermes_math_limit:
+            return self._bind_hermes_math_answer(out, invoke)
 
         def chat(protocol, body, request_id=None):
             if not self.used:
@@ -221,3 +266,30 @@ class FirstSourceCall:
             return invoke(protocol, body, request_id=request_id)
 
         return chat
+
+    def _bind_hermes_math_answer(self, out, invoke):
+        first = self.replies[0][1]
+        last = self.replies[-1][1]
+        resumed = "source-000001-0013"
+
+        def finish(protocol, body, request_id=None):
+            actual = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if "max_completion_tokens" in actual:
+                actual["max_tokens"] = actual.pop("max_completion_tokens")
+            if (
+                self.used or protocol != "chat" or request_id != "source-000001-0001"
+                or hermes_request(_pin_hermes_start(actual, first)) != hermes_request(first)
+            ):
+                raise ValueError("The sealed Arbor math session does not match the resumed snapshot and task")
+            self.position = len(self.replies)
+            messages = [*last["messages"], {"role": "user", "content":
+                        r"The final tool request did not return a result. Use the earlier results to give your "
+                        r"best answer in \boxed{...}. Use modular arithmetic and do not run more tools."}]
+            write_json(out / "continued-hermes-sealed.json", {
+                "source": str(self.source), "native_first_request": request_id, "resumed_request": resumed,
+                "archived_requests": [row[3] for row in self.replies],
+                "unfinished_tool_request": self.replies[-1][0], "reused_context": "sealed_tool_results",
+            })
+            return invoke(protocol, {**last, "messages": messages, "tool_choice": "none"}, request_id=resumed)
+
+        return finish
