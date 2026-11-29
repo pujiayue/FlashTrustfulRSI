@@ -71,7 +71,7 @@ class FirstSourceCall:
             or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash"
             or old["harness"] not in {"opencode", "openclaw", "hermes"}
-            or old["source"]["name"] != "aime"
+            or old["source"]["name"] not in {"aime", "evoagentbench-reasoning-subset"}
             or old.get("environments")
             or state.get("status") != "failed"
             or state.get("error") != "Container runtime deadline exceeded"
@@ -118,7 +118,8 @@ class FirstSourceCall:
         if preceding:
             expected = [f"source-{i:06d}" for i in range(1, len(preceding)+2)]
             if (
-                [path.name for path in preceding] + [self.invocation] != expected
+                old["source"]["name"] != "aime"
+                or [path.name for path in preceding] + [self.invocation] != expected
                 or old["harness"] != "opencode" or old["algorithm"]["name"] != "gepa"
                 or old["worker"]["type"] != "llm"
             ):
