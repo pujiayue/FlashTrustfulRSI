@@ -1,0 +1,211 @@
+"""Complete an interrupted Pi software-evaluation answer without rerunning its parent."""
+
+from dataclasses import replace
+import json
+from pathlib import Path
+import re
+
+from trustrsi.deepseek_debug import ledger_status
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
+from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_invalid_chat_reply
+from trustrsi.provider import write_json
+
+from .runtime.pi_replay import normalize_pi_request
+
+
+_CHAT = "https://api.deepseek.com/chat/completions"
+_BASELINE = "source-000001"
+_FINAL_INSTRUCTION = (
+    "Finish the requested repair now. Return only the single complete replacement method "
+    "in a Python code block. Do not include explanations or use more tools."
+)
+def _read(path):
+    return json.loads(path.read_bytes())
+
+
+class _SwePrefix(InvocationPrefix):
+    """Verify one complete native baseline and one official text-editor receipt."""
+
+    def __init__(self, run, baseline, worker):
+        self.source = self.history = run
+        self.pending = {}
+        self.used, self.restored_turns = set(), set()
+        self.extra, self.tails = {}, {}
+        self.worker = {}
+        self.add(_BASELINE, baseline)
+        self.worker[worker[0]] = worker[1], worker[2]
+
+    def add(self, invocation, receipts):
+        path = self.source / "invocations" / invocation
+        files = ("input.json", "process.json", "result.json")
+        inputs, process, result = (_read(path / key) for key in files)
+        if (
+            signature(inputs) != result["input_sha256"] or result["document"]["status"] != "finished"
+            or process["returncode"] or process["wire_errors"] or process["inference_calls"] != len(receipts)
+            or receipts[-1][2]["choices"][0]["finish_reason"] != "stop"
+        ):
+            raise ValueError("The sealed software selection execution is incomplete")
+        self.pending[invocation] = {key: digest(path / key) for key in files}
+
+    def worker_transport(self, provider):
+        return text_worker_transport(provider, self.worker, frozenset(self.worker))
+
+    def verify_history(self, directory):
+        if self.worker:
+            raise ValueError("The original EvoPrompt editor reply was not consumed")
+        super().verify_history(directory)
+
+
+class SwePiFinalReply:
+    """Keep the native SWE task and scorer, replacing only a clipped answer."""
+
+    def __init__(self, binding, recipe, image, upstream, *, visited=()):
+        run = Path(binding["directory"]).resolve()
+        if run in visited:
+            raise ValueError("Software continuation ancestry contains a cycle")
+        path = run / "manifest.json"
+        manifest = _read(path)
+        status = _read(run / "status.json")
+        folder = run / "invocations"
+        previous_binding = manifest.get("first_source_call")
+        invocations = sorted(p.name for p in folder.iterdir())
+        expected = [f"source-{i:06d}" for i in range(1, len(invocations) + 1)]
+        combined = (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+        if (
+            set(binding) != {"directory", "manifest_sha256", "swe_pi_final_reply"}
+            or digest(path) != binding["manifest_sha256"]
+            or combined != ("evoagentbench-software-subset", "evoprompt", "pi")
+            or manifest["upstream_commit"] != upstream or manifest["image"] != image
+            or manifest["scope"] != "development_only" or manifest["formal_data_used"] or manifest["runs_formal_eval"]
+            or manifest["model"] != "deepseek-flash" or manifest["environments"] != [{"name": "swe-sympy-localized"}]
+            or manifest["worker"]["type"] != "llm"
+            or status["status"] != "failed" or "TransportError" not in status["error"]
+            or (run / "trust/selection.json").exists() or len(invocations) < 2 or invocations != expected
+            or any(manifest.get(key) != value for key, value in recipe.items() if key != "first_source_call")
+        ):
+            raise ValueError("Expected the same interrupted development software recipe")
+        self.invocation = invocations[-1]
+        ledger = ledger_status(run / "provider-chat")
+        (rejected,) = [call for call in ledger["calls"] if call["state"] != "success"]
+        match = re.fullmatch(re.escape(self.invocation) + r"-(\d{4})", rejected["call_id"])
+        if not match or rejected["state"] != "invalid_response":
+            raise ValueError("Expected one terminal rejected software request")
+        tools_before_clipping = int(match[1]) - 1
+        self.interrupted = rejected["call_id"]
+        inputs, result, process = (_read(folder / self.invocation / f) for f in ("input.json", "result.json", "process.json"))
+        verified = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", self.interrupted)
+        if (verified is None or verified[0] != "ValueError: Empty or truncated completion"
+                or verified[2]["finish_reason"] != "length" or result["input_sha256"] != signature(inputs)
+                or result["document"]["status"] != "error" or process["returncode"]
+                or process["inference_calls"] != tools_before_clipping + 1 or tools_before_clipping < 1):
+            raise ValueError("Expected an isolated clipped Pi final answer")
+        receipts = list(settled(run, "chat", _CHAT, witnessed_rejection=self.interrupted))
+        candidate = [row for row in receipts if row[0].startswith(self.invocation + "-")]
+        earlier = [row for row in receipts if not row[0].startswith(self.invocation + "-")]
+        if (
+            [row[0] for row in candidate] != [f"{self.invocation}-{i:04d}" for i in range(1, tools_before_clipping + 1)]
+            or any(row[2]["choices"][0]["finish_reason"] != "tool_calls" for row in candidate)
+            or inputs["snapshot_id"] == _read(folder / _BASELINE / "input.json")["snapshot_id"]
+        ):
+            raise ValueError("Incomplete EvoPrompt/Pi receipts")
+        if previous_binding is None:
+            if (self.invocation != "source-000002" or tools_before_clipping != 9
+                    or [row[0] for row in earlier] != [f"{_BASELINE}-{i:04d}" for i in range(1, 8)] + ["text-worker-00000001"]):
+                raise ValueError("Expected the original software baseline and first editor")
+            self.prior = _SwePrefix(run, earlier[:-1], earlier[-1])
+            previous = None
+        else:
+            previous = SwePiFinalReply(
+                previous_binding, {**recipe, "first_source_call": previous_binding}, image, upstream,
+                visited=(*visited, run),
+            )
+            if previous.invocation >= self.invocation:
+                raise ValueError("The software run did not reach a new native candidate")
+            self.prior = self._extend_prior(run, folder, earlier, previous, invocations)
+        self.source = run
+        self.request_count = len(receipts) + 1
+        self.input_tokens = ledger["accounted_input"]
+        self.output_tokens = ledger["accounted_output"]
+        self.spent = settled_spend(run, self.request_count)
+        if previous:
+            self.request_count += previous.request_count
+            self.input_tokens += previous.input_tokens
+            self.output_tokens += previous.output_tokens
+            self.spent += previous.spent
+        self.inputs = inputs
+        self.first = candidate[0][1]
+        self.original = verified[1]
+        self.archived = [{"call": row[0], "sha256": row[5]} for row in candidate]
+        self.used = False
+
+    @staticmethod
+    def _extend_prior(run, folder, earlier, previous, invocations):
+        if not earlier or earlier[0][0] != previous.interrupted:
+            raise ValueError("Expected an authenticated resumed native seed")
+        witness = _read(folder / previous.invocation / "continued-swe-pi.json")
+        if (
+            Path(witness["source"]).resolve() != previous.source or witness["archived_requests"] != previous.archived
+            or witness["new_request"] != previous.interrupted or earlier[0][1] != previous._final_body()
+            or witness["reused_context"] != "sealed_tool_results"
+        ):
+            raise ValueError("The previously resumed seed does not match the sealed continuation")
+        prior = previous.prior
+        for name in prior.pending:
+            reference = _read(folder / name / "reused.json")
+            origin, path = prior.original_location(name)
+            if Path(reference["source"]).resolve() != path or reference["hashes"] != prior.pending[name]:
+                raise ValueError(f"Intermediate software run changed archived invocation {name}")
+            prior.extra[name] = origin
+        prior.source = prior.history = run
+        prior.add(previous.invocation, earlier[:1])
+        recognized = {previous.interrupted}
+        fresh = [name for name in invocations[:-1] if name > previous.invocation]
+        for name in fresh:
+            calls = [row for row in earlier if row[0].startswith(name + "-")]
+            if not calls or [row[0] for row in calls] != [f"{name}-{i:04d}" for i in range(1, len(calls) + 1)]:
+                raise ValueError(f"Missing intermediate software receipts for {name}")
+            prior.add(name, calls)
+            recognized.update(row[0] for row in calls)
+        workers = [row for row in earlier if row[0] not in recognized]
+        prior_worker_count = len(prior.worker)
+        names = [f"text-worker-{i:08d}" for i in range(prior_worker_count + 1, prior_worker_count + len(fresh) + 2)]
+        if [row[0] for row in workers] != names:
+            raise ValueError("Intermediate software editor receipts do not match their native sequence")
+        prior.worker.update({row[0]: (row[1], row[2]) for row in workers})
+        return prior
+
+    def _final_body(self):
+        messages = [*self.original["messages"], {"role": "user", "content": _FINAL_INSTRUCTION}]
+        return {**self.original, "messages": messages, "tool_choice": "none"}
+
+    def remaining_budget(self, budget):
+        return replace(budget, requests=budget.requests - self.request_count,
+                       input_tokens=budget.input_tokens - self.input_tokens,
+                       output_tokens=budget.output_tokens - self.output_tokens)
+
+    def bind(self, directory, payload, invoke):
+        if self.prior.pending or self.prior.worker:
+            raise ValueError("Use the original baseline and EvoPrompt editor before finalizing the candidate")
+        config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
+        if {**payload, "config": config} != self.inputs:
+            raise ValueError("The resumed SWE snapshot or task changed")
+
+        def finish(protocol, body, request_id=None):
+            actual = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if "max_completion_tokens" in actual:
+                actual["max_tokens"] = actual.pop("max_completion_tokens")
+            if (
+                self.used or protocol != "chat" or request_id != f"{self.invocation}-0001"
+                or normalize_pi_request(actual) != normalize_pi_request(self.first)
+            ):
+                raise ValueError("The candidate does not start with the sealed SWE task and snapshot")
+            self.used = True
+            write_json(directory / "continued-swe-pi.json", {
+                "source": str(self.source), "archived_requests": self.archived,
+                "replaced_rejection": self.interrupted, "new_request": self.interrupted,
+                "native_first_request": request_id, "reused_context": "sealed_tool_results",
+            })
+            return invoke(protocol, self._final_body(), request_id=self.interrupted)
+
+        return finish

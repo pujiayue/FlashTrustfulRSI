@@ -3,6 +3,10 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("swe_pi_final_reply") is True:
+        from .swe_source_recovery import SwePiFinalReply
+
+        return SwePiFinalReply(binding, recipe, image, upstream)
     if binding.get("aime_pi_cpu_deadline") is True:
         from .aime_pi_deadline import AimePiDeadlineSource
 
