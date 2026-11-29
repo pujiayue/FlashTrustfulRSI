@@ -287,10 +287,13 @@ async def execute(args):
                     audit_tail = None
                 target_tail = (first_call or getattr(environment_prefix, "partial_target", None)
                                if role == "source" else audit_tail)
+                replay = prefix if role == 'source' and environment_prefix is None else None
+                finance_prefix = resume_plan.get('finance_audit_prefix') if resume_plan else None
+                if finance_prefix and role == finance_prefix.role:
+                    replay = finance_prefix
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
-                    prefix=prefix if role=='source' and environment_prefix is None else None,
-                    first_call=target_tail)
+                    prefix=replay, first_call=target_tail)
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug,

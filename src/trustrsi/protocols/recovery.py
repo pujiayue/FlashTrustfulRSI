@@ -60,8 +60,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     supplement = binding.get('livemath_judge')
     jobbench_rubric = binding.get('jobbench_rubric')
     empty_jobbench = binding.get('jobbench_empty_arm')
+    finance_audit = binding.get('finance_audit_prefix', False)
     retail_replay = binding.get('reconcile_retail_judge', False)
-    if type(retail_replay) is not bool or sum(map(bool, (ref, supplement, jobbench_rubric, empty_jobbench, retail_replay))) > 1:
+    if (type(retail_replay) is not bool or type(finance_audit) is not bool
+            or sum(map(bool, (ref, supplement, jobbench_rubric, empty_jobbench, retail_replay, finance_audit))) > 1):
         raise ValueError('Use one verified reconciliation source per audit')
     if empty_jobbench is not None and (not isinstance(empty_jobbench, dict)
             or empty_jobbench.get('audit') not in {a['name'] for a in spec['audits']}):
@@ -71,6 +73,11 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     banking_tail = None
     spreadsheet_tail = None
     jobbench_tail = None
+    finance_prefix = None
+    if finance_audit:
+        from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
+
+        finance_prefix = FinanceAuditPrefix(source, manifest)
     if supplement:
         from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
         cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
@@ -206,7 +213,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
-            'jobbench_audit_tail':jobbench_tail}
+            'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -254,6 +261,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         write_json(dest/'continued-jobbench-audit.json', {
             'role': tail.role, 'reused_requests': tail.replayed, 'first_unbilled_request': tail.next_request,
         })
+    if prefix := plan.get('finance_audit_prefix'):
+        prefix.verify(dest)
     if plan.get('banking_audit_tail'):
         role, tail = plan['banking_audit_tail']
         if not tail.used:
