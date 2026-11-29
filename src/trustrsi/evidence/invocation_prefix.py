@@ -162,8 +162,9 @@ class InvocationPrefix:
             if role not in ("source", "worker") or number != f"{grouped[role]:06d}":
                 raise ValueError("Unexpected or incomplete invocation sequence")
             proc = json.loads((path / "process.json").read_bytes())
-            if bfcl_digest and role == 'source':
-                archived_source.confirm_paid_invocation(path, proc, calls.pop(path.name, 0))
+            confirm_paid = getattr(archived_source, 'confirm_paid_invocation', None)
+            if role == "source" and confirm_paid is not None:
+                confirm_paid(path, proc, calls.pop(path.name, 0))
                 continue
             if (
                 proc["returncode"]

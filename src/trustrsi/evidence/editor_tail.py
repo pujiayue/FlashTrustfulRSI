@@ -60,7 +60,8 @@ def compact_edit_transport(invoke):
 
 
 class EditorTail:
-    def __init__(self, run, name, original, document, calls, *, sealed_checkout=False, allow_truncated=False):
+    def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
+                 allow_truncated=False, allowed_additions=None):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -83,11 +84,18 @@ class EditorTail:
             raise ValueError("Editor interruption has unresolved or unrelated requests")
         files = document["edited_files"]
         inputs = original['edit_inputs']
-        if files.keys() != inputs.keys():
+        additions = allowed_additions or {}
+        if files.keys() != inputs.keys() | additions.keys() or inputs.keys() & additions.keys():
             raise ValueError('Editor checkpoint changed file membership')
         self.files = files
         self.edits = {}
         for key, row in files.items():
+            if key in additions:
+                if (not sealed_checkout or row.get('mode') != 0o644 or set(row) != {'mode', 'data'}
+                        or sha256(base64.b64decode(row['data'], validate=True)).hexdigest() != additions[key]):
+                    raise ValueError('Added editor checkpoint file differs from its verified write')
+                self.edits[key] = additions[key]
+                continue
             unchanged = row.get('unchanged_sha256')
             if row['mode'] != inputs[key]['mode'] or (unchanged is not None and unchanged != inputs[key]['sha256']):
                 raise ValueError('Editor checkpoint differs from source permissions or input')
@@ -446,6 +454,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
                 states,
                 sealed_checkout=extension.get('editor_result_sha256')==digest(p/'result.json'),
                 allow_truncated=archived_source is not None,
+                allowed_additions=getattr(archived_source, "editor_checkpoint_additions", {}).get(p.name),
             )
             if extension.get("withhold_full_file_write") is True:
                 prefix.tails[p.name].withhold_full_file_writes()

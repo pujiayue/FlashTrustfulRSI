@@ -54,6 +54,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .terminal_bench_source import TerminalBenchSourcePrefix
 
         return TerminalBenchSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("workbench_analysis_prefix") is True:
+        from .workbench_source import WorkBenchAnalysisPrefix
+
+        return WorkBenchAnalysisPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_source_prefix") is True:
         from .workbench_source import WorkBenchSourcePrefix
 
