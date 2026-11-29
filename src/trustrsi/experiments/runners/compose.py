@@ -341,7 +341,8 @@ async def execute(args):
                             'max_turns':worker_spec.get('max_turns',22),'timeout':worker_spec.get('timeout',1200),
                             'llm':{**llm,'llm_max_retries':1}}
                 worker = bind_miniagent(native_adapter.create_agent('miniagent', settings),image=worker_spec['image'],
-                         provider=wire,artifact_dir=directory/'invocations',role='worker',prefix=prefix,
+                         provider=wire,artifact_dir=directory/'invocations',role='worker',
+                         prefix=prefix if getattr(prefix, 'replay_worker_invocations', True) else None,
                          modular_worker=spec['algorithm']['name']=='modular_rsi')
             recover_native_json = prefix is not None and spec['algorithm']['name']=='modular_rsi' and output_format=='native'
             if output_format!='native' or recover_native_json:

@@ -2,7 +2,7 @@
 
 import ast
 from base64 import b64decode
-from collections import deque
+from collections import Counter, deque
 from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
@@ -72,6 +72,22 @@ def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compati
         and not infrastructure_issues(document),
         "WorkBench grade does not match the archived task and snapshot",
     )
+    grade, implementations = _replay_native_state(recipe, task, archived, compatible_runtime)
+    _require(set(grade) == {"metrics", "actions"} and grade == {key: event[key] for key in grade},
+             "WorkBench replay changed the independent grade")
+    messages = tuple(item for item in document["messages"] if item.get("type") not in
+                     {"WorkBenchVerifier", "WorkBenchTool"})
+    record = {key: value for key, value in document.items() if key != "task"}
+    record["messages"] = (*messages, *archived["tools"], event)
+    trajectory = native_adapter.records.decode(record, task=task)
+    (graded,) = benchmark.grade((trajectory,))
+    _require(graded.metrics == grade["metrics"], "Native WorkBench grader disagrees with its verifier")
+    witnesses = {str(item.relative_to(run)): digest(item) for item in (*paths, path, run / "trust/initial.json")}
+    return snapshot, task, graded, {"task_id": task.task_id, "scores": dict(graded.metrics),
+                                   "witnesses": witnesses, "runtime_implementations": implementations}
+
+
+def _replay_native_state(recipe, task, archived, compatible_runtime=()):
     config, = recipe["environments"]
     with TemporaryDirectory(prefix="trustrsi-workbench-source-") as temporary:
         directory = Path(temporary)
@@ -91,18 +107,7 @@ def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compati
                 _require(response == observation["response"], "WorkBench replay changed a tool observation")
             reference = ast.literal_eval(native._rows_by_id[task.task_id]["outcome"])
             grade = session.request({"operation": "grade", "reference": reference})
-    _require(set(grade) == {"metrics", "actions"} and grade == {key: event[key] for key in grade},
-             "WorkBench replay changed the independent grade")
-    messages = tuple(item for item in document["messages"] if item.get("type") not in
-                     {"WorkBenchVerifier", "WorkBenchTool"})
-    record = {key: value for key, value in document.items() if key != "task"}
-    record["messages"] = (*messages, *archived["tools"], event)
-    trajectory = native_adapter.records.decode(record, task=task)
-    (graded,) = benchmark.grade((trajectory,))
-    _require(graded.metrics == grade["metrics"], "Native WorkBench grader disagrees with its verifier")
-    witnesses = {str(item.relative_to(run)): digest(item) for item in (*paths, path, run / "trust/initial.json")}
-    return snapshot, task, graded, {"task_id": task.task_id, "scores": dict(graded.metrics),
-                                   "witnesses": witnesses, "runtime_implementations": implementations}
+    return grade, implementations
 
 class WorkBenchSourcePrefix:
     """Replay exactly one source task against its original local database and grade."""
@@ -284,6 +289,161 @@ class _ArchivedWorkBenchContrasts:
         self.ready.extend(continued.ready)
         self.proofs.extend(continued.proofs)
         return ()
+
+
+class WorkBenchToolLimitPrefix(WorkBenchSourcePrefix):
+    """Retain native WorkBench baselines before an interrupted pre-update episode."""
+
+    replay_worker_invocations = False
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.source = run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        status = _read(run / "status.json")
+        environment, = old["environments"]
+        pair = old["algorithm"]["name"], old["harness"], old["source"]["name"]
+        error = "WorkBench tool call limit exceeded"
+        _require(
+            set(binding) - {"comparable_limited_attempt"} == {"directory", "manifest_sha256", "workbench_tool_limit_prefix"}
+            and digest(manifest) == binding["manifest_sha256"] and pair == ("arbor", "pi", "workbench")
+            and old["model"] == "deepseek-flash" and old["runs_formal_eval"] is False
+            and not old.get("invocation_prefix") and not old.get("resume_from")
+            and old["image"] == image and old["upstream_commit"] == upstream
+            and environment["tool_catalog"] == "typed" and not environment.get("report_remaining_calls")
+            and not (run / "trust/selection.json").exists() and status["status"] == "failed"
+            and status["error"] == "WorkBench tool execution failed: " + error,
+            "Expected the sealed native WorkBench tool-limit failure",
+        )
+        updated_environment = [{**environment, "report_remaining_calls": True}]
+        for key, value in recipe.items():
+            expected = updated_environment if key == "environments" else old.get(key)
+            if key not in ("invocation_prefix", "job_id"):
+                _require(expected == value, f"WorkBench continuation changed {key}")
+
+        ledger = ledger_status(run / "provider-chat")
+        ids = [name for name, *_ in settled(run, "chat", _ENDPOINT)]
+        counts = Counter(name.rsplit("-", 1)[0] for name in ids)
+        invocations = sorted((run / "invocations").iterdir())
+        _require(len(invocations) >= 2 and all(p.name == f"source-{i:06d}" for i, p in enumerate(invocations, 1))
+                 and set(counts) == {p.name for p in invocations},
+                 "Expected fully settled pre-update WorkBench source requests")
+        stopped = invocations.pop()
+        paths, inputs, process, _ = _invocation(stopped, calls=counts[stopped.name], status="finished")
+        failure = run / "environment-workbench" / (stopped.name[7:] + ".json")
+        episode = _read(failure)
+        stop_ids = [i for i in ids if i.startswith(stopped.name + "-")]
+        _require(
+            stop_ids == [f"{stopped.name}-{i:04d}" for i in range(1, len(stop_ids) + 1)]
+            and not process.get("wire_errors") and episode["status"] == "failed" and episode["tool_error"] == error
+            and episode["snapshot_id"] == inputs["snapshot_id"] and episode["runtime"] == inputs["environment"]
+            and len(episode["tools"]) == environment["max_tool_calls"],
+            "The interrupted WorkBench episode differs from its tool-limit receipt",
+        )
+        archive = self.archive = _ArchivedWorkBenchContrasts(
+            run, old, trace_roles=("baseline-train",), compatible_runtime=_CALL_HINT_RUNTIME,
+        )
+        task = archive.tasks[episode["task_id"]]
+        _require(inputs["original_prompt"] == task.question, "The interrupted WorkBench task changed")
+        for path in invocations:
+            archive.confirm_paid_invocation(path, _read(path / "process.json"), counts[path.name])
+        _require(not archive.archived and archive.calls == set(stop_ids), "Unmatched WorkBench source evidence")
+        self.retry_task, self.retried = task, False
+        self.failure = {"task_id": task.task_id, "snapshot_id": inputs["snapshot_id"],
+                        "tool_limit": environment["max_tool_calls"], "settled_requests": len(stop_ids),
+                        "witnesses": {str(p.relative_to(run)): digest(p) for p in (*paths, failure)}}
+        self.usage = {"requests": len(ids), "input_tokens": ledger["accounted_input"],
+                      "output_tokens": ledger["accounted_output"]}
+        self.spent = settled_spend(run, self.usage["requests"])
+        self.history = run
+        if attempt := binding.get("comparable_limited_attempt"):
+            self._restore_limited_outcome(attempt, binding, recipe, image, upstream)
+
+    def _restore_limited_outcome(self, attempt, binding, recipe, image, upstream):
+        run = Path(attempt["directory"]).resolve()
+        manifest = run / "manifest.json"
+        saved = _read(manifest)
+        root_binding = {key: value for key, value in binding.items() if key != "comparable_limited_attempt"}
+        stable = ("algorithm", "worker", "source", "audits", "data_sha256", "audit_schedule",
+                  "environments", "budget", "evaluators", "model", "harness", "target", "accounting_cap_units")
+        status = _read(run / "status.json")
+        _require(
+            set(attempt) == {"directory", "manifest_sha256"} and digest(manifest) == attempt["manifest_sha256"]
+            and saved["invocation_prefix"] == root_binding and saved["image"] == image
+            and saved["upstream_commit"] == upstream and all(saved.get(k) == recipe.get(k) for k in stable)
+            and not (run / "trust/selection.json").exists()
+            and status["status"] == "failed" and status["error"] == "WorkBench tool execution failed: WorkBench tool call limit exceeded",
+            "Expected the comparable sealed WorkBench attempt with budget hints",
+        )
+        task = self.retry_task
+        invocation, = tuple((run / "invocations").iterdir())
+        ledger = ledger_status(run / "provider-chat")
+        replies = list(settled(run, "chat", _ENDPOINT))
+        count = len(replies)
+        paths, inputs, process, document = _invocation(invocation, calls=count, status="finished")
+        decision = replies[-1][2]["choices"][0]
+        receipt = run / "environment-workbench/000001.json"
+        episode = _read(receipt)
+        expected_error = json.dumps({"error": episode["tool_error"]}) + "\n"
+        results = [row["result"].get("structuredContent") or {} for row in document["messages"]
+                   if row.get("type") == "tool_execution_end"]
+        rejected = [result for result in results if result.get("output") == expected_error
+                    and result.get("truncated") is False and result.get("exit_code") == 0]
+        _require(
+            invocation.name == "source-000001"
+            and [row[0] for row in replies] == [f"{invocation.name}-{i:04d}" for i in range(1, count + 1)]
+            and not process.get("wire_errors") and not infrastructure_issues(document)
+            and decision["finish_reason"] == "stop" and document["output"].strip()
+            and decision["message"]["content"] == document["output"]
+            and document["messages"][-1] == {"type": "agent_settled", "aborted": False}
+            and inputs["original_prompt"] == task.question and episode["task_id"] == task.task_id
+            and inputs["snapshot_id"] == episode["snapshot_id"] == self.failure["snapshot_id"]
+            and episode["runtime"] == inputs["environment"] and episode["runtime"]["report_remaining_calls"]
+            and episode["status"] == "failed" and episode["tool_error"] == "WorkBench tool call limit exceeded"
+            and len(episode["tools"]) == self.failure["tool_limit"] and bool(rejected),
+            "WorkBench budget stop lacks a finished answer and native rejected-operation receipts",
+        )
+        grade, _ = _replay_native_state(saved, task, episode)
+        event = {"type": "WorkBenchVerifier", "task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
+                 "data_checksum": task.metadata["data_checksum"], "snapshot_id": inputs["snapshot_id"],
+                 "revision": episode["runtime"]["revision"], "ground_truth_version": "v2", **grade}
+        boundary = {"type": "WorkBenchToolLimit", "allowed_calls": len(episode["tools"]),
+                    "rejected_calls": len(rejected), "grading": "independent_state_before_rejected_calls"}
+        record = {key: value for key, value in document.items() if key != "task"}
+        record["messages"] = (*document["messages"], *episode["tools"], boundary, event)
+        row, = self.archive.benchmark.grade((native_adapter.records.decode(record, task=task),))
+        _require(row.metrics == grade["metrics"], "WorkBench budget-limited score did not reproduce")
+        self.archive.ready.append((inputs["snapshot_id"], task, row))
+        self.archive.proofs.append({"task_id": task.task_id, "scores": dict(row.metrics), "tool_limit": boundary,
+                                    "source": str(run),
+                                    "witnesses": {str(p.relative_to(run)): digest(p) for p in (*paths, receipt)}})
+        self.spent += settled_spend(run, count)
+        self.usage["requests"] += count
+        self.usage["input_tokens"] += ledger["accounted_input"]
+        self.usage["output_tokens"] += ledger["accounted_output"]
+        self.retried, self.history = True, run
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.retried:
+                _require(task == self.retry_task and agent.snapshot.id == self.failure["snapshot_id"],
+                         "WorkBench continuation changed the interrupted task or snapshot")
+            result = await runtime(agent, task)
+            self.retried = True
+            return result
+
+        return self.archive.bind(run)
+
+    def verify_history(self, trust):
+        original = _read(self.history / "trust/events.json")
+        current = _read(trust / "events.json")
+        _require(self.retried and not self.archive.ready and current[:len(original)] == original,
+                 "WorkBench evolution did not reuse the original native history")
+        write_json(trust / "continued-workbench-limit.json", {
+            "source": str(self.source), "reused_episodes": self.archive.proofs,
+            "interrupted_episode": self.failure, "model_calls_in_replay": 0,
+            "report_remaining_calls": True,
+        })
 
 
 class WorkBenchAnalysisPrefix(InvocationPrefix):

@@ -82,6 +82,14 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_source import WorkBenchSourcePrefix
 
         return WorkBenchSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("workbench_tool_limit_prefix") is True:
+        from .workbench_source import WorkBenchToolLimitPrefix
+
+        return WorkBenchToolLimitPrefix(binding, recipe, image, upstream)
+    if binding.get("finance_submission_prefix") is True:
+        from .finance_source import FinanceSubmissionPrefix
+
+        return FinanceSubmissionPrefix(binding, recipe, image, upstream)
     if binding.get("travelplanner_source_prefix") is True:
         from .travelplanner_source import TravelPlannerSourcePrefix
 
