@@ -11,7 +11,7 @@ from trustrsi.evidence.provider_receipts import settled
 from trustrsi.evidence.worker_path import SkillPathFeedback
 from trustrsi.provider import write_json
 
-from .runtime.pi_replay import normalize_pi_request, replay_pi_reply
+from .runtime.pi_replay import normalize_pi_request, replay_pi_reply, sealed_pi_tool_tail
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -169,6 +169,7 @@ class AimePiLaterTurnLimit:
     """Complete the sealed math conversation after two finished source invocations."""
 
     invocation = "source-000003"
+    archived_turn_limit = 32
     _LEDGER_PHASES = {
         "darwinx": {"source-000001": 13, "source-000002": 1, "worker-000001": 23},
         "skillopt": {"source-000001": 2, "source-000002": 4},
@@ -212,22 +213,8 @@ class AimePiLaterTurnLimit:
             or any(row[2]["choices"][0]["finish_reason"] != "tool_calls" for row in recent)
         ):
             raise ValueError("The original Pi tool-limited transcript is incomplete")
-        last_turn = next(row for row in reversed(doc["messages"]) if row.get("type") == "turn_end")
-        (choice,) = recent[-1][2]["choices"]
-        assistant = choice["message"]
-        results = last_turn["toolResults"]
-        if (
-            last_turn["message"]["responseId"] != recent[-1][2]["id"]
-            or [tool["id"] for tool in assistant["tool_calls"]] != [out["toolCallId"] for out in results]
-            or any(out["role"] != "toolResult" or len(out["content"]) != 1
-                   or out["content"][0].get("type") != "text" for out in results)
-        ):
-            raise ValueError("The final official Pi tool response and native tool result do not agree")
-        tool_messages = [{"role": "tool", "tool_call_id": out["toolCallId"], "content": out["content"][0]["text"]}
-                         for out in results]
         self.first, self.last = recent[0][1], recent[-1][1]
-        self.tail = [{"role": "assistant", "content": assistant["content"], "tool_calls": assistant["tool_calls"]},
-                     *tool_messages]
+        self.tail = sealed_pi_tool_tail(doc, recent[-1][2])
         self.prior = _PriorInvocations(run, counts, self.cpu_limit, expected=set(phases),
                                        interrupted=self.invocation, turn_change=(32, 40))
         self.source = run
@@ -252,9 +239,12 @@ class AimePiLaterTurnLimit:
 
     def bind(self, directory, payload, invoke):
         config = dict(payload["config"])
-        if config.pop("_trust_process_cpu_seconds", None) != self.cpu_limit or config["max_turns"] != 40:
+        cpu_key = "_trust_process_cpu_seconds"
+        if config.get(cpu_key) != self.cpu_limit or config["max_turns"] != 40:
             raise ValueError("Expected the bounded continuation limits")
-        config.update(source_dir=self.inputs["config"]["source_dir"], max_turns=32)
+        if cpu_key not in self.inputs["config"]:
+            del config[cpu_key]
+        config.update(source_dir=self.inputs["config"]["source_dir"], max_turns=self.archived_turn_limit)
         if self.prior.pending or {**payload, "config": config} != self.inputs:
             raise ValueError("Finish the original source and worker phases before reopening the sealed answer")
 
@@ -266,7 +256,7 @@ class AimePiLaterTurnLimit:
                     or normalize_pi_request(actual) != normalize_pi_request(self.first)):
                 raise ValueError("The resumed native Pi math task or snapshot changed")
             self.used = True
-            resumed = f"{self.invocation}-0033"
+            resumed = f"{self.invocation}-{len(self.archived) + 1:04d}"
             write_json(directory / "continued-aime-pi-later-limit.json", {
                 "source": str(self.source), "first_missing_request": resumed, "native_first_request": request_id,
                 "prior_tool_requests": self.archived, "sealed_native_tool_result": self.native_result_sha256,
@@ -338,3 +328,78 @@ class AimePiSkillPathContinuation:
         return replace(budget, requests=budget.requests - self.request_count,
                        input_tokens=budget.input_tokens - self.input_tokens,
                        output_tokens=budget.output_tokens - self.output_tokens)
+
+
+class AimePiSecondTurnLimit(AimePiLaterTurnLimit):
+    """Retain DarwinX's completed first continuation and resume its later candidate."""
+
+    invocation = "source-000005"
+    archived_turn_limit = 40
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        status = _read(run / "status.json")
+        if (
+            set(binding) != {"directory", "manifest_sha256", "aime_pi_second_limit"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "darwinx", "pi")
+            or not old["first_source_call"].get("aime_pi_later_limit")
+            or old["formal_data_used"] or old["runs_formal_eval"] or old["scope"] != "development_only"
+            or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
+            or (run / "trust/selection.json").exists() or status["status"] != "failed"
+            or status["error"] != "Native trajectory failed: Pi reached max_turns"
+            or any(old.get(key) != value for key, value in recipe.items() if key != "first_source_call")
+        ):
+            raise ValueError("Expected the same sealed DarwinX recipe interrupted after the first continuation")
+        previous = AimePiLaterTurnLimit(old["first_source_call"], recipe, image, upstream)
+        self.prior = previous.prior
+        self.cpu_limit = previous.cpu_limit
+        folders = run / "invocations"
+        for name, hashes in self.prior.pending.items():
+            witness = _read(folders / name / "reused.json")
+            if witness["hashes"] != hashes or Path(witness["source"]).resolve() != self.prior.original_location(name)[1]:
+                raise ValueError(f"The intermediate run changed the archived DarwinX invocation {name}")
+        receipts = list(settled(run, "chat", _CHAT))
+        original, *later = receipts
+        witness = _read(folders / previous.invocation / "continued-aime-pi-later-limit.json")
+        if (original[:2] != (f"{previous.invocation}-0033", previous.answer_request())
+                or witness["prior_tool_requests"] != previous.archived
+                or witness["sealed_native_tool_result"] != previous.native_result_sha256
+                or witness["first_missing_request"] != original[0]):
+            raise ValueError("The previous DarwinX continuation did not answer its sealed source")
+        if [r[0] for r in later] != [
+            "source-000004-0001", "source-000004-0002",
+            *(f"{self.invocation}-{i:04d}" for i in range(1, 41)),
+        ]:
+            raise ValueError("Unexpected native call sequence after continuing DarwinX")
+        for name, calls in ((previous.invocation, [original]), ("source-000004", later[:2])):
+            folder = folders / name
+            inputs, process, result = (_read(folder / n) for n in ("input.json", "process.json", "result.json"))
+            choice, = calls[-1][2]["choices"]
+            if (signature(inputs) != result["input_sha256"] or process["returncode"] or process["wire_errors"]
+                    or result["document"]["status"] != "finished" or process["inference_calls"] != len(calls)
+                    or choice["finish_reason"] != "stop"
+                    or result["document"]["output"].strip() != choice["message"]["content"].strip()):
+                raise ValueError(f"Expected a settled DarwinX source outcome for {name}")
+            self.prior.extra[name] = run
+            self.prior.pending[name] = {n: digest(folder / n) for n in ("input.json", "process.json", "result.json")}
+        self.prior.history = run
+        folder = folders / self.invocation
+        self.inputs, process, result = (_read(folder / n) for n in ("input.json", "process.json", "result.json"))
+        tools = later[2:]
+        if (signature(self.inputs) != result["input_sha256"] or process["returncode"] or process["wire_errors"]
+                or process["inference_calls"] != 40 or result["document"]["error_message"] != "Pi reached max_turns"
+                or any(r[2]["choices"][0]["finish_reason"] != "tool_calls" for r in tools)):
+            raise ValueError("Missing the second interrupted DarwinX tool conversation")
+        self.source = run
+        self.first, self.last = tools[0][1], tools[-1][1]
+        self.tail = sealed_pi_tool_tail(result["document"], tools[-1][2])
+        self.archived = [{"call_id": row[0], "sha256": row[5]} for row in tools]
+        self.native_result_sha256 = digest(folder / "result.json")
+        self.request_count = previous.request_count + len(receipts)
+        self.input_tokens = previous.input_tokens + sum(row[3] for row in receipts)
+        self.output_tokens = previous.output_tokens + sum(row[4] for row in receipts)
+        self.spent = previous.spent + settled_spend(run, len(receipts))
+        self.used = False

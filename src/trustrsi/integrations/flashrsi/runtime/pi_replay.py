@@ -60,3 +60,22 @@ def replay_pi_reply(reply, previous, current):
     for choice in result["choices"]:
         choice["message"] = relocate_arguments(choice["message"], aliases)
     return result
+
+
+def sealed_pi_tool_tail(document, response):
+    """Read the final settled tool turn from both native and provider records."""
+    turn = next(row for row in reversed(document["messages"]) if row.get("type") == "turn_end")
+    choice, = response["choices"]
+    assistant, results = choice["message"], turn["toolResults"]
+    if (
+        choice["finish_reason"] != "tool_calls" or turn["message"]["responseId"] != response["id"]
+        or [call["id"] for call in assistant["tool_calls"]] != [row["toolCallId"] for row in results]
+        or any(row["role"] != "toolResult" or len(row["content"]) != 1
+               or row["content"][0].get("type") != "text" for row in results)
+    ):
+        raise ValueError("The original Pi tool response and native tool result do not agree")
+    return [
+        {"role": "assistant", "content": assistant["content"], "tool_calls": assistant["tool_calls"]},
+        *({"role": "tool", "tool_call_id": row["toolCallId"], "content": row["content"][0]["text"]}
+          for row in results),
+    ]

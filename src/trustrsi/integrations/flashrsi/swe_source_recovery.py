@@ -9,9 +9,10 @@ from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_invalid_chat_reply
+from trustrsi.evidence.source_call_prior import CompletedChatSource
 from trustrsi.provider import write_json
 
-from .runtime.pi_replay import normalize_pi_request
+from .runtime.pi_replay import normalize_pi_request, sealed_pi_tool_tail
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -207,5 +208,96 @@ class SwePiFinalReply:
                 "native_first_request": request_id, "reused_context": "sealed_tool_results",
             })
             return invoke(protocol, self._final_body(), request_id=self.interrupted)
+
+        return finish
+
+
+class _SweTurnPrefix(CompletedChatSource):
+    def take(self, output, payload):
+        if output.name in self.pending:
+            if payload["config"]["max_turns"] != 24:
+                raise ValueError("Expected the declared Pi continuation turn limit")
+            payload = {**payload, "config": {**payload["config"], "max_turns": 16}}
+        return super().take(output, payload)
+
+
+class SwePiTurnLimit:
+    """Resume GEPA's final selection rollout while keeping completed native evaluations."""
+
+    invocation = "source-000011"
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.source = run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        status = _read(run / "status.json")
+        target = old["target"]
+        if (
+            set(binding) != {"directory", "manifest_sha256", "swe_pi_turn_limit"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("evoagentbench-software-subset", "gepa", "pi")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
+            or old["environments"] != [{"name": "swe-sympy-localized"}] or old["worker"]["type"] != "llm"
+            or old.get("first_source_call") or (run / "trust/selection.json").exists()
+            or status.get("status") != "failed" or status.get("error") != "Native trajectory failed: Pi reached max_turns"
+            or target["max_turns"] != 16 or recipe["target"] != {**target, "max_turns": 24}
+            or any(old.get(k) != v for k, v in recipe.items() if k not in ("first_source_call", "target"))
+        ):
+            raise ValueError("Expected the original SWE selection recipe stopped by the Pi turn limit")
+        parents = sorted((run / "invocations").iterdir())
+        if [p.name for p in parents] != [f"source-{i:06d}" for i in range(1, 12)]:
+            raise ValueError("Incomplete native SWE candidate evaluations")
+        candidate = parents.pop()
+        self.prior = _SweTurnPrefix(run, parents, self.invocation, None)
+        self.inputs, process, result = (_read(candidate / n) for n in ("input.json", "process.json", "result.json"))
+        receipts = list(settled(run, "chat", _CHAT))
+        tools = [row for row in receipts if row[0].startswith(self.invocation + "-")]
+        if (
+            process["returncode"] or process["wire_errors"] or process["inference_calls"] != 16
+            or signature(self.inputs) != result["input_sha256"]
+            or result["document"]["error_message"] != "Pi reached max_turns"
+            or [row[0] for row in tools] != [f"{self.invocation}-{i:04d}" for i in range(1, 17)]
+            or any(row[2]["choices"][0]["finish_reason"] != "tool_calls" for row in tools)
+            or list(self.prior.worker_calls) != [f"text-worker-{i:08d}" for i in range(1, 5)]
+        ):
+            raise ValueError("Expected all 16 previously settled SWE tool calls and four editor replies")
+        self.first, self.last = tools[0][1], tools[-1][1]
+        self.tail = sealed_pi_tool_tail(result["document"], tools[-1][2])
+        self.seal = {"source": str(run), "native_result_sha256": digest(candidate / "result.json"),
+                     "archived_requests": [{"call": row[0], "sha256": row[5]} for row in tools]}
+        self.request_count = len(receipts)
+        self.input_tokens = sum(row[3] for row in receipts)
+        self.output_tokens = sum(row[4] for row in receipts)
+        self.spent = settled_spend(run, self.request_count)
+        self.used = False
+
+    def remaining_budget(self, budget):
+        return replace(budget, requests=budget.requests - self.request_count,
+                       input_tokens=budget.input_tokens - self.input_tokens,
+                       output_tokens=budget.output_tokens - self.output_tokens)
+
+    def bind(self, directory, payload, invoke):
+        config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"], "max_turns": 16}
+        if payload["config"]["max_turns"] != 24 or {**payload, "config": config} != self.inputs:
+            raise ValueError("The resumed SWE selection invocation differs from its archived task and candidate")
+
+        def finish(protocol, body, request_id=None):
+            actual = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if "max_completion_tokens" in actual:
+                actual["max_tokens"] = actual.pop("max_completion_tokens")
+            if (
+                self.used or protocol != "chat" or request_id != f"{self.invocation}-0001"
+                or normalize_pi_request(actual) != normalize_pi_request(self.first)
+            ):
+                raise ValueError("The candidate request does not match its original SWE invocation")
+            self.used = True
+            resumed = f"{self.invocation}-0017"
+            messages = [*self.last["messages"], *self.tail, {"role": "user", "content": _FINAL_INSTRUCTION}]
+            write_json(directory / "continued-swe-pi-limit.json", {
+                **self.seal, "native_first_request": request_id, "first_missing_request": resumed,
+            })
+            return invoke(protocol, {**self.last, "messages": messages, "tool_choice": "none"}, request_id=resumed)
 
         return finish

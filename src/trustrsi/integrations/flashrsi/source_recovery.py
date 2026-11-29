@@ -3,6 +3,10 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("aime_pi_second_limit") is True:
+        from .aime_pi_deadline import AimePiSecondTurnLimit
+
+        return AimePiSecondTurnLimit(binding, recipe, image, upstream)
     if binding.get("aime_pi_skill_path") is True:
         from .aime_pi_deadline import AimePiSkillPathContinuation
 
@@ -15,6 +19,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .swe_source_recovery import SwePiFinalReply
 
         return SwePiFinalReply(binding, recipe, image, upstream)
+    if binding.get("swe_pi_turn_limit") is True:
+        from .swe_source_recovery import SwePiTurnLimit
+
+        return SwePiTurnLimit(binding, recipe, image, upstream)
     if binding.get("aime_pi_cpu_deadline") is True:
         from .aime_pi_deadline import AimePiDeadlineSource
 
