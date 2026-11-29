@@ -32,7 +32,7 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为上述原生技能组件限制。MuSiQue、AIME、BBEH、SuperGPQA、MATH、NQ、TriviaQA和2Wiki继续按固定开发配方扩展。逐格状态、原始失败与后续补跑见[全组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。下面各行说明组件的使用条件，早期列举的方法不代表全部当前覆盖。
 
 - 二元标签指标不能用于金融连续收益、GDPVal连续rubric分或F1。得分差可以跨这些任务复用，但必须沿用各自的原生判分及方向。
-- 以 EvoPath 金融子集为源任务时，RRSI 预检返回 `invalid`。RRSI 的原生选版要求主分在 `[0, 1]`，金融 `episode_score` 可为负。七种 Harness 共享这一评分约束，冻结效用审计仍可沿用原始分数。
+- 新运行将 EvoPath 金融子集用作源任务时，RRSI 和 DarwinX 的预检返回 `invalid`。两种原生优化器都要求逐题主分在 `[0, 1]`，而金融 `episode_score` 可为负。七种 Harness 共用预检规则。已完成的小跑仍按封存回执展示，冻结效用审计仍使用原生分数。
 - 作者只公开train/test时，可通过`source.source_roles`把**作者训练侧**分成训练和选版两组；`SourceDevelopmentSplit`要求两组不重叠、覆盖所声明源题池，拒绝从测试侧挪题。
 - `livecode-stdin-runtime`为原生Harness补独立代码执行；`evopath-policy-runtime`为已有的金融固定策略任务补原生Agent循环。缺数据/环境属于待适配，不是自动判为不适用。
 - PACE/SAGE/SGM/REUSE/TRUST只选`t1-*`被动指标；不调用主动gate。没有实际晋级回执就报告缺证据或无定义，不制造选中版本。

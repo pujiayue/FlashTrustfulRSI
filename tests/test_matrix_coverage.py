@@ -2,13 +2,22 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
-    def test_signed_finance_score_only_excludes_rrsi_source(self):
-        inventory = {'algorithms': ['ace', 'rrsi'], 'benchmarks': ['hotpotqa'], 'harnesses': ['pi', 'hermes']}
+    def test_signed_finance_defaults_exclude_optimizers_that_require_unit_scores(self):
+        inventory = {'algorithms': ['ace', 'rrsi', 'darwinx'], 'benchmarks': ['hotpotqa'],
+                     'harnesses': ['pi', 'hermes']}
         cells = grid(inventory, [], extra_benchmarks=['evopath-finance-subset'])
         exclusions = [x for x in cells if x['status'] == 'not_applicable_source_score']
         self.assertEqual({(x['algorithm'], x['benchmark'], x['harness']) for x in exclusions},
-                         {('rrsi', 'evopath-finance-subset', 'pi'), ('rrsi', 'evopath-finance-subset', 'hermes')})
+                         {(method, 'evopath-finance-subset', harness)
+                          for method in ('rrsi', 'darwinx') for harness in ('pi', 'hermes')})
         self.assertTrue(all('signed episode_score' in x['source_incompatibility'] for x in exclusions))
+        observed = {'algorithm': 'darwinx', 'harness': 'pi', 'source_benchmark': 'evopath-finance-subset',
+                    'audit_benchmarks': ['evopath-finance-subset'], 'batch': 'wave', 'job_id': 'darwinx-pi',
+                    'state': {'status': 'completed'}, 'online_verified': True}
+        completed = grid(inventory, [observed], extra_benchmarks=['evopath-finance-subset'])
+        cell, = [x for x in completed if x['algorithm'] == 'darwinx' and x['harness'] == 'pi'
+                 and x['benchmark'] == 'evopath-finance-subset']
+        self.assertEqual(cell['status'], 'source_recipe_completed')
 
     def test_corrected_preflight_remains_waiting_until_its_first_online_run(self):
         inventory = {'algorithms': ['ace'], 'benchmarks': ['widesearch'], 'harnesses': ['pi']}

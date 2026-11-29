@@ -105,8 +105,10 @@ def known_nonbinary(benchmark, metric):
 
 def source_score_incompatibility(algorithm, benchmark, metric=None):
     """Identify stock source-score contracts incompatible with this optimizer."""
-    if (algorithm, benchmark) == ('rrsi', 'evopath-finance-subset') and metric in (None, 'episode_score'):
-        return 'RRSI requires primary scores in [0, 1]; the EvoPath finance source uses signed episode_score'
+    if benchmark == 'evopath-finance-subset' and metric in (None, 'episode_score'):
+        optimizer = {'rrsi': 'RRSI', 'darwinx': 'DarwinX'}.get(algorithm)
+        if optimizer is not None:
+            return f'{optimizer} requires primary scores in [0, 1]; the EvoPath finance source uses signed episode_score'
     return None
 
 
