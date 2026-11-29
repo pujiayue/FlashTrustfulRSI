@@ -29,7 +29,7 @@ def task_tool_config(config, environment, native_tools):
     return configured
 
 
-def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role, prefix=None):
+def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role, prefix=None, source_gate=None):
     from flashrsi.core import Trajectory
     from trustrsi.integrations.flashrsi.runtime import prompt_with_tool_contract
 
@@ -79,6 +79,11 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role, pr
             cached = prefix.take(output, payload)
             if cached is not None:
                 return checked_trajectory(instance, cached)
+        continuation = prefix.tails.get(ident) if prefix is not None else None
+        timeout = instance.config.get('timeout', 300)
+        if source_gate is not None and continuation is None:
+            source_gate.wait_for_resume(timeout)
+        transport = continuation.transport(provider, output) if continuation is not None else provider
         write_json(output/'input.json',payload)
         with tempfile.TemporaryDirectory(prefix='ftrsi-claude-') as tmp:
             root = Path(tmp)
@@ -99,17 +104,23 @@ def bind_claude_code(agent, *, image, provider, artifact_dir, upstream, role, pr
             write_json(bundle/'request.json',request)
             for path in [bundle,*bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode&0o111 else 0o644)
-            with AnthropicSocket(root/'model.sock',provider,ident,
-                                 tool_handler=environment.call if environment is not None else None) as wire:
-                sandbox = NativeSandbox(image=image,model_socket=wire.path)
-                result = sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-claude-'+ident,
-                                             workdir=bundle,timeout=instance.config.get('timeout',300))
+            try:
+                with AnthropicSocket(root/'model.sock',transport,ident,
+                                     tool_handler=environment.call if environment is not None else None) as wire:
+                    sandbox = NativeSandbox(image=image,model_socket=wire.path)
+                    result = sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-claude-'+ident,
+                                                 workdir=bundle,timeout=timeout)
+            finally:
+                if continuation is not None:
+                    continuation.ready.set()
             write_json(output/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'inference_calls':wire.calls})
         if result.returncode:
             raise RuntimeError('Native ClaudeCode container failed: '+result.stderr[-1500:])
         document = json.loads(result.stdout)
         write_json(output/'result.json',{'input_sha256':sha256(json.dumps(payload,sort_keys=True,default=dict).encode()).hexdigest(),
                                          'document':document})
+        if continuation is not None and len(continuation.restored) != len(continuation.expected):
+            raise ValueError('Claude source continuation did not consume every settled turn')
         return checked_trajectory(instance, document)
 
     async def run(instance,prompt,working_dir=None):

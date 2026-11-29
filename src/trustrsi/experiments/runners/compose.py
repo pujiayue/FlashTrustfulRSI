@@ -255,6 +255,10 @@ async def execute(args):
         worker_provider = worker_prefix.worker_transport(provider) if worker_prefix else provider
         if getattr(prefix,'path_feedback',None):
             worker_provider = prefix.path_feedback.transport(provider)
+        source_gate = None
+        if getattr(prefix, 'archived_claude_source', False) and prefix.tails:
+            source_gate, = prefix.tails.values()
+            worker_provider = source_gate.guard_worker(worker_provider, spec.get('target', {}).get('timeout', 300))
         wire = SearchQAFlashTransport(worker_provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
@@ -269,7 +273,8 @@ async def execute(args):
             if spec['harness'] == 'claude_code':
                 agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
-                    prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None)
+                    prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None,
+                    source_gate=source_gate)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,

@@ -190,7 +190,9 @@ class InvocationPrefix:
             expected_algorithm = "rrsi" if rrsi_digest else "modular_rsi"
             if (
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
-                or archived_source is not None or binding.get("extension")
+                or archived_source is not None
+                or (binding.get("extension") and not (
+                    self.archived_claude_source and binding["extension"].get("claude_background_notice")))
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
                 or final_only or (rule == "extra_review_assessment" and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)

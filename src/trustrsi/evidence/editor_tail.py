@@ -340,6 +340,19 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
     auxiliary = archived_source.extend(run, recipe, calls, extension) if archived_source is not None else ()
+    background = extension.get('claude_background_notice')
+    if background:
+        from .claude_source import ClaudeBackgroundTail, source_messages
+
+        if (not prefix.archived_claude_source or preceding is not None or archived_source is not None
+                or background['invocation'] != max(path.name for path in (run/'invocations').glob('source-*'))):
+            raise ValueError('Expected a single terminal Claude source interruption')
+        counts = {}
+        auxiliary = source_messages(run, counts)
+        if counts.keys() & calls.keys():
+            raise ValueError('Claude sources must use the isolated Messages ledger')
+        for name, count in counts.items():
+            calls[name] = ['success'] * count
     inherited = set()
     original_names = set(prefix.pending)
     for p in sorted((run / "invocations").iterdir()):
@@ -416,7 +429,11 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             raise ValueError("Duplicate or unbilled intermediate invocation")
         proc = json.loads((p / "process.json").read_bytes())
         states = calls.pop(p.name)
-        if proc["returncode"] or proc["inference_calls"] != len(states):
+        if background and p.name == background['invocation']:
+            doc = json.loads((p/'result.json').read_bytes())['document']
+            turns = [row for row in auxiliary if row[0].rsplit('-', 1)[0] == p.name]
+            prefix.tails[p.name] = ClaudeBackgroundTail(run, p.name, turns, proc, doc, background)
+        elif proc["returncode"] or proc["inference_calls"] != len(states):
             raise ValueError("Incomplete intermediate invocation")
         if set(states) != {"success"}:
             if prefix.tails or not p.name.startswith("worker-"):
