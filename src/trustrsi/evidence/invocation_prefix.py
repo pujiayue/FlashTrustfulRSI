@@ -103,7 +103,10 @@ class InvocationPrefix:
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None) or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
-        if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.archived_claude_source) and (
+        bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
+            old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
+        if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest
+                or self.archived_claude_source or bfcl_digest) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -159,6 +162,9 @@ class InvocationPrefix:
             if role not in ("source", "worker") or number != f"{grouped[role]:06d}":
                 raise ValueError("Unexpected or incomplete invocation sequence")
             proc = json.loads((path / "process.json").read_bytes())
+            if bfcl_digest and role == 'source':
+                archived_source.confirm_paid_invocation(path, proc, calls.pop(path.name, 0))
+                continue
             if (
                 proc["returncode"]
                 or proc.get("wire_errors")

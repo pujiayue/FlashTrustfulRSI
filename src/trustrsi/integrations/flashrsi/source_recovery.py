@@ -36,6 +36,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_receipts import BFCLFirstEpisodePrefix
 
         return BFCLFirstEpisodePrefix(binding, recipe, image, upstream)
+    if binding.get("bfcl_digest_prefix") is True:
+        from .bfcl_digest import BFCLDigestPrefix
+
+        return BFCLDigestPrefix(binding, recipe, image, upstream)
     if binding.get("banking_source_prefix") is True:
         from .tau_bank_source import BankingSourcePrefix
 

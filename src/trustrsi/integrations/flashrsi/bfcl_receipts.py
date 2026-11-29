@@ -27,12 +27,12 @@ def _require(condition, message):
         raise ValueError(message)
 
 
-def _is_tool_rejection(content):
+def _observed_tool_rejections(content):
     # Hermes places console output in a JSON string, so the nested RPC body
     # can have escaped quotes. The original tool call identity remains exact.
     text = str(content).replace(r"\"", '"')
-    return bool(
-        re.search(
+    return len(
+        re.findall(
             r'\{\s*"error"\s*:\s*\{\s*"message"\s*:\s*"ValueError"\s*,\s*'
             r'"type"\s*:\s*"ftrsi_inference_error"\s*\}\s*\}',
             text,
@@ -47,18 +47,40 @@ def _verify_rejected_tools(errors, calls):
         errors_on_turn = [e for e in errors if e["calls"] == turn]
         reply = calls[turn - 1][2]["choices"][0]["message"]
         tool_ids = {tool["id"] for tool in reply.get("tool_calls", ())}
-        observed = [
-            msg
+        observed = sum(
+            _observed_tool_rejections(msg.get("content", ""))
             for msg in calls[turn][1]["messages"]
             if msg.get("role") == "tool"
             and msg.get("tool_call_id") in tool_ids
-            and _is_tool_rejection(msg.get("content", ""))
-        ]
+        )
         _require(
-            len(observed) == len(errors_on_turn)
+            observed == len(errors_on_turn)
             and all(e["error_type"] == "ValueError" for e in errors_on_turn),
             "Unverified BFCL runtime error in retained episode",
         )
+
+
+def replay_simulator(benchmark, task, config, archive, inputs):
+    """Independently regrade the archived single-agent tool operations."""
+    with TemporaryDirectory(prefix="trustrsi-bfcl-replay-") as temporary:
+        work = Path(temporary)
+        runtime = BFCLEnvironment(SimpleNamespace(
+            directory=work, config=config, native_benchmarks=(benchmark,)))
+        runtime.prepare((task,))
+        _require(runtime.identity == archive["runtime"] == inputs["environment"],
+                 "BFCL simulator implementation or bounds differ")
+        simulator = runtime._start(task, work)
+        try:
+            prompt = "First user turn:\n" + json.dumps(simulator.initial["messages"], ensure_ascii=False)
+            _require(prompt == inputs.get("original_prompt", inputs["prompt"]), "BFCL first turn changed")
+            tools = BFCLTools(simulator, runtime.identity)
+            for item in archive["tools"]:
+                _require(tools.call(item["request"]) == item["response"], "BFCL tool replay differed")
+            _require(tools.records == archive["tools"]
+                     and simulator.request({"operation": "grade"}) == archive["native"],
+                     "BFCL official grade did not reproduce")
+        finally:
+            simulator.close()
 
 
 class BFCLFirstEpisodePrefix:
@@ -149,7 +171,7 @@ class BFCLFirstEpisodePrefix:
             "Retained BFCL target does not match its official requests or task",
         )
         _verify_rejected_tools(proc["wire_errors"], target_calls)
-        self.replay_simulator(benchmark, environment, archive, inputs)
+        replay_simulator(benchmark, self.task, environment, archive, inputs)
         from flashrsi.core.agent import _config_record
 
         configuration = {
@@ -183,42 +205,6 @@ class BFCLFirstEpisodePrefix:
                 str(path.relative_to(source)): digest(path) for path in files
             },
         }
-
-    def replay_simulator(self, benchmark, config, archive, inputs):
-        with TemporaryDirectory(prefix="trustrsi-bfcl-replay-") as temporary:
-            work = Path(temporary)
-            runtime = BFCLEnvironment(
-                SimpleNamespace(
-                    directory=work, config=config, native_benchmarks=(benchmark,)
-                )
-            )
-            runtime.prepare((self.task,))
-            _require(
-                runtime.identity == archive["runtime"] == inputs["environment"],
-                "BFCL simulator implementation or bounds differ",
-            )
-            simulator = runtime._start(self.task, work)
-            try:
-                prompt = "First user turn:\n" + json.dumps(
-                    simulator.initial["messages"], ensure_ascii=False
-                )
-                _require(
-                    prompt == inputs.get("original_prompt", inputs["prompt"]),
-                    "BFCL first turn changed",
-                )
-                tools = BFCLTools(simulator, runtime.identity)
-                for item in archive["tools"]:
-                    _require(
-                        tools.call(item["request"]) == item["response"],
-                        "BFCL tool replay differed",
-                    )
-                _require(
-                    tools.records == archive["tools"]
-                    and simulator.request({"operation": "grade"}) == archive["native"],
-                    "BFCL official grade did not reproduce",
-                )
-            finally:
-                simulator.close()
 
     def remaining_budget(self, budget):
         return replace(

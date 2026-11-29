@@ -1,10 +1,35 @@
 import json
+import importlib.util
+import re
 import unittest
 
+from trustrsi.integrations.flashrsi.bfcl_digest import compact_verified_quote
 from trustrsi.integrations.flashrsi.bfcl_receipts import _verify_rejected_tools
 
 
 class BFCLReceiptTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'Native FlashRSI is required')
+    def test_verified_argument_quote_requires_the_original_tool_and_value(self):
+        arguments = {'amount': 19}
+        trace = {'task_id': 'task1', 'trajectory': {'messages': [
+            {'request': {'name': 'bfcl_call', 'arguments': {'function_name': 'submit', 'arguments': arguments}}},
+            {'content': 'Observed wire value: {"amount":19}'},
+        ]}}
+        value = {'task_id': 'task1', 'lens': 'failure', 'evidence': [
+            {'where': 'messages[0].request.arguments.arguments (bfcl_call submit)', 'quote': '{"amount": 19}'},
+        ]}
+        prompt = 'Task: task1; lens: failure; follow-up questions: []'
+        objection = re.fullmatch(r'rejected (\d+)', 'rejected 0')
+
+        def render_quote():
+            return '<DIGEST>' + json.dumps(value) + '</DIGEST>'
+
+        revised = compact_verified_quote(render_quote(), trace, prompt, objection)
+        self.assertEqual(json.loads(revised[8:-9])['evidence'][0]['quote'], '{"amount":19}')
+        value['evidence'][0]['quote'] = '{"amount": 8}'
+        with self.assertRaisesRegex(ValueError, 'witnessed tool arguments'):
+            compact_verified_quote(render_quote(), trace, prompt, objection)
+
     def test_only_observed_tool_errors_can_be_reused(self):
         failure = json.dumps(
             {"error": {"message": "ValueError", "type": "ftrsi_inference_error"}}
@@ -27,6 +52,12 @@ class BFCLReceiptTests(unittest.TestCase):
             with self.subTest(content=content):
                 observation["content"] = content
                 _verify_rejected_tools(errors, calls)
+
+        observation["content"] = failure + "\n" + failure
+        _verify_rejected_tools(errors * 2, calls)
+        with self.assertRaisesRegex(ValueError, "Unverified BFCL runtime error"):
+            _verify_rejected_tools(errors, calls)
+        observation["content"] = failure
 
         for replacement in (
             {"tool_call_id": "other-tool"},
