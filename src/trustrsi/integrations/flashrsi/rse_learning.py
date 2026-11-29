@@ -1,0 +1,186 @@
+"""Replay native workbook observations into a matched development learning study."""
+
+from collections import deque
+from contextlib import closing
+from dataclasses import replace
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from trustrsi.benchmarks.spreadsheet_grading import recalc
+from trustrsi.evidence.invocation_prefix import signature
+from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled
+from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.provider import write_json
+
+from .rse_receipts import RSEWorkbookSourcePrefix
+from .rse_workbooks import RSEWorkbookEnvironment
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def learning_view(answer, records):
+    """Show the learner complete successful reads made before any workbook edit."""
+    observations = []
+    for record in records:
+        if record["name"] == "workbook_edit":
+            break
+        if record["name"] not in ("workbook_sheets", "workbook_read") or "error" in record["result"]:
+            continue
+        observations.append({key: record[key] for key in ("name", "arguments", "result")})
+        if len(json.dumps(observations, ensure_ascii=False)) > 4096:
+            observations.pop()
+            break
+    if not observations:
+        raise ValueError("No recorded read-only workbook observations are available for learning")
+    return json.dumps({"actor_answer": answer, "observed_workbook_reads": observations},
+                      ensure_ascii=False, sort_keys=True), observations
+
+
+class RSEWorkbookLearningPrefix:
+    """Reuse the original baseline and training actor, then generate new learner replies."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.source = run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = read(manifest)
+        if (
+            set(binding) != {"directory", "manifest_sha256", "rse_learning_evidence_prefix"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("rse-spreadsheetbench-verified", "ace", "miniagent")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
+            or old["source"]["conditions"] not in ({}, {"train": "clean"}, {"train": "N-Evid"})
+            or read(run / "status.json")["status"] != "completed"
+            or any(old.get(k) != v for k, v in recipe.items() if k != "invocation_prefix")
+        ):
+            raise ValueError("Expected a completed paired workbook run with an unchanged recipe")
+        self.condition = old["source"]["conditions"].get("train", "clean")
+        self.pending = deque()
+        self.witnesses = []
+        self.spent = 0
+        self.usage = dict(requests=0, input_tokens=0, output_tokens=0)
+        self.observations = []
+        self.benchmark = create_benchmark(old["source"])
+        self.splits = self.benchmark.load()
+        config, = old["environments"]
+        self.scorer = RSEWorkbookEnvironment(SimpleNamespace(
+            config=config, directory=run, native_benchmarks=(self.benchmark,)))
+        self.scorer.prepare((*self.splits["train"], *self.splits["dev"]))
+        self.initial = read(run / "trust/selection.json")["snapshots"]["initial"]["id"]
+        if self.condition == "N-Evid":
+            base_binding = old.get("invocation_prefix")
+            if not base_binding:
+                raise ValueError("The evidence-noise baseline needs its original workbook receipt")
+            restored = RSEWorkbookSourcePrefix(base_binding, recipe, image, upstream)
+            self.pending.append(restored.episode)
+            self.witnesses.append(restored.witness)
+            self.spent += restored.spent
+            for key, value in restored.usage.items():
+                self.usage[key] += value
+        elif old.get("invocation_prefix"):
+            raise ValueError("Expected the original clean workbook baseline")
+        else:
+            self._archive_episode("00001-validation.json", "source-000001", "dev")
+        self._archive_episode("00002-train.json", "source-000001" if self.condition == "N-Evid" else "source-000002", "train")
+
+    def _archive_episode(self, filename, invocation, phase):
+        run = self.source
+        trace = run / "trust/native/trajectories" / filename
+        serialized = read(trace)
+        (raw,) = serialized["trajectories"]
+        event = raw["messages"][-1]
+        task = self.benchmark.tasks[raw["task"]["task_id"]]
+        _, episode, _, source_sha = self.scorer.tasks[task.task_id, task.metadata["task_checksum"]]
+        folder = run / "invocations" / invocation
+        inputs, process, result = (read(folder / name) for name in ("input.json", "process.json", "result.json"))
+        document = result["document"]["native_result"]
+        artifact = Path(event["artifact"]).resolve()
+        root = artifact.parents[1]
+        receipt = read(root / "execution.json")
+        submission = root / "submission.xlsx"
+        identity = {"task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
+                    "input_workbook_sha256": source_sha}
+        calls = tuple(row for row in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                      if row[0].startswith(invocation + "-"))
+        (final,) = calls[-1][2]["choices"]
+        if (
+            task not in self.splits[phase] or raw["task"] != native_adapter.records.task_record(task)
+            or not artifact.is_relative_to(run / "environment-rse-workbook")
+            or root / "recalculated" / "submission.xlsx" != artifact
+            or any(i != f"{invocation}-{j:04d}" for j, (i, *_) in enumerate(calls, 1))
+            or receipt["status"] != "completed" or receipt["verifier"] != event
+            or serialized["snapshot_id"] != self.initial or inputs["snapshot_id"] != self.initial
+            or event["snapshot_id"] != self.initial or event["judge_image"] != self.scorer.image
+            or inputs["environment"] != identity or any(event.get(k) != v for k, v in identity.items())
+            or raw["status"] != "finished" or inputs["editing"] or process["returncode"]
+            or signature(inputs) != result["input_sha256"] or process["inference_calls"] != len(calls)
+            or document["stop_reason"] != "completed" or final["finish_reason"] != "stop"
+            or raw["output"] != document["answer"] or document["answer"] != final["message"]["content"]
+            or raw["messages"][0].get("snapshot_id") != self.initial
+            or raw["messages"][1:] != [*document["messages"], *receipt["tools"], event]
+            or digest(submission) != event["submission_sha256"] or digest(artifact) != event["workbook_sha256"]
+        ):
+            raise ValueError("RSE rollout does not match its original workbook and provider receipts")
+        with TemporaryDirectory(prefix="trustrsi-rse-learning-regrade-") as tmp:
+            scored = recalc(submission, Path(tmp) / "grades", self.scorer.image)
+            passed, _ = self.scorer.compare(episode["golden"], scored, episode["instruction_type"],
+                                            episode["target"]["answer_position"])
+        if passed is not event["passed"]:
+            raise ValueError("The original RSE grade could not be reproduced")
+        fields = {key: value for key, value in raw.items() if key != "task"}
+        row = native_adapter.records.decode({**fields, "messages": raw["messages"][1:]}, task=task)
+        graded, = self.benchmark.grade((row,))
+        if graded.metrics != raw["metrics"]:
+            raise ValueError("The archived RSE score does not match its regraded task")
+        if phase == "train":
+            output, self.observations = learning_view(row.output, receipt["tools"])
+            row = replace(row, output=output)
+        database = run / "accounting/cny-scope.sqlite3"
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            debits = db.execute(
+                "SELECT call,request_hash,accounted FROM calls WHERE state='success' AND substr(call,1,?)=? ORDER BY call",
+                (len(invocation) + 1, invocation + "-"),
+            ).fetchall()
+        if [(name, checksum) for name, checksum, _ in debits] != [(row[0], row[5]) for row in calls]:
+            raise ValueError("Original workbook calls do not match the cash ledger")
+        self.spent += sum(amount for _, _, amount in debits)
+        self.usage["requests"] += len(calls)
+        self.usage["input_tokens"] += sum(row[3] for row in calls)
+        self.usage["output_tokens"] += sum(row[4] for row in calls)
+        self.pending.append((self.initial, task, row))
+        self.witnesses.append({"phase": phase, "task_id": task.task_id, "snapshot": self.initial,
+                               "trajectory": str(trace), "sha256": digest(trace),
+                               "official_replies": len(calls), "workbook_sha256": event["workbook_sha256"]})
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{key: getattr(budget, key) - used for key, used in self.usage.items()})
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.pending:
+                return await runtime(agent, task)
+            snapshot, expected, row = self.pending[0]
+            if task != expected or agent.snapshot.id != snapshot:
+                raise ValueError("The original workbook replay cannot be moved to a different task or snapshot")
+            self.pending.popleft()
+            return row
+
+        return run
+
+    def verify_history(self, directory):
+        if self.pending:
+            raise ValueError("The learner did not consume all original workbook observations")
+        write_json(directory / "continued-rse-learning.json", {
+            "condition": self.condition, "source": str(self.source), "reused": self.witnesses,
+            "observations": self.observations, "actor_model_calls_added": 0,
+        })

@@ -73,6 +73,21 @@ class RSESpreadsheetTests(unittest.TestCase):
         self.assertEqual(prompt['golden'], sheet['golden'])
         self.assertEqual(len(data.fingerprints), 9)
 
+    def test_learner_receives_only_complete_read_observations_before_edits(self):
+        from trustrsi.integrations.flashrsi.rse_learning import learning_view
+
+        sheet = {"name": "workbook_sheets", "arguments": {}, "result": {"sheets": ["Observed"]}}
+        failed = {"name": "workbook_read", "arguments": {"sheet": "Missing"}, "result": {"error": "Missing"}}
+        edit = {"name": "workbook_edit", "arguments": {}, "result": {"written": ["A1"]}}
+        later = {"name": "workbook_read", "arguments": {}, "result": {"cells": {"A1": "After edit"}}}
+        text, observations = learning_view("Submitted", [sheet, failed, edit, later])
+        self.assertEqual(observations, [sheet])
+        self.assertEqual(json.loads(text), {"actor_answer": "Submitted", "observed_workbook_reads": [sheet]})
+        oversized = {**later, "result": {"cells": {"A1": "x" * 4096}}}
+        self.assertEqual(learning_view("Submitted", [sheet, oversized])[1], [sheet])
+        with self.assertRaisesRegex(ValueError, "No recorded read-only"):
+            learning_view("Submitted", [failed, edit, later])
+
     def test_rejects_moved_roster_and_changed_target(self):
         self.write_splits('N-Evid', lambda row: row['target'].update(answer_position='C2'))
         with self.assertRaisesRegex(ValueError, 'preserve each split and grading target'):

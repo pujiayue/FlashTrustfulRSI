@@ -49,6 +49,8 @@ class SealedWorkerReply:
             normalized = _prefaced_fenced_review(raw, rejection)
         elif rule == "prefaced_json_review" and marker == "[ModularRSI: review]":
             normalized = _prefaced_json_review(raw, rejection)
+        elif rule == "trailing_review_comma" and marker == "[ModularRSI: review]":
+            normalized = _trailing_review_comma(raw, rejection)
         elif rule == "rrsi_digest_suffix" and marker == "[RRSI: digest]":
             normalized = _rrsi_digest(raw, rejection, request, document, body)
         else:
@@ -155,6 +157,17 @@ def _prefaced_json_review(raw, rejection):
     if not match:
         raise ValueError("Expected one native review object after its prose preface")
     return _validated_review(match[1])
+
+
+def _trailing_review_comma(raw, rejection):
+    text = raw.strip()
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as error:
+        if error.msg != "Extra data" or str(error) != rejection or text[error.pos:] != ",":
+            raise ValueError("Expected the original review with a single trailing comma") from error
+        return _validated_review(text[:error.pos])
+    raise ValueError("The original review has no trailing comma")
 
 
 def _rrsi_digest(raw, rejection, request, document, body):

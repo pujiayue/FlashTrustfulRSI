@@ -112,10 +112,16 @@ class InvocationPrefix:
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
                 or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
-                                          "prefaced_fenced_review", "rrsi_digest_suffix")
+                                          "prefaced_fenced_review", "trailing_review_comma", "rrsi_digest_suffix")
         ):
             raise ValueError("Unknown sealed worker output correction")
-        claude_review = correction and correction["rule"] in ("extra_review_assessment", "prefaced_fenced_review")
+        office_review = correction and correction["rule"] == "trailing_review_comma"
+        if office_review and (archived_source is None or old["source"]["name"] != "officeqa_pro"
+                              or old["harness"] != "claude_code"):
+            raise ValueError("Expected a witnessed OfficeQA review")
+        claude_review = correction and correction["rule"] in (
+            "extra_review_assessment", "prefaced_fenced_review", "trailing_review_comma",
+        )
         self.archived_claude_source = bool(claude_review and old["harness"] == "claude_code")
         archived_codex_analysis = bool(correction and old["harness"] == "codex" and (
             correction["rule"] == "identical_json_repeat"
@@ -248,7 +254,7 @@ class InvocationPrefix:
             expected_algorithm = "rrsi" if rrsi_digest else "modular_rsi"
             if (
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
-                or archived_source is not None
+                or (archived_source is not None and not office_review)
                 or (binding.get("extension") and not (
                     (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
                     or binding["extension"].get("unbilled_editor_budget_stop") is True))

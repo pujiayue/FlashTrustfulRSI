@@ -11,7 +11,8 @@ from unittest.mock import patch
 from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.worker_reply import _prefaced_json_review
+from trustrsi.evidence.worker_reply import _prefaced_json_review, _trailing_review_comma
+from trustrsi.integrations.flashrsi.openclaw_recovery import _last_tool_messages
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
@@ -19,6 +20,30 @@ from trustrsi.provider import write_json
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_openclaw_rebuilds_only_matching_terminal_tool_observations(self):
+        args = {"path": "example.txt"}
+        call = {"id": "r1", "type": "function", "function": {"name": "read", "arguments": json.dumps(args)}}
+        answer = {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [call]}}]}
+        start = {"type": "tool_start", "iteration": 2, "id": "r1", "name": "read", "arguments": args}
+        end = {"type": "tool_end", "iteration": 2, "id": "r1", "name": "read", "result": {"output": "original"}}
+        transcript = {"messages": [start, end]}
+        _, observation = _last_tool_messages(transcript, answer, 2)
+        self.assertEqual(observation, {"role": "tool", "tool_call_id": "r1", "content": "original"})
+        end["id"] = "r2"
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            _last_tool_messages(transcript, answer, 2)
+
+    def test_trailing_review_comma_preserves_the_original_verdict_and_reason(self):
+        reply = '{"accept": true, "reason": "Keep the original review."}'
+        with self.assertRaises(json.JSONDecodeError) as original:
+            json.loads(reply + ",")
+        self.assertEqual(_trailing_review_comma(reply + ",", str(original.exception)), reply)
+        for bad in (reply + ",{}", reply + " !!", '{"accept":true,"accept":false,"reason":"Test"},'):
+            with self.assertRaises(json.JSONDecodeError) as rejected:
+                json.loads(bad)
+            with self.assertRaises(ValueError):
+                _trailing_review_comma(bad, str(rejected.exception))
+
     def test_prefaced_review_preserves_rejection_and_refuses_ambiguous_payloads(self):
         expected = '{"accept": false, "reason": "Missing evidence."}'
         prefix = "The supplied review follows.\n\n"

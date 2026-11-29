@@ -3,6 +3,10 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("openclaw_turn_limit") is True:
+        from .openclaw_recovery import OpenClawTurnFinalizer
+
+        return OpenClawTurnFinalizer(binding, recipe, image, upstream)
     if binding.get("aime_pi_second_limit") is True:
         from .aime_pi_deadline import AimePiSecondTurnLimit
 
@@ -59,6 +63,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .rse_receipts import RSEWorkbookSourcePrefix
 
         return RSEWorkbookSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("rse_learning_evidence_prefix") is True:
+        from .rse_learning import RSEWorkbookLearningPrefix
+
+        return RSEWorkbookLearningPrefix(binding, recipe, image, upstream)
     if binding.get("livecode_worker_prefix") is True:
         from .livecode_source import LiveCodeWorkerPrefix
 
@@ -156,6 +164,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .officeqa_source import OfficeQAEditorPrefix
 
         return OfficeQAEditorPrefix(binding, recipe, image, upstream)
+    if binding.get("officeqa_review_prefix") is True:
+        from .officeqa_source import OfficeQAReviewPrefix
+
+        return OfficeQAReviewPrefix(binding, recipe, image, upstream)
     if binding.get("travelplanner_source_prefix") is True:
         from .travelplanner_source import TravelPlannerSourcePrefix
 

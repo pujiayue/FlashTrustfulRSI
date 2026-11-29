@@ -29,8 +29,12 @@ class OfficeQASourceArchive:
         environment, = recipe["environments"]
         corpus = OfficeQACorpusEnvironment(SimpleNamespace(config=environment))
         corpus.prepare(tuple(tasks.values()))
+        transport, endpoint = (
+            ("messages", "https://api.deepseek.com/anthropic/v1/messages") if recipe["harness"] == "claude_code"
+            else ("chat", "https://api.deepseek.com/chat/completions")
+        )
         self.calls = Counter(name.rsplit("-", 1)[0] for name, *_ in settled(
-            run, "chat", "https://api.deepseek.com/chat/completions", witnessed_rejection=rejected)
+            run, transport, endpoint, witnessed_rejection=rejected)
             if name.startswith("source-"))
         archives = [(p, row) for p in sorted((run / "trust/native/trajectories").glob("*.json"))
                     for row in _read(p).get("trajectories", ())]
@@ -47,7 +51,7 @@ class OfficeQASourceArchive:
             attribution, *native, retrieval = row["messages"]
             snapshot = inputs["snapshot_id"]
             if (
-                signature(inputs) != result["input_sha256"] or process["returncode"] or process["wire_errors"]
+                signature(inputs) != result["input_sha256"] or process["returncode"] or process.get("wire_errors")
                 or process["inference_calls"] != self.calls[folder.name] or not self.calls[folder.name]
                 or attribution["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
                 or row["task"] != native_adapter.records.task_record(task)
@@ -120,22 +124,59 @@ class OfficeQAEditorPrefix(_OfficeQAReplyPrefix):
         run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         old = _read(manifest)
-        name = "worker-000004"
+        scope = old["source"]["name"], old["algorithm"]["name"], old["harness"]
+        expected = {
+            ("officeqa_pro", "ahe", "openclaw"): ("worker-000004", "0021", "[AHE: evolve]"),
+            ("officeqa_pro", "modular_rsi", "hermes"): ("worker-000002", "0022", "[ModularRSI: edit]"),
+        }
+        if scope not in expected:
+            raise ValueError("Unsupported original OfficeQA editor interruption")
+        name, rejected, marker = expected[scope]
         if (
             set(binding) != {"directory", "manifest_sha256", "officeqa_editor_prefix", "editor_rejection"}
             or binding["editor_rejection"] != name or digest(manifest) != binding["manifest_sha256"]
-            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("officeqa_pro", "ahe", "openclaw")
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
-            or not _read(run / "invocations" / name / "input.json")["prompt"].startswith("[AHE: evolve]")
+            or not _read(run / "invocations" / name / "input.json")["prompt"].startswith(marker)
         ):
             raise ValueError("Expected the witnessed OfficeQA editor interruption")
-        self.archived = OfficeQASourceArchive(run, old, rejected=f"{name}-0021")
+        self.archived = OfficeQASourceArchive(run, old, rejected=f"{name}-{rejected}")
         super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
         tail, = self.tails.values()
-        if self.archived.calls or len(self.archived.proofs) != 2 or tail.remaining != 2 or tail.edits:
-            raise ValueError("Expected two graded OfficeQA episodes and an untouched editor checkout")
-        tail.withhold_full_file_writes()
+        if self.archived.calls or len(self.archived.proofs) != 2:
+            raise ValueError("Expected exactly two verified OfficeQA source episodes")
+        if marker == "[AHE: evolve]":
+            if tail.remaining != 2 or tail.edits:
+                raise ValueError("Expected an untouched original AHE editor checkout")
+            tail.withhold_full_file_writes()
+        elif (tail.remaining != 1 or tail.edits.keys() != {"runtime/hermes_native/loop.py"}
+              or tail.native_tools or not tail.truncated):
+            raise ValueError("Expected a clipped final response with a sealed Hermes runtime edit")
         self.editor = tail.receipt
 
     def verify_history(self, directory):
         self.record_history(directory, "continued-officeqa-editor.json", editor=self.editor)
+
+
+class OfficeQAReviewPrefix(_OfficeQAReplyPrefix):
+    """Reuse native corpus operations and restore the archived review object."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        if (
+            set(binding) != {"directory", "manifest_sha256", "officeqa_review_prefix", "worker_reply_repair"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("officeqa_pro", "modular_rsi", "claude_code")
+            or old["scope"] != "development_only" or old["formal_data_used"]
+            or binding["worker_reply_repair"]["rule"] != "trailing_review_comma"
+        ):
+            raise ValueError("Expected the original OfficeQA modular review interruption")
+        self.archived = OfficeQASourceArchive(run, old)
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        if self.archived.calls:
+            raise ValueError("Missing original OfficeQA Messages receipts")
+
+    def verify_history(self, directory):
+        self.record_history(directory, "continued-officeqa-review.json")
