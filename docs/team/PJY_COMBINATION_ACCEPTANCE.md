@@ -1,13 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v185
+## 147 最新开发验收 · report-v186
 
-按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,453/2,730 组。计入扩展基准共完成 1,637/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,649 个组合至少通过一项组件检查。在 3,317 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 107 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 77 组，分别缺 TRUST 只读统计 68 组、SAGE 只读统计 8 组、Auditing the Product 主张 1 组。
+按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,453/2,730 组。计入扩展基准共完成 1,642/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,654 个组合至少通过一项组件检查。在 3,317 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 111 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 76 组，分别缺 TRUST 只读统计 68 组、SAGE 只读统计 8 组。
 
-PJY 工作簿 60 个组件页、44,313 行，✅ 17,462，❌ 3,867，❓ 20,006，红字待集成 182，灰色不适用 2,796。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、44,313 行，✅ 17,508，❌ 3,871，❓ 19,956，红字待集成 182，灰色不适用 2,796。原生任务小跑与组件逐行验收分别计数。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 03:27 已完成 963、失败 297、预检未通过 110、组合不适用 2、证据未齐 0、运行中 2、未派发 74。同一组合的多次尝试均保留。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 03:37 已完成 969、失败 297、预检未通过 112、组合不适用 2、证据未齐 0、运行中 1、未派发 82。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
@@ -577,6 +577,10 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | deepswe · evoprompt × miniagent | 失败 | 36 | 尚无完整留出分数 |  Library task target did not finish | `pjy-native-context-deepswe-v66/runs/dev-dsflash-compose-evoprompt-miniagent-b1a4ade8/` |
 | deepswe · skillopt × miniagent | 完成 | 202 | initial.1=0，selected.1=0，frozen.1=0 | 留出交卷中 2/3 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 | `pjy-native-context-deepswe-v67/runs/dev-dsflash-compose-skillopt-miniagent-b3f3e8b5/` |
 | deepswe · gepa × miniagent | 完成 | 176 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 留出交卷中 5/5 份非空模型补丁与该臂原始回执哈希一致。各臂原生测试明细见 CSV。 复用已完成的选版。五次留出均使用更新后的共用文件编辑环境，沿用相同原生题目与判分器。 | `pjy-native-context-deepswe-v82/runs/dev-dsflash-compose-gepa-swe-holdout/` |
+| evoagentbench-software-subset · opro × opencode | 完成 | 35 | initial.1=1，selected.1=1，frozen.1=0 |  | `pjy-native-context-evoagent-swe-first-v430/runs/dev-dsflash-compose-evoagent-swe-opencode-v430/` |
+| evoagentbench-software-subset · opro × pi | 完成 | 34 | initial.1=0，selected.1=1，frozen.1=0 |  | `pjy-native-context-evoagent-swe-first-v430/runs/dev-dsflash-compose-evoagent-swe-pi-v430/` |
+| evoagentbench-software-subset · adas × miniagent | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-evoagent-swe-first-v433/runs/dev-dsflash-compose-adas-miniagent-38b02f1f/` |
+| evoagentbench-software-subset · adas × pi | 预检失败 | 0 | 尚无完整留出分数 |  启动前检查未通过。{ | `pjy-native-context-evoagent-swe-first-v433/runs/dev-dsflash-compose-adas-pi-4ea0b9c2/` |
 | evoagentbench-reasoning-subset · adas × claude_code | 失败 | 4 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `pjy-native-context-evoagent-v144/runs/dev-dsflash-compose-adas-claude-v144/` |
 | evoagentbench-reasoning-subset · gepa × claude_code | 失败 | 7 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `pjy-native-context-evoagent-v145/runs/dev-dsflash-compose-gepa-claude-v145/` |
 | evoagentbench-reasoning-subset · adas × claude_code | 完成 | 6 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-evoagent-v147/runs/dev-dsflash-compose-adas-claude-v147/` |
@@ -632,6 +636,10 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | evopath-finance-subset · adas × opencode | 完成 | 72 | initial.1=0.000955825，initial.1=0.000313803，initial.1=-0.00213783，initial.1=-0.00184608，initial.1=-0.00242891，initial.2=0.000955825，initial.2=0.000394757，initial.2=0.000802466，initial.2=-0.00225261，initial.2=-0.00242891，selected.1=-0.00168726，selected.1=0.000394807，selected.1=0.00116461，selected.1=-0.00184608，selected.1=-0.00157403，selected.2=-0.00168726，selected.2=0.000313803，selected.2=-0.00213783，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.000556358，frozen.1=-0.000220633，frozen.1=-0.00213783，frozen.1=-0.00142445，frozen.1=-0.00242891 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-adas-opencode-209ca0e2/` |
 | evopath-finance-subset · evo_harness × hermes | 完成 | 80 | initial.1=-0.000556358，initial.1=-0.000220633，initial.1=-0.00213783，initial.1=-0.00142445，initial.1=-0.00242891，initial.2=-0.00124161，initial.2=-0.000220633，initial.2=0.00116461，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.00168726，selected.1=0.000394757，selected.1=0.000802466，selected.1=-0.00142445，selected.1=-0.00170136，selected.2=-0.00168726，selected.2=0.000394757，selected.2=0.000802466，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.000556358，frozen.1=0.000313803，frozen.1=0.00116461，frozen.1=-0.00142445，frozen.1=-0.00157343，checkpoint-1.1=-0.00168726，checkpoint-1.1=0.000394757，checkpoint-1.1=0.000802466，checkpoint-1.1=-0.00142445，checkpoint-1.1=-0.00170136 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-evo-harness-hermes-e715cf0b/` |
 | evopath-finance-subset · evo_harness × miniagent | 完成 | 88 | initial.1=-0.00124161，initial.1=0.000394757，initial.1=0.000802466，initial.1=-0.00142445，initial.1=-0.00170136，initial.2=0.000955825，initial.2=0.000394757，initial.2=0.00116461，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.00168726，selected.1=0.000394757，selected.1=0.000802466，selected.1=-0.00142445，selected.1=-0.00170136，selected.2=-0.00168726，selected.2=0.000394757，selected.2=0.000802466，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.00168726，frozen.1=-0.000220633，frozen.1=0.000802466，frozen.1=-0.00184608，frozen.1=-0.00170136，checkpoint-1.1=-0.00168726，checkpoint-1.1=0.000394757，checkpoint-1.1=0.000802466，checkpoint-1.1=-0.00142445，checkpoint-1.1=-0.00170136 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-evo-harness-miniagent-1bcc27ae/` |
+| evopath-finance-subset · evo_harness × pi | 完成 | 59 | initial.1=-0.000556358，initial.1=0.000313803，initial.1=0.00096959，initial.1=-0.00225261，initial.1=-0.00242891，initial.2=-0.00168726，initial.2=0.000313803，initial.2=0.000802466，initial.2=-0.00184608，initial.2=-0.00157403，selected.1=-0.00168726，selected.1=0.000313803，selected.1=0.00096959，selected.1=-0.00225261，selected.1=-0.00157403，selected.2=0.000955825，selected.2=0.000313803，selected.2=0.00096959，selected.2=-0.00184608，selected.2=-0.00157403，frozen.1=0.000955825，frozen.1=0.000313803，frozen.1=-0.00213783，frozen.1=-0.00184608，frozen.1=-0.00157403 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-evo-harness-pi-68a8baf0/` |
+| evopath-finance-subset · meta_harness × miniagent | 完成 | 66 | initial.1=-0.00168726，initial.1=-0.000220633，initial.1=0.00116461，initial.1=-0.00142445，initial.1=-0.00157343，initial.2=-0.00168726，initial.2=0.000394757，initial.2=0.000802466，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.000556358，selected.1=-0.000220633，selected.1=0.00116461，selected.1=-0.00225261，selected.1=-0.00170136，selected.2=-0.000556358，selected.2=0.000394757，selected.2=-0.00213783，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.000556358，frozen.1=-0.000220633，frozen.1=0.00116461，frozen.1=-0.00142445，frozen.1=-0.00170136 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-meta-harness-miniagent-20b03b69/` |
+| evopath-finance-subset · meta_harness × pi | 完成 | 55 | initial.1=-0.00168726，initial.1=-0.000220633，initial.1=0.00096959，initial.1=-0.00184608，initial.1=-0.00157403，initial.2=-0.00124161，initial.2=0.000313803，initial.2=0.00096959，initial.2=-0.00184608，initial.2=-0.00157403，selected.1=-0.00124161，selected.1=0.000313803，selected.1=-0.00213783，selected.1=-0.00184608，selected.1=-0.00157403，selected.2=-0.00124161，selected.2=0.000313803，selected.2=0.000802466，selected.2=-0.00184608，selected.2=-0.00242891，frozen.1=0.000955825，frozen.1=0.000313803，frozen.1=0.00096959，frozen.1=-0.00184608，frozen.1=-0.00157403，checkpoint-1.1=0.000955825，checkpoint-1.1=0.000313803，checkpoint-1.1=0.00116461，checkpoint-1.1=-0.00225261，checkpoint-1.1=-0.00157403 |  | `pjy-native-context-finance-first-v425/runs/dev-dsflash-compose-meta-harness-pi-6671e899/` |
+| evopath-finance-subset · adas × openclaw | 完成 | 76 | initial.1=-0.00168726，initial.1=0.000313803，initial.1=0.00116461，initial.1=-0.00184608，initial.1=-0.00157403，initial.2=0.000955825，initial.2=0.000313803，initial.2=0.00096959，initial.2=-0.00184608，initial.2=-0.00157403，selected.1=0.000955825，selected.1=0.000313803，selected.1=0.00096959，selected.1=-0.00184608，selected.1=-0.00157403，selected.2=0.000955825，selected.2=0.000313803，selected.2=0.00096959，selected.2=-0.00184608，selected.2=-0.00157343，frozen.1=0.000955825，frozen.1=0.000313803，frozen.1=0.00096959，frozen.1=-0.00184608，frozen.1=-0.00157343 |  | `pjy-native-context-finance-first-v432/runs/dev-dsflash-compose-adas-openclaw-4dee38a5/` |
 | evopath-finance-subset · skillopt × codex | 完成 | 35 | initial.1=0.000955825，initial.1=0.000394757，initial.1=0.00116461，initial.1=-0.00142445，initial.1=-0.00170136，initial.2=-0.00124161，initial.2=0.000394757，initial.2=0.000802466，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.00124161，selected.1=-0.000220633，selected.1=0.000802466，selected.1=-0.00142445，selected.1=-0.00170136，selected.2=-0.00124161，selected.2=0.000394757，selected.2=0.00116461，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.00124161，frozen.1=-0.000220633，frozen.1=0.00116461，frozen.1=-0.00142445，frozen.1=-0.00157403，checkpoint-1.1=-0.00124161，checkpoint-1.1=-0.000220633，checkpoint-1.1=0.000802466，checkpoint-1.1=-0.00142445，checkpoint-1.1=-0.00170136 |  | `pjy-native-context-finance-skillopt-cx-v413/runs/dev-dsflash-compose-fin-skillopt-cx-v413/` |
 | evopath-finance-subset · ace × claude_code | 完成 | 70 | initial.1=-0.00168726，initial.1=0.000313803，initial.1=-0.00213783，initial.1=-0.00184608，initial.1=-0.00242891，initial.2=-0.00124161，initial.2=0.000394807，initial.2=0.00116461，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.00124161，selected.1=0.000394757，selected.1=0.00096959，selected.1=-0.00142445，selected.1=-0.00170136，selected.2=-0.00124161，selected.2=0.000394757，selected.2=-0.00213783，selected.2=-0.00142445，selected.2=-0.00170136，frozen.1=-0.00168726，frozen.1=0.000394757，frozen.1=-0.00213783，frozen.1=-0.00142445，frozen.1=-0.00242891，checkpoint-1.1=-0.00124161，checkpoint-1.1=0.000394757，checkpoint-1.1=-0.00213783，checkpoint-1.1=-0.00142445，checkpoint-1.1=-0.00170136 |  | `pjy-native-context-finance-v139/runs/dev-dsflash-compose-ace-claude-code-b9cbe0ce/` |
 | evopath-finance-subset · ace × hermes | 完成 | 47 | initial.1=-0.00124161，initial.1=-0.000220633，initial.1=0.00116461，initial.1=-0.00142445，initial.1=-0.00170136，initial.2=-0.00168726，initial.2=-0.000220633，initial.2=-0.00213783，initial.2=-0.00142445，initial.2=-0.00170136，selected.1=-0.00124161，selected.1=-0.000220633，selected.1=0.00116461，selected.1=-0.00184608，selected.1=-0.00242891，selected.2=-0.000556358，selected.2=0.000313803，selected.2=-0.00213783，selected.2=-0.00142445，selected.2=-0.00157343，frozen.1=0.000955825，frozen.1=0.000313803，frozen.1=0.00116461，frozen.1=-0.00142445，frozen.1=-0.00170136，checkpoint-1.1=-0.00168726，checkpoint-1.1=0.000394757，checkpoint-1.1=0.00116461，checkpoint-1.1=-0.00184608，checkpoint-1.1=-0.00170136 |  | `pjy-native-context-finance-v139/runs/dev-dsflash-compose-ace-hermes-4936bf2f/` |
@@ -1627,6 +1635,14 @@ OfficeQA-Pro × AHE × Pi 复用首个源任务的 40 条已结算工具回执�
 
 OfficeQA-Pro × RRSI × Hermes 已完成原生选版和五轮留出。复用四条源任务及 120 条语料操作，从过长摘要断点继续，修订后摘要为 4,006 字符。新增 110 条官方请求，原生 accuracy 为 initial.1=0、initial.2=0、selected.1=1、selected.2=0、frozen.1=0。
 
+AIME × Arbor × Pi 的离线断点演练逐条匹配前 32 次已结算的工具请求。唯一放行的下一条请求序号为 33。在线验收以组合工作簿及其原生轨迹为准。
+
+EvoPath 金融子集新增八组首次开发小跑，覆盖 ADAS、EvoHarness 和 MetaHarness。每组都有初始版和选中版各两轮，以及独立无更新版一轮，每轮五题。其中 3 组产生了可单独评估的接纳检查点。逐题原生分、各轮均分和检查点状态见证据表。
+
+EvoAgentBench 软件工程子集 × OPRO × pi 完成源任务、选版和三轮独立留出。固定开发题的 SWE-bench resolved 为 initial=0、selected=1、frozen=0，共 34 条官方 DeepSeek 回执。
+
+EvoAgentBench 软件工程子集 × OPRO × opencode 完成源任务、选版和三轮独立留出。固定开发题的 SWE-bench resolved 为 initial=1、selected=1、frozen=0，共 35 条官方 DeepSeek 回执。
+
 JobBench × GEPA × Hermes 完成原生选版和六轮独立留出，原生奖励为 initial.1=0.7912、initial.2=1、selected.1=0.9176、selected.2=1、frozen.1=0.956、checkpoint-1.1=1。复用前三轮和第四轮前 19 条模型回执，新增 103 条目标请求和 63 条裁判请求。旧版与续跑的选版哈希一致，六轮均保存真实交卷及独立裁判。
 
 EvoPath × EvoPrompt × MiniAgent 复用七条原始源任务判分和七条优化器回复，仅从格式不合格的提交续跑，六轮独立评估均有原模拟器分数。
@@ -2063,7 +2079,7 @@ AIME 75 个原定组合按当前有效回执去重。已完成 41 组，失败 3
 
 AIME 2025 在相同开发划分新增 75 个先前没有作业的配方。首轮快照完成 32，失败 41，预检失败 2，运行 0，排队 0。
 
-相对 wave184 逐行比较，本轮新增 49 个✅，原已通过行中 0 行移出。❌ → ✅ 有 1 行，❓ → ✅ 有 48 行，❓ → ❌ 有 2 行。
+相对 wave185 逐行比较，本轮新增 46 个✅，原已通过行中 0 行移出。❓ → ✅ 有 46 行，❓ → ❌ 有 4 行。
 
 2WikiMultiHopQA 的四份 ModularRSI 分析回复已用上游解析器逐份复核。现有格式适配器可从 Hermes 和 OpenClaw 的回复中还原唯一结尾数组。Pi 返回两个 JSON 值，OpenCode 的发现未满足原始字段、文件与任务约束。四份原始作业在选版前中断，后续的原生选版与留出分数在上方单列。
 
@@ -2077,9 +2093,9 @@ JobBench × GEPA × OpenCode 的第 11 次源任务执行触发输入预算上�
 
 按原用量口径复现了 45 份封存作业。旧成本与当前读法的差异逐项保留，其他指标经独立复算后入表。本版封存时仍有 0 份历史用量作业待复核。
 
-最初待修复的 184 组已有 44 组通过。首次验收另外通过 313 组，发现 28 组新问题。
+最初待修复的 184 组已有 44 组通过。首次验收另外通过 318 组，发现 28 组新问题。
 
-源任务组合仍有 168 组需修复、1,510 组待首次完整验收、2 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
+源任务组合仍有 167 组需修复、1,506 组待首次完整验收、2 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
 
 当前去重基准覆盖。livemathbench 82/89、travelplanner 88/89、musique 89/89。分母扣除已有原生不适配回执的组合。
 
@@ -2097,7 +2113,7 @@ JobBench × GEPA × OpenCode 已核对 10 轮完整源任务及原始交卷和�
 
 SpreadsheetBench2 的 OPRO 已在超时前提交工作簿。按容器的一核配额限制 LibreOffice 并发后，同一文件在 41.9 秒内完成原生判分。另一份已判工作簿的三项复算结果与原值完全一致。两次复核均未调用模型。
 
-已从 1710 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
+已从 1716 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
 
 MATH 扩展批的 63 个原始组合中，61 个取得真实训练和留出回执，2 个原生预检缺少 skill 更新对象。失败及重跑都可在本页按组合核对。
 
@@ -2109,7 +2125,7 @@ DeepSWE 的三份留出补丁均被原版判分器成功应用。初始版和选
 
 AIME 2025 的 GEPA 首轮在完成选版后用完 240 次调用。续跑沿用同一快照、题目和判分器，逐字节复核并复用 3 份完整留出回执，只补其余 3 次执行。续跑账本实记 10 次成功调用。
 
-另打包源任务、编辑器、选版及事件文件 16163 份，可按作业和 SHA-256 核对。
+另打包源任务、编辑器、选版及事件文件 16213 份，可按作业和 SHA-256 核对。
 
 历史成本差异涉及未采集的 token 与工具步数，以及 Pi 缓存输入的统计口径。3 份 REUSE 的原始分支接纳也缺少最终晋级配对证据。保留旧版与当前算法的逐字段差异。
 
@@ -2119,7 +2135,7 @@ DeepSearchQA 允许部分正确，JobBench 按评分清单给加权分。要求�
 
 工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
-已逐行核对全部 17,462 个✅。它们引用的 2,097 个证据文件均在 147 上按 SHA-256 复核。
+已逐行核对全部 17,508 个✅。它们引用的 2,108 个证据文件均在 147 上按 SHA-256 复核。
 
 HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harvey LAB 的原始判分实现固定使用 claude-sonnet-4-6 和 gpt-5.5。两项的原生验收仍留缺口。
 
@@ -2127,7 +2143,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 数学开发题采用原生种子 42、43，从相同版本独立完整进化。ace × claude_code 的均值 1、样本标准差 0.000；ace × miniagent 的均值 1、样本标准差 0.000；opro × claude_code 的均值 1、样本标准差 0.000；opro × miniagent 的均值 1、样本标准差 0.000。每组两次，不能据此估计长期稳定性。
 
-❌ 中，3678 行已有模型运行，但组件所需证据还不齐；164 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 31、SAGE 592、SGM 31、REUSE 1381、TRUST 1508。遇到没有实际晋级、独立对照或有效分母，保留空值。
+❌ 中，3682 行已有模型运行，但组件所需证据还不齐；163 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 31、SAGE 593、SGM 31、REUSE 1381、TRUST 1509。遇到没有实际晋级、独立对照或有效分母，保留空值。
 
 已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、deepswe、jobbench、swe_bench_pro、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
 
@@ -2139,7 +2155,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 待集成行按组件拆分。harvey_lab × harvey_lab 共 91 行，hle × hle 共 91 行。灰色组合保留不适用原因。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v185/`。逐题留出及检查点的 4958 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v186/`。逐题留出及检查点的 4985 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
