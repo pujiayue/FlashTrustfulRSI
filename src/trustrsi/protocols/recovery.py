@@ -69,11 +69,15 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
-        if index.get('discarded'):
+        if index.get('reconciler') == 'widesearch-output-stop':
+            from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit
+
+            if index != reconcile_widesearch_audit(source):
+                raise ValueError('Unverified WideSearch audit receipt')
+            discarded = index.get('discarded')
+        elif index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
-            elif index.get('reconciler') == 'widesearch-output-stop':
-                from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit as reconcile
             else:
                 from trustrsi.evidence.claude_receipts import reconcile_claude_audit as reconcile
             if index != reconcile(source):
