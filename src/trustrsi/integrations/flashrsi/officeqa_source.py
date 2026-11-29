@@ -1,4 +1,4 @@
-"""Preserve native OfficeQA-Pro source evidence before repairing an RRSI digest."""
+"""Preserve native OfficeQA-Pro source evidence before repairing a worker reply."""
 
 from collections import Counter, deque
 import json
@@ -22,7 +22,7 @@ def _read(path):
 class OfficeQASourceArchive:
     auxiliary = ()
 
-    def __init__(self, run, recipe):
+    def __init__(self, run, recipe, *, rejected=None):
         benchmark = create_benchmark(recipe["source"])
         tasks = {task.task_id: task for split, rows in benchmark.load().items()
                  if split in ("train", "dev") for task in rows}
@@ -30,7 +30,8 @@ class OfficeQASourceArchive:
         corpus = OfficeQACorpusEnvironment(SimpleNamespace(config=environment))
         corpus.prepare(tuple(tasks.values()))
         self.calls = Counter(name.rsplit("-", 1)[0] for name, *_ in settled(
-            run, "chat", "https://api.deepseek.com/chat/completions") if name.startswith("source-"))
+            run, "chat", "https://api.deepseek.com/chat/completions", witnessed_rejection=rejected)
+            if name.startswith("source-"))
         archives = [(p, row) for p in sorted((run / "trust/native/trajectories").glob("*.json"))
                     for row in _read(p).get("trajectories", ())]
         invocations = sorted((run / "invocations").glob("source-*"))
@@ -74,7 +75,23 @@ class OfficeQASourceArchive:
             raise ValueError("Unexpected original OfficeQA source request count")
 
 
-class OfficeQADigestPrefix(InvocationPrefix):
+class _OfficeQAReplyPrefix(InvocationPrefix):
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return bind_web_episode_replay(self.archived.ready, runtime)
+
+    def record_history(self, directory, filename, **witness):
+        if self.archived.ready:
+            raise ValueError("Native OfficeQA source replay did not consume its sealed records")
+        super().verify_history(directory)
+        write_json(directory / filename, {
+            "source": str(self.source), "source_episodes": self.archived.proofs, **witness,
+        })
+
+
+class OfficeQADigestPrefix(_OfficeQAReplyPrefix):
     """Reuse source episodes and ask only for the rejected digest to be rewritten."""
 
     def __init__(self, binding, recipe, image, upstream):
@@ -92,17 +109,33 @@ class OfficeQADigestPrefix(InvocationPrefix):
         if self.archived.calls:
             raise ValueError("Missing OfficeQA source request evidence")
 
-    def worker_transport(self, provider):
-        return provider
+    def verify_history(self, directory):
+        self.record_history(directory, "continued-officeqa-digest.json", digest=next(iter(self.tails.values())).witness)
 
-    def bind(self, runtime):
-        return bind_web_episode_replay(self.archived.ready, runtime)
+
+class OfficeQAEditorPrefix(_OfficeQAReplyPrefix):
+    """Regrade completed corpus work and resume the clipped native editor."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        name = "worker-000004"
+        if (
+            set(binding) != {"directory", "manifest_sha256", "officeqa_editor_prefix", "editor_rejection"}
+            or binding["editor_rejection"] != name or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("officeqa_pro", "ahe", "openclaw")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or not _read(run / "invocations" / name / "input.json")["prompt"].startswith("[AHE: evolve]")
+        ):
+            raise ValueError("Expected the witnessed OfficeQA editor interruption")
+        self.archived = OfficeQASourceArchive(run, old, rejected=f"{name}-0021")
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        tail, = self.tails.values()
+        if self.archived.calls or len(self.archived.proofs) != 2 or tail.remaining != 2 or tail.edits:
+            raise ValueError("Expected two graded OfficeQA episodes and an untouched editor checkout")
+        tail.withhold_full_file_writes()
+        self.editor = tail.receipt
 
     def verify_history(self, directory):
-        if self.archived.ready:
-            raise ValueError("Native OfficeQA source replay did not consume its sealed records")
-        super().verify_history(directory)
-        write_json(directory / "continued-officeqa-digest.json", {
-            "source": str(self.source), "source_episodes": self.archived.proofs,
-            "digest": next(iter(self.tails.values())).witness,
-        })
+        self.record_history(directory, "continued-officeqa-editor.json", editor=self.editor)
