@@ -1,7 +1,6 @@
 """Recover independently graded BrowseComp-Plus holdouts from a sealed interruption."""
 
 from collections import Counter, deque
-from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -11,7 +10,7 @@ from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_r
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .browseplus import SEARCH_LIMIT, load_judge
-from .runtime.pi_replay import pi_sandbox_paths, relocate_arguments, replace_paths
+from .runtime.pi_replay import normalize_pi_request, replay_pi_reply
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -104,17 +103,6 @@ def reconcile_browseplus_audit(run):
             "discarded": {"provider": "provider-chat", "call_id": call, "state": "invalid_response"}}
 
 
-def _normalized_pi_request(request):
-    paths = {path: identity for identity, path in pi_sandbox_paths(request).items()}
-    messages = []
-    for entry in request["messages"]:
-        message = relocate_arguments(entry, paths)
-        if message.get("role") in ("system", "tool") and isinstance(message.get("content"), str):
-            message = {**message, "content": replace_paths(message["content"], paths)}
-        messages.append(message)
-    return {**request, "messages": messages}
-
-
 class BrowsePlusPiTail:
     """Replay the exact public retrieval context, then ask for a shorter final answer."""
 
@@ -146,19 +134,14 @@ class BrowsePlusPiTail:
             else:
                 ident, previous, reply = self.interrupted, self.original, None
             if (protocol != "chat" or ident != request_id or self.advanced
-                    or _normalized_pi_request(actual) != _normalized_pi_request(previous)):
+                    or normalize_pi_request(actual) != normalize_pi_request(previous)):
                 raise ValueError(f"BrowseComp-Plus replay changed the original request at {ident}")
             if reply is None:
                 self.advanced = True
                 messages = [*body["messages"], {"role": "user", "content":
                             "Use the evidence already retrieved. Return only the concise final answer in the required answer format."}]
                 return invoke(protocol, {**body, "messages": messages, "tool_choice": "none"}, request_id=request_id)
-            archived, fresh = pi_sandbox_paths(previous), pi_sandbox_paths(actual)
-            if archived.keys() != fresh.keys():
-                raise ValueError("BrowseComp-Plus replay changed the Pi sandbox layout")
-            result = deepcopy(reply)
-            for choice in result["choices"]:
-                choice["message"] = relocate_arguments(choice["message"], {path: fresh[key] for key, path in archived.items()})
+            result = replay_pi_reply(reply, previous, actual)
             self.requests.popleft()
             self.replayed.append({"call": ident, "sha256": checksum})
             return result

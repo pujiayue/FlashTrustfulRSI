@@ -1,5 +1,6 @@
 """Resolve disposable Pi checkout and working-directory paths for exact replay."""
 
+from copy import deepcopy
 import re
 
 PI_CHECKOUT = re.compile(
@@ -37,3 +38,25 @@ def relocate_arguments(message, paths):
         }}
         for call in message["tool_calls"]
     ]}
+
+
+def normalize_pi_request(request):
+    paths = {path: identity for identity, path in pi_sandbox_paths(request).items()}
+    messages = []
+    for original in request["messages"]:
+        entry = relocate_arguments(original, paths)
+        if entry.get("role") in ("system", "tool") and isinstance(entry.get("content"), str):
+            entry = {**entry, "content": replace_paths(entry["content"], paths)}
+        messages.append(entry)
+    return {**request, "messages": messages}
+
+
+def replay_pi_reply(reply, previous, current):
+    archived, fresh = pi_sandbox_paths(previous), pi_sandbox_paths(current)
+    if archived.keys() != fresh.keys():
+        raise ValueError("Pi replay changed its sandbox layout")
+    aliases = {path: fresh[name] for name, path in archived.items()}
+    result = deepcopy(reply)
+    for choice in result["choices"]:
+        choice["message"] = relocate_arguments(choice["message"], aliases)
+    return result

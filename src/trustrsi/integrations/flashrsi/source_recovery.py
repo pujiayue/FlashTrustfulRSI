@@ -3,6 +3,10 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("officeqa_pi_turn_limit") is True:
+        from .officeqa_source import OfficeQAPiLimitFirstCall
+
+        return OfficeQAPiLimitFirstCall(binding, recipe, image, upstream)
     if binding.get("bfcl_balance_prefix") is True:
         from .bfcl_balance import BFCLBalanceFirstCall
 
