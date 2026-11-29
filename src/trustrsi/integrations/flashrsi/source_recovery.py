@@ -63,9 +63,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
 
         return TerminalBenchSourcePrefix(binding, recipe, image, upstream)
     if binding.get("jobbench_source_prefix") is True:
-        from .jobbench_source import JobBenchSourcePrefix
+        from .jobbench_source import JobBenchJudgeSourcePrefix, JobBenchSourcePrefix
 
-        return JobBenchSourcePrefix(binding, recipe, image, upstream)
+        prefix = JobBenchJudgeSourcePrefix if binding.get("jobbench_rubric") else JobBenchSourcePrefix
+        return prefix(binding, recipe, image, upstream)
     if binding.get("workbench_analysis_prefix") is True:
         from .workbench_source import WorkBenchAnalysisPrefix
 

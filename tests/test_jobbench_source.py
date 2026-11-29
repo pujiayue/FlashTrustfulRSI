@@ -57,3 +57,33 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
         self.assertTrue(tail.used)
         invoke("chat", {}, request_id="source-000001-0002")
         self.assertEqual(paid, ["source-000001-0002"])
+
+    def test_restart_bills_only_the_unfinished_episode_and_preserves_its_input(self):
+        payload = {"config": {"source_dir": "/old", "llm": {"max_tokens": 8192}},
+                   "task_text": "Write a meeting summary."}
+        tail = JobBenchTargetTail(payload, (), restart=True, output_cap=16384)
+        paid = []
+
+        def provider(protocol, request, *, request_id):
+            paid.append((request_id, request))
+            return {"id": "fresh"}
+
+        with self.assertRaisesRegex(ValueError, "declared output cap"):
+            tail.bind(None, payload, provider)
+        rebuilt = {**payload, "config": {"source_dir": "/new", "llm": {"max_tokens": 16384}}}
+        with self.assertRaisesRegex(ValueError, "target input changed"):
+            tail.bind(None, {**rebuilt, "task_text": "Another task."}, provider)
+        invoke = tail.bind(None, rebuilt, provider)
+        with self.assertRaisesRegex(ValueError, "first request"):
+            invoke("chat", {}, request_id="source-000001-0002")
+        self.assertFalse(tail.used)
+        self.assertEqual(paid, [])
+
+        body = {"messages": [{"role": "user", "content": payload["task_text"]}]}
+        self.assertEqual(invoke("chat", body, request_id="source-000001-0001"), {"id": "fresh"})
+        self.assertTrue(tail.used)
+        self.assertEqual(tail.replayed, [])
+        self.assertEqual(paid[0][1]["messages"][:-1], body["messages"])
+        self.assertIn("short pieces", paid[0][1]["messages"][-1]["content"])
+        invoke("chat", body, request_id="source-000001-0002")
+        self.assertEqual(paid[1], ("source-000001-0002", body))

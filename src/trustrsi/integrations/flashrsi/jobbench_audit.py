@@ -3,16 +3,19 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import signature
+from trustrsi.evidence.first_source_call import hermes_request
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .jobbench import judge_submission, unpack_submission
+from .jobbench_source import JobBenchTargetTail
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -215,3 +218,138 @@ def verify_empty_jobbench_arm(source, manifest, audit, arm, executions):
         "original_sha256": arm["sha256"], "original_reward": 0, "original_submitted_files": 0,
         "role": original.role, "repetition": original.repetition, "snapshot_id": original.snapshot_id,
     }
+
+
+_LISTING_COMMAND = re.compile(r"(?:^|[;&\n] *)ls -la(?=$|[ &;\n])")
+_LISTING_ROW = re.compile(
+    r"^([d-][rwx-]{9} +[0-9]+ +root +root) +([0-9]+) +[A-Z][a-z]{2} +[0-9]{1,2} +[0-9:]+ (.+)$"
+)
+
+
+def _hermes_listing_request(request, transport_size):
+    """Ignore native container listing times and the witnessed transport manifest size."""
+    request = hermes_request(request)
+    listings, messages = set(), []
+    for message in request["messages"]:
+        for call in message.get("tool_calls") or ():
+            fn = call["function"]
+            if fn["name"] == "terminal" and _LISTING_COMMAND.search(json.loads(fn["arguments"])["command"]):
+                listings.add(call["id"])
+        if message.get("role") == "tool" and message.get("tool_call_id") in listings:
+            body = json.loads(message["content"])
+            lines = body.get("output", "").splitlines(keepends=True)
+            in_listing = False
+            for i, line in enumerate(lines):
+                row = _LISTING_ROW.match(line) if in_listing else None
+                if row:
+                    metadata, size, name = row.groups()
+                    if name == "request.json" and int(size) == transport_size:
+                        size = "<transport manifest>"
+                    lines[i] = f"{metadata} {size} <sandbox mtime> {name}" + ("\n" if line.endswith("\n") else "")
+                else:
+                    in_listing = bool(re.fullmatch(r"total [0-9]+\n", line))
+            message = {**message, "content": {**body, "output": "".join(lines)}}
+        messages.append(message)
+    return {**request, "messages": messages}
+
+
+class JobBenchAuditTail(JobBenchTargetTail):
+    """Match a sealed Hermes tool prefix before the first unbilled holdout request."""
+
+    def __init__(self, role, inputs, requests):
+        super().__init__(inputs, requests)
+        self.role = role
+        self.invocation = f"{role}-000001"
+        self.next_request = f"{self.invocation}-{len(requests) + 1:04d}"
+        self.sealed_ids = frozenset(row[0] for row in requests)
+        self.dispatched = False
+
+    def same_request(self, actual, expected, payload):
+        def compare(request, inputs):
+            size = len(json.dumps(inputs, ensure_ascii=False, indent=2, default=dict).encode())
+            return _hermes_listing_request(request, size)
+
+        return compare(actual, payload) == compare(expected, self.inputs)
+
+    def bind(self, directory, payload, invoke):
+        def dispatch(protocol, body, request_id):
+            if not self.dispatched:
+                _require(request_id == self.next_request, "Unexpected first unbilled JobBench holdout request")
+                self.dispatched = True
+            _require(request_id not in self.sealed_ids, "Cannot bill a sealed JobBench holdout request")
+            return invoke(protocol, body, request_id)
+
+        return super().bind(directory, payload, dispatch)
+
+
+def reconcile_jobbench_budget_audit(source):
+    """Regrade the three finished arms and reopen only the unbilled Hermes boundary."""
+    source = Path(source).resolve()
+    trust = source / "trust"
+    manifest = _read(source / "manifest.json")
+    state = _read(source / "status.json")
+    audit, = manifest["audits"]
+    schedule = manifest["audit_schedule"]
+    _require(
+        (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+        == ("jobbench", "gepa", "hermes") and audit["benchmark"]["name"] == "jobbench"
+        and manifest["model"] == "deepseek-flash" and manifest["formal_data_used"] is False
+        and manifest["runs_formal_eval"] is False and state["status"] == "failed"
+        and "BudgetExceeded" in state["error"] and not manifest.get("resume_from")
+        and (schedule["repeats"], schedule["frozen_repeats"]) == (2, 1),
+        "Expected a sealed native JobBench GEPA holdout budget stop",
+    )
+    name = audit["name"]
+    task, = create_benchmark(audit["benchmark"]).load()["test"]
+    _require(manifest["input_membership"][name] == [task.task_id]
+             and not any(task.task_id in ids for ids in manifest["input_membership"]["source"].values()),
+             "JobBench holdout membership changed")
+    snapshots = _read(trust / "selection.json")["snapshots"]
+    ledger = tuple(settled(source, "chat", _CHAT))
+    roles = (("initial", 1), ("initial", 2), ("selected", 1))
+    entries = []
+    for role, repeat in roles:
+        stem = f"{name}-{role}" + (f"-rep{repeat}" if repeat > 1 else "")
+        archive = trust / f"{stem}.json"
+        folder = source / "invocations" / f"{stem}-000001"
+        snapshot = snapshots[role]["id"]
+        raw, _ = verify_jobbench_target(folder, task, snapshot, ledger, snapshot_file=trust / f"{role}.json")
+        row, = _read(archive)
+        event = row["messages"][-1]
+        _verification(source, task, snapshot, event, raw, row)
+        verdict = Path(event["verifier_directory"])
+        files = (folder / "input.json", folder / "result.json", folder / "process.json",
+                 verdict.parent / "submission.tar", verdict / "verification.json", verdict / "reward.json")
+        entries.append({
+            "role": role, "repetition": repeat, "snapshot_id": snapshot, "evidence": archive.name,
+            "sha256": digest(archive), "reused": False,
+            "witnesses": [{"file": str(file.relative_to(source)), "sha256": digest(file)} for file in files],
+        })
+    _require({p.name for p in trust.glob(f"{name}-*.json")} == {r["evidence"] for r in entries},
+             "Expected exactly the three complete JobBench holdout arms")
+    role = f"{name}-selected-rep2"
+    invocation = f"{role}-000001"
+    folder = source / "invocations" / invocation
+    requests = [r for r in ledger if r[0].startswith(invocation + "-")]
+    inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
+    count = len(requests)
+    _require(
+        {p.name for p in (source / "invocations").glob(f"{name}-*")} ==
+        {f'{r["evidence"].removesuffix(".json")}-000001' for r in entries} | {invocation}
+        and count > 0 and not process["returncode"] and result["document"]["status"] == "error"
+        and process["inference_calls"] == count + 1
+        and process["wire_errors"] == [{"error_type": "BudgetExceeded", "calls": count + 1}]
+        and signature(inputs) == result["input_sha256"] and inputs["snapshot_id"] == snapshots["selected"]["id"]
+        and inputs["original_prompt"] == task.question and inputs["environment"]["task_id"] == task.task_id
+        and [r[0] for r in requests] == [f"{invocation}-{i:04d}" for i in range(1, count + 1)]
+        and all(r[2]["choices"][0]["finish_reason"] == "tool_calls" for r in requests),
+        "JobBench archive does not end at an unbilled holdout turn",
+    )
+    tail = JobBenchAuditTail(role, inputs, requests)
+    return {
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "jobbench-audit-budget",
+        "source": str(source), "manifest_sha256": digest(source / "manifest.json"), "model_calls": 0,
+        "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
+        "interruption": {"next_request": tail.next_request, "settled_requests": count,
+                         "invocation_sha256": digest(folder / "input.json"), "stop_sha256": digest(folder / "process.json")},
+    }, tail

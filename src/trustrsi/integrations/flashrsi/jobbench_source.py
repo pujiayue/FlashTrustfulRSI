@@ -1,4 +1,4 @@
-"""Preserve JobBench source submissions across a development budget stop."""
+"""Preserve JobBench source submissions across interrupted development runs."""
 
 from collections import defaultdict, deque
 from copy import deepcopy
@@ -12,7 +12,7 @@ from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.first_source_call import checkout_request
 from trustrsi.evidence.invocation_prefix import settled_spend, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled, text_worker_transport
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_invalid_chat_reply
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
@@ -70,29 +70,47 @@ class JobBenchTargetTail:
 
     invocation = "source-000001"
 
-    def __init__(self, inputs, requests):
+    def __init__(self, inputs, requests, *, restart=False, output_cap=None):
         self.inputs = inputs
         self.requests = deque(requests)
         self.replayed = []
+        self.restart = restart
+        self.restarted = False
+        self.output_cap = output_cap
 
     @property
     def used(self):
-        return not self.requests
+        return self.restarted if self.restart else not self.requests
+
+    def same_request(self, actual, expected, payload):
+        return _jobbench_request(actual) == _jobbench_request(expected)
 
     def bind(self, directory, payload, invoke):
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
+        if self.output_cap is not None:
+            llm = config["llm"]
+            _require(llm["max_tokens"] == self.output_cap, "JobBench did not apply its declared output cap")
+            config["llm"] = {**llm, "max_tokens": self.inputs["config"]["llm"]["max_tokens"]}
         _require({**payload, "config": config} == self.inputs, "JobBench target input changed")
 
         def call(protocol, body, request_id=None):
             if self.used:
                 return invoke(protocol, body, request_id=request_id)
+            if self.restart:
+                _require(protocol == "chat" and request_id == f"{self.invocation}-0001",
+                         "Expected the first request of the unfinished JobBench episode")
+                self.restarted = True
+                messages = [*body["messages"], {"role": "user", "content":
+                    "Save long submission files in short pieces using the available file tools. "
+                    "Give a brief final reply after saving the submission."}]
+                return invoke(protocol, {**body, "messages": messages}, request_id=request_id)
             name, expected, response, _, _, checksum = self.requests[0]
             ordinal = name.rsplit("-", 1)[-1]
             actual = {"thinking": {"type": "disabled"}, "stream": False, **body}
             if "max_completion_tokens" in actual:
                 actual["max_tokens"] = actual.pop("max_completion_tokens")
             _require(protocol == "chat" and request_id == f"{self.invocation}-{ordinal}"
-                     and _jobbench_request(actual) == _jobbench_request(expected),
+                     and self.same_request(actual, expected, payload),
                      f"Rebuilt JobBench request differs at {name}")
             self.requests.popleft()
             self.replayed.append({"request": name, "sha256": checksum})
@@ -106,27 +124,51 @@ class JobBenchSourcePrefix:
         run = self.source = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         old = _read(manifest)
+        truncated = binding.get("jobbench_truncated_submission") is True
+        method, harness = old["algorithm"]["name"], old["harness"]
+        allowed = (method in {"gepa", "ace"} and harness == "hermes"
+                   if truncated else (method, harness) == ("gepa", "opencode"))
         _require(digest(manifest) == binding["manifest_sha256"]
                  and old["image"] == image and old["upstream_commit"] == upstream
-                 and old["harness"] == "opencode" and old["algorithm"]["name"] == "gepa"
+                 and allowed
                  and old["source"]["name"] == "jobbench" and old["worker"]["type"] == "llm"
                  and old["runs_formal_eval"] is False and old["model"] == "deepseek-flash"
                  and not old.get("invocation_prefix") and not (run / "trust/selection.json").exists()
                  and _read(run / "status.json")["status"] == "failed",
-                 "Expected a native JobBench GEPA development budget stop")
+                 "Expected a native JobBench development stop")
         budget = recipe["budget"]
-        _require({**old["budget"], "requests": budget["requests"], "input_tokens": budget["input_tokens"]}
-                 == budget and budget["requests"] > old["budget"]["requests"]
-                 and budget["input_tokens"] > old["budget"]["input_tokens"],
-                 "Only native JobBench request and input-token budgets may increase")
-        for key in set(recipe) - {"invocation_prefix", "budget"}:
+        output_cap = None
+        if truncated:
+            if budget != old["budget"]:
+                output_cap = budget["per_call_output"]
+                _require(old["budget"]["per_call_output"] == 8192 and output_cap == 16384
+                         and {**budget, "per_call_output": 8192} == old["budget"],
+                         "Only double the per-call output cap for the witnessed truncation")
+        else:
+            _require({**old["budget"], "requests": budget["requests"], "input_tokens": budget["input_tokens"]}
+                     == budget and budget["requests"] > old["budget"]["requests"]
+                     and budget["input_tokens"] > old["budget"]["input_tokens"],
+                     "Only native JobBench request and input-token budgets may increase")
+        for key in set(recipe) - {"invocation_prefix", "budget", "job_id"}:
             _require(old.get(key) == recipe[key], f"JobBench continuation changed {key}")
 
-        chat, judge = (list(settled(run, role, _ENDPOINT)) for role in ("chat", "judge"))
         ledger = ledger_status(run / "provider-chat")
-        self.usage = {"requests": len(chat), "input_tokens": ledger["accounted_input"],
+        rejected = None
+        receipt = None
+        if truncated:
+            stopped, = (row for row in ledger["calls"] if row["state"] != "success")
+            rejected = stopped["call_id"]
+            receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
+            _require(receipt is not None and receipt[0] == "ValueError: Empty or truncated completion"
+                     and receipt[2]["finish_reason"] == "length"
+                     and any(call["function"]["name"] == "write_file" and len(call["function"]["arguments"]) > 32768
+                             for call in receipt[2]["message"].get("tool_calls") or ()),
+                     "Expected a sealed, truncated full-file write")
+        chat = list(settled(run, "chat", _ENDPOINT, witnessed_rejection=rejected))
+        judge = list(settled(run, "judge", _ENDPOINT))
+        self.usage = {"requests": len(ledger["calls"]), "input_tokens": ledger["accounted_input"],
                       "output_tokens": ledger["accounted_output"]}
-        self.spent = settled_spend(run, len(chat) + len(judge))
+        self.spent = settled_spend(run, self.usage["requests"] + len(judge))
         target = defaultdict(list)
         judge_episodes = defaultdict(list)
         worker = {}
@@ -138,7 +180,7 @@ class JobBenchSourcePrefix:
                 target[name.rsplit("-", 1)[0]].append(row)
         for row in judge:
             judge_episodes[row[0].rsplit("-", 1)[0]].append(row)
-        _require(bool(worker), "Missing sealed GEPA worker replies")
+        _require(bool(worker) or truncated, "Missing sealed GEPA worker replies")
         self.worker = worker
         self.worker_ids = frozenset(worker)
         self.queue, self.proof = self._source_episodes(old, target, judge_episodes)
@@ -148,11 +190,16 @@ class JobBenchSourcePrefix:
         location = run / "invocations" / pending
         inputs, process, result = self._invocation(location, requests, expected_status="error")
         count = len(requests) + 1
-        _require(process["inference_calls"] == count
-                 and process["wire_errors"] == [{"error_type": "BudgetExceeded", "calls": count}],
-                 "JobBench source did not stop before its next request")
         self.missing = f"{pending}-{count:04d}"
-        self.partial_target = JobBenchTargetTail(inputs, requests)
+        expected_error = "TransportError" if truncated else "BudgetExceeded"
+        _require(process["inference_calls"] == count and (rejected is None or rejected == self.missing)
+                 and process["wire_errors"] == [{"error_type": expected_error, "calls": count}],
+                 "JobBench source did not stop before its next request")
+        # Hermes directory listings expose fresh sandbox files. Only complete
+        # source episodes can be reused when those tool observations differ.
+        self.pending = pending
+        self.partial_target = JobBenchTargetTail(
+            inputs, () if truncated else requests, restart=truncated, output_cap=output_cap)
 
     @staticmethod
     def _invocation(folder, requests, *, expected_status):
@@ -163,13 +210,14 @@ class JobBenchSourcePrefix:
                  "JobBench invocation did not match its settled request order")
         return inputs, process, result["document"]
 
-    def _source_episodes(self, recipe, target, judges):
+    def _source_episodes(self, recipe, target, judges, *, skip=0):
         run = self.source
         benchmark = create_benchmark(recipe["source"])
         splits = benchmark.load()
         tasks = {t.task_id: t for split in ("train", "dev") for t in splits[split]}
         queue, proof = deque(), []
-        for path in sorted((run / "trust/native/trajectories").glob("*.json")):
+        paths = sorted((run / "trust/native/trajectories").glob("*.json"))
+        for path in paths[skip:]:
             trace = _read(path)
             if not trace.get("trajectories"):
                 continue
@@ -233,8 +281,109 @@ class JobBenchSourcePrefix:
         _require(not self.queue and not self.worker and self.partial_target.used
                  and _read(trust/"events.json")[:len(previous)] == previous,
                  "JobBench continuation did not consume its sealed native prefix")
+        continuation = ({"restarted_source_episode": self.pending, "previous_truncated_request": self.missing}
+                        if self.partial_target.restart else {"first_unbilled_request": self.missing})
+        if self.partial_target.output_cap is not None:
+            continuation["new_per_call_output_cap"] = self.partial_target.output_cap
         write_json(trust/"continued-prefix.json", {
             "source": str(self.source), "reused_episodes": self.proof,
             "reused_partial_requests": self.partial_target.replayed,
-            "first_unbilled_request": self.missing,
+            **continuation,
+        })
+
+
+class JobBenchJudgeSourcePrefix(JobBenchSourcePrefix):
+    """Continue native evolution after restoring its completed source submission."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        from .jobbench_audit import recover_jobbench_rubric, verify_jobbench_target
+
+        run = self.source = Path(binding["directory"]).resolve()
+        old = _read(run / "manifest.json")
+        _require(
+            set(binding) == {"directory", "manifest_sha256", "jobbench_source_prefix", "jobbench_rubric"}
+            and digest(run / "manifest.json") == binding["manifest_sha256"]
+            and old["image"] == image and old["upstream_commit"] == upstream
+            and (old["source"]["name"], old["algorithm"]["name"], old["harness"]) == ("jobbench", "gepa", "hermes")
+            and old["model"] == "deepseek-flash" and not old["runs_formal_eval"]
+            and not (run / "trust/selection.json").exists()
+            and old["invocation_prefix"].get("jobbench_truncated_submission") is True,
+            "Expected a sealed JobBench GEPA source judge interruption",
+        )
+        stable = set(recipe) - {"invocation_prefix", "budget", "job_id"}
+        _require(all(old.get(key) == recipe[key] for key in stable), "JobBench source judge recovery changed the recipe")
+        budget, original_budget = recipe["budget"], old["budget"]
+        _require(
+            {**budget, "requests": original_budget["requests"], "input_tokens": original_budget["input_tokens"]}
+            == original_budget and 0 <= budget["requests"] - original_budget["requests"] <= 200
+            and original_budget["input_tokens"] <= budget["input_tokens"]
+            <= original_budget["input_tokens"] + 5_000_000,
+            "JobBench source continuation can only expand the cumulative request and input limits",
+        )
+        parent_binding = old["invocation_prefix"]
+        parent_manifest = _read(Path(parent_binding["directory"]) / "manifest.json")
+        parent = JobBenchSourcePrefix(
+            parent_binding, {**parent_manifest, "budget": original_budget}, image, upstream)
+        _require(len(parent.queue) == 1 and not parent.worker, "Unexpected earlier JobBench source prefix")
+        earlier_trace = "trust/native/trajectories/00001-baseline.json"
+        _require(digest(run / earlier_trace) == parent.proof[0]["witnesses"][earlier_trace],
+                 "Intermediate JobBench run changed the imported source trajectory")
+        _require(old["replayed_usage"] == {**parent.usage, "accounted_units": parent.spent},
+                 "Intermediate JobBench run changed its imported accounting")
+
+        chat = tuple(settled(run, "chat", _ENDPOINT))
+        target, judges = defaultdict(list), defaultdict(list)
+        self.worker = {}
+        for row in chat:
+            if row[0].startswith("text-worker-"):
+                self.worker[row[0]] = (row[1], row[2])
+            else:
+                target[row[0].rsplit("-", 1)[0]].append(row)
+        self.worker_ids = frozenset(self.worker)
+        pending = max(target)
+        invocation = run / "invocations" / pending
+        inputs = _read(invocation / "input.json")
+        benchmark = create_benchmark(old["source"])
+        task, = (row for role, rows in benchmark.load().items() if role in ("train", "dev")
+                 for row in rows if row.task_id == inputs["environment"]["task_id"])
+        snapshot = inputs["snapshot_id"]
+        snapshot_file = run / "trust/native/snapshots" / f"{snapshot}.json"
+        raw, count = verify_jobbench_target(invocation, task, snapshot, chat, snapshot_file=snapshot_file)
+        event, discarded, judge_ledger, witness = recover_jobbench_rubric(
+            run, old, binding["jobbench_rubric"], invocation, task, snapshot, count)
+        self.rubric_witness = witness
+        for row in settled(run, "judge", _ENDPOINT, witnessed_rejection=discarded["call_id"]):
+            judges[row[0].rsplit("-", 1)[0]].append(row)
+        pending_judges = judges.pop(discarded["call_id"].rsplit("-", 1)[0])
+        _require(len(pending_judges) == witness["original_rubrics_reused"], "Unmatched JobBench rubric requests")
+        target.pop(pending)
+        completed, proof = self._source_episodes(old, target, judges, skip=1)
+        _require(not target and not judges and pending == f"source-{len(completed)+1:06d}",
+                 "Recovered JobBench submission is not the next source episode")
+        record = {**{key: value for key, value in raw.items() if key != "task"}, "messages": [*raw["messages"], event]}
+        row, = benchmark.grade((native_adapter.records.decode(record, task=task),))
+        self.queue = parent.queue
+        self.queue.extend(completed)
+        self.queue.append((snapshot, task, row))
+        self.proof = [
+            *({**item, "archive": str(parent.source)} for item in parent.proof),
+            *({**item, "archive": str(run)} for item in proof),
+            {"archive": str(run), "task_id": task.task_id, "scores": dict(row.metrics),
+             "target_calls": count, "judge_calls": event["judge_calls"], "rubric_recovery": witness},
+        ]
+        current = ledger_status(run / "provider-chat")
+        usage = {"requests": len(chat), "input_tokens": current["accounted_input"],
+                 "output_tokens": current["accounted_output"]}
+        self.usage = {key: value + usage[key] for key, value in parent.usage.items()}
+        self.spent = sum((
+            parent.spent, settled_spend(run, len(chat) + len(ledger_status(run / "provider-judge")["calls"])),
+            settled_spend(Path(binding["jobbench_rubric"]["directory"]), len(judge_ledger["calls"])),
+        ))
+
+    def verify_history(self, trust):
+        previous = _read(self.source / "trust/events.json")
+        _require(not self.queue and not self.worker and _read(trust / "events.json")[:len(previous)] == previous,
+                 "JobBench resumed evolution did not consume its verified source history")
+        write_json(trust / "continued-prefix.json", {
+            "source": str(self.source), "reused_episodes": self.proof, "rubric_recovery": self.rubric_witness,
         })

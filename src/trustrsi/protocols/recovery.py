@@ -70,6 +70,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     reconstruction = None
     banking_tail = None
     spreadsheet_tail = None
+    jobbench_tail = None
     if supplement:
         from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
         cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
@@ -93,6 +94,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
+        if index.get('reconciler') == 'jobbench-audit-budget':
+            from trustrsi.integrations.flashrsi.jobbench_audit import reconcile_jobbench_budget_audit
+
+            expected, jobbench_tail = reconcile_jobbench_budget_audit(source)
+            if index != expected:
+                raise ValueError('Unverified JobBench audit receipt')
         if index.get('reconciler') == 'widesearch-output-stop':
             from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit
 
@@ -198,7 +205,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             complete.append(name)
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
-            'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail}
+            'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
+            'jobbench_audit_tail':jobbench_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -240,6 +248,12 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         if not tail.used:
             raise ValueError('Spreadsheet audit did not consume its recorded target requests')
         write_json(dest/'continued-spreadsheet-audit.json', tail.proof)
+    if tail := plan.get('jobbench_audit_tail'):
+        if not tail.used or not tail.dispatched:
+            raise ValueError('JobBench did not continue its verified holdout request')
+        write_json(dest/'continued-jobbench-audit.json', {
+            'role': tail.role, 'reused_requests': tail.replayed, 'first_unbilled_request': tail.next_request,
+        })
     if plan.get('banking_audit_tail'):
         role, tail = plan['banking_audit_tail']
         if not tail.used:

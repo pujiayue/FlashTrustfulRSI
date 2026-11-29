@@ -1,6 +1,7 @@
 """Regression tests for matching replayed independent JobBench rubrics."""
 
 import io
+import json
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
@@ -9,10 +10,42 @@ import unittest
 from unittest.mock import patch
 
 from trustrsi.evidence.provenance import digest
-from trustrsi.integrations.flashrsi.jobbench_audit import _replay_verifier, verify_empty_jobbench_arm
+from trustrsi.integrations.flashrsi.jobbench_audit import JobBenchAuditTail, _replay_verifier, verify_empty_jobbench_arm
 
 
 class JobBenchRubricReplayTests(unittest.TestCase):
+    def test_holdout_replay_accepts_listing_metadata_only_and_uses_next_request(self):
+        payload = {"config": {"source_dir": "/recorded/seed"}}
+        fresh = {"config": {"source_dir": "/new/seed"}}
+        role = "heldout-selected-rep2"
+
+        def request(inputs, stamp, size):
+            header = ("Active Hermes profile: default. Other profiles (if any) live under "
+                      "/tmp/checkout-profile1/profiles/<name>/\n"
+                      "Current working directory: /tmp/flashrsi-hermes-working1/work\n"
+                      "Scratch directory: /tmp/flashrsi-hermes-shell-scratch1/scratch")
+            length = len(json.dumps(inputs, ensure_ascii=False, indent=2).encode())
+            listing = f"total 12\n-rw-r--r-- 1 root root {length} {stamp} request.json\n"
+            listing += f"-rw-r--r-- 1 root root {size} {stamp} memo.txt\n"
+            return {"messages": [{"role": "system", "content": header},
+                                 {"role": "assistant", "tool_calls": [{"id": "one", "function": {
+                                     "name": "terminal", "arguments": '{"command":"ls -la"}'}}]},
+                                 {"role": "tool", "tool_call_id": "one",
+                                  "content": json.dumps({"output": listing})}]}
+
+        original = request(payload, "Nov 29 07:41", 5)
+        expected = {"stream": False, "thinking": {"type": "disabled"}, **original}
+        call_id = f"{role}-000001-0001"
+        tail = JobBenchAuditTail(role, payload, [(call_id, expected, {"id": "original"}, 11, 4, "seal")])
+        call = tail.bind(None, fresh, lambda protocol, body, request_id: request_id)
+        with self.assertRaisesRegex(ValueError, "request differs"):
+            call("chat", request(fresh, "Nov 30 09:11", 6), call_id)
+        self.assertEqual(call("chat", request(fresh, "Nov 30 09:11", 5), call_id), {"id": "original"})
+        with self.assertRaisesRegex(ValueError, "first unbilled"):
+            call("chat", {}, call_id)
+        self.assertEqual(call("chat", {}, tail.next_request), f"{role}-000001-0002")
+        self.assertTrue(tail.used and tail.dispatched)
+
     def test_submission_probe_requires_an_unchanged_empty_verdict(self):
         with TemporaryDirectory() as root:
             source = Path(root)

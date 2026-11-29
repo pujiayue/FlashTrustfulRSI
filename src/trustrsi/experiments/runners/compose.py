@@ -281,7 +281,8 @@ async def execute(args):
                     prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None,
                     source_gate=source_gate)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
-                audit_tail = resume_plan.get('spreadsheet_audit_tail') if resume_plan else None
+                audit_tail = (resume_plan.get('spreadsheet_audit_tail') or
+                              resume_plan.get('jobbench_audit_tail')) if resume_plan else None
                 if audit_tail is not None and audit_tail.role != role:
                     audit_tail = None
                 target_tail = (first_call or getattr(environment_prefix, "partial_target", None)
