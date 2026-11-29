@@ -89,6 +89,16 @@ def _has_native_fields(text, expected):
     return set(value) == {'accept','reason'}
 
 
+def verify_rrsi_digest_length_rejection(reply):
+    """Match the oversized JSON payload to the native RRSI parsing rule."""
+    from flashrsi.algorithms._replies import tagged
+    from flashrsi.algorithms.rrsi import _DIGEST_MAX_CHARS
+
+    value = tagged(reply, 'DIGEST')
+    if len(value) <= _DIGEST_MAX_CHARS or not isinstance(json.loads(value), dict):
+        raise ValueError('The sealed digest did not exceed the native length limit')
+
+
 def validate_rrsi_digest(value, trace, task_id, lens, characters):
     """Apply the native RRSI evidence checks without running a worker."""
     from flashrsi.algorithms.rrsi import _DIGEST_MAX_CHARS, _quote_in_trace

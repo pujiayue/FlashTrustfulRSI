@@ -99,6 +99,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .finance_source import FinanceEditorPrefix
 
         return FinanceEditorPrefix(binding, recipe, image, upstream)
+    if binding.get("officeqa_digest_prefix") is True:
+        from .officeqa_source import OfficeQADigestPrefix
+
+        return OfficeQADigestPrefix(binding, recipe, image, upstream)
     if binding.get("travelplanner_source_prefix") is True:
         from .travelplanner_source import TravelPlannerSourcePrefix
 

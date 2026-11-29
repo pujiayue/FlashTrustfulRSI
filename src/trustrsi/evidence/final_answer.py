@@ -251,11 +251,12 @@ class DigestEvidenceCorrection:
         from .provider_receipts import settled
         match = re.fullmatch(r'RRSI digest invalid: digest evidence\[(\d+)\]\.quote must be an exact substring '
                              r'of one decoded trace value; put field names in where, not in quote', reason)
+        too_long = reason == 'RRSI digest invalid: digest exceeds 6000 characters'
         path = run/'invocations'/name
         original = json.loads((path/'input.json').read_bytes())
         doc = json.loads((path/'result.json').read_bytes())['document']
         expected = original['edit_inputs']
-        if not match or not original['prompt'].startswith('[RRSI: digest]') or set(expected or {}) != {'trace.json'}:
+        if not (match or too_long) or not original['prompt'].startswith('[RRSI: digest]') or set(expected or {}) != {'trace.json'}:
             raise ValueError('Expected a native digest rejection on the original trace')
         source_file=expected['trace.json']
         public_mode = 0o755 if source_file['mode'] & 0o111 else 0o644
@@ -272,6 +273,13 @@ class DigestEvidenceCorrection:
         if (choice['finish_reason'] != 'stop' or choice['message'].get('tool_calls')
                 or answer != doc['native_result']['answer'] or doc['native_result']['stop_reason']!='completed'):
             raise ValueError('Original worker response differs from the rejected digest')
+        if too_long:
+            from trustrsi.integrations.flashrsi.workers import verify_rrsi_digest_length_rejection
+
+            verify_rrsi_digest_length_rejection(answer)
+            self.verified_feedback = (
+                ' Keep the digest under 5000 characters. Use at most five short decisive excerpts and concise notes.'
+            )
         self.history = [*terminal['messages'],{'role':'assistant','content':answer}]
         self.reason = reason
         self.witness = {'original':str(path),'original_result_sha256':sha256((path/'result.json').read_bytes()).hexdigest(),
