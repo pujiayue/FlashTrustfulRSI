@@ -48,6 +48,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     cached = {}
     reconstruction = None
     banking_tail = None
+    spreadsheet_tail = None
     if supplement:
         from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
         cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
@@ -62,6 +63,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
             if index != reconcile_appworld_audit(source):
                 raise ValueError('Unverified AppWorld holdout receipt')
+        if index.get('reconciler') == 'spreadsheet-budget':
+            from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import reconcile_spreadsheet_audit
+
+            expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
+            if index != expected:
+                raise ValueError('Unverified Spreadsheet audit receipt')
         if index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
@@ -144,7 +151,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             complete.append(name)
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
-            'banking_audit_tail':banking_tail}
+            'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -182,6 +189,10 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     write_json(dest/'audit.json',results)
     if plan.get('audit_reconstruction'):
         write_json(dest/'continued-audit-reconstruction.json', plan['audit_reconstruction'])
+    if tail := plan.get('spreadsheet_audit_tail'):
+        if not tail.used:
+            raise ValueError('Spreadsheet audit did not consume its recorded target requests')
+        write_json(dest/'continued-spreadsheet-audit.json', tail.proof)
     if plan.get('banking_audit_tail'):
         role, tail = plan['banking_audit_tail']
         if not tail.used:

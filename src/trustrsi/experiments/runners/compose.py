@@ -277,10 +277,13 @@ async def execute(args):
                     prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None,
                     source_gate=source_gate)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
+                audit_tail = resume_plan.get('spreadsheet_audit_tail') if resume_plan else None
+                if audit_tail is not None and audit_tail.role != role:
+                    audit_tail = None
                 agent = bind_snapshot_harness(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
                     prefix=prefix if role=='source' and environment_prefix is None else None,
-                    first_call=first_call if role=='source' else None)
+                    first_call=first_call if role=='source' else audit_tail)
             else:
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug,

@@ -1,9 +1,86 @@
 import importlib.util
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from trustrsi.integrations.flashrsi.spreadsheetbench2 import WorkbookTools
+from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import SpreadsheetAuditTail
+
+
+class SpreadsheetContinuationTests(unittest.TestCase):
+    def test_resume_only_after_matching_each_settled_request(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            original = directory / 'input.json'
+            payload = {'snapshot_id': 'selected', 'config': {'source_dir': '/recorded/seed'}}
+            original.write_text(json.dumps(payload))
+            call_id = 'heldout-frozen-000001-0001'
+            body = {'messages': [{'role': 'user', 'content': 'Read the workbook'}]}
+            request = {'stream': False, 'thinking': {'type': 'disabled'}, **body}
+            rows = [(call_id, request, {'id': 'original'}, 6, 1, 'sealed-sha')]
+            tail = SpreadsheetAuditTail('pi', (original,), 'heldout-frozen', rows)
+            sent = []
+
+            def send(protocol, request, request_id=None):
+                sent.append(request_id)
+                return {'id': 'new'}
+
+            relay = tail.bind(directory, {**payload, 'config': {'source_dir': '/continued/seed'}}, send)
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                relay('chat', {'messages': []}, call_id)
+            self.assertFalse(tail.used)
+            self.assertEqual(sent, [])
+            self.assertEqual(relay('chat', body, call_id), {'id': 'original'})
+            self.assertTrue(tail.used)
+            with self.assertRaisesRegex(ValueError, 'repeat a settled'):
+                relay('chat', body, call_id)
+            self.assertEqual(relay('chat', body, 'heldout-frozen-000001-0002'), {'id': 'new'})
+            self.assertEqual(sent, ['heldout-frozen-000001-0002'])
+
+    def test_formula_addresses_change_without_changing_the_tool_reply(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            original = directory / 'input.json'
+            payload = {'snapshot_id': 'selected', 'config': {'source_dir': '/recorded/seed'}}
+            original.write_text(json.dumps(payload))
+            call_id = 'heldout-frozen-000001-0001'
+            body = {'messages': [{'role': 'tool', 'content':
+                                 'A1: <openpyxl.worksheet.formula.ArrayFormula object at 0xabc>'}]}
+            request = {'stream': False, 'thinking': {'type': 'disabled'}, **body}
+            tail = SpreadsheetAuditTail('pi', (original,), 'heldout-frozen',
+                                        [(call_id, request, {'id': 'sealed'}, 6, 1, 'sha')])
+            relay = tail.bind(directory, payload, lambda *_args, **_kwargs: self.fail('Unnecessary request'))
+            changed_type = {'messages': [{'role': 'tool', 'content':
+                                         'A1: <openpyxl.worksheet.formula.DataTableFormula object at 0xdef>'}]}
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                relay('chat', changed_type, call_id)
+            changed_address = {'messages': [{**body['messages'][0],
+                                            'content': body['messages'][0]['content'].replace('0xabc', '0xdef')}]}
+            self.assertEqual(relay('chat', changed_address, call_id), {'id': 'sealed'})
+
+    def test_pi_replay_uses_the_current_sandbox_working_directory(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            original = directory / 'input.json'
+            payload = {'snapshot_id': 'selected', 'config': {'source_dir': '/recorded/seed'}}
+            original.write_text(json.dumps(payload))
+            call_id = 'heldout-frozen-000001-0001'
+            previous = '/tmp/flashrsi-pi-previous/work'
+            current = '/tmp/flashrsi-pi-current0/work'
+            def body(path):
+                return {'messages': [{'role': 'system', 'content': f'<cwd>\n{path}\n</cwd>'}]}
+
+            args = json.dumps({'command': f'cd {previous} && pwd'})
+            reply = {'choices': [{'message': {'tool_calls': [{'function': {'arguments': args}}]}}]}
+            request = {'stream': False, 'thinking': {'type': 'disabled'}, **body(previous)}
+            tail = SpreadsheetAuditTail('pi', (original,), 'heldout-frozen',
+                                        [(call_id, request, reply, 6, 1, 'sha')])
+            relay = tail.bind(directory, payload, lambda *_args, **_kwargs: self.fail('Unnecessary request'))
+            result = relay('chat', body(current), call_id)
+            observed = result['choices'][0]['message']['tool_calls'][0]['function']['arguments']
+            self.assertEqual(json.loads(observed), {'command': f'cd {current} && pwd'})
+            self.assertEqual(reply['choices'][0]['message']['tool_calls'][0]['function']['arguments'], args)
 
 
 @unittest.skipUnless(importlib.util.find_spec('openpyxl'), 'requires openpyxl')

@@ -1,14 +1,21 @@
 """Check retained workbook submissions against their original isolated verifier."""
 
+from collections import deque
+from copy import deepcopy
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from trustrsi.core.results import EvidenceRef
+from trustrsi.evidence.invocation_prefix import signature
+from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled
+from trustrsi.provider import write_json
 from trustrsi.evidence.store import ArtifactStore
 
-from .spreadsheetbench2 import SpreadsheetBench2Environment
+from .spreadsheetbench2 import SpreadsheetBench2Environment, WorkbookTools
 
 
 def spreadsheet_witnesses(run, benchmark, config):
@@ -64,3 +71,276 @@ def spreadsheet_witnesses(run, benchmark, config):
         raise ValueError("Missing workbook receipt for saved native trajectory")
 
     return verify
+
+
+_CHAT = "https://api.deepseek.com/chat/completions"
+_FORMULA_ADDRESS = re.compile(
+    r"<(openpyxl\.worksheet\.formula\.(?:ArrayFormula|DataTableFormula)) object at 0x[0-9a-fA-F]+>"
+)
+_PI_CHECKOUT = re.compile(
+    r'(?m)^(- Main documentation: |- Additional docs: |- Examples: |<project_instructions path=")'
+    r'(/tmp/checkout-[a-z0-9_]{8})(?=/runtime/pi_native/reference/|/AGENTS\.md">)'
+)
+_PI_CWD = re.compile(r'(<cwd>\n)(/tmp/flashrsi-pi-[a-z0-9_]{8}/work)(?=\n</cwd>)')
+_BUNDLE_LISTING = re.compile(
+    r"(?m)^([d-][rwx-]{9}\s+\d+\s+root\s+root\s+)(\d+)\s+"
+    r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+"
+    r"(\.{1,2}|entry\.py|environment|harness|relay\.py|request\.json|trajectory_wire\.py)$"
+)
+_PI_WORKDIR_LISTING = re.compile(
+    r"(?m)^(d[rwx-]{9}\s+\d+\s+nobody\s+nogroup\s+\d+)\s+"
+    r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+(\.{1,2})$"
+)
+
+
+def _pi_sandbox_paths(request):
+    system = next((m["content"] for m in request["messages"] if m.get("role") == "system"), "")
+    paths = {}
+    for identity, regex in (("<pi checkout>", _PI_CHECKOUT), ("<pi workdir>", _PI_CWD)):
+        matches = {m[2] for m in regex.finditer(system)}
+        if len(matches) > 1:
+            raise ValueError("Ambiguous Pi sandbox paths in the sealed request")
+        if matches:
+            paths[identity] = matches.pop()
+    return paths
+
+
+def _relocate_arguments(message, paths):
+    if not message.get("tool_calls"):
+        return message
+    return {**message, "tool_calls": [
+        {**call, "function": {
+            **call["function"],
+            "arguments": _replace_paths(call["function"]["arguments"], paths),
+        }}
+        for call in message["tool_calls"]
+    ]}
+
+
+def _replace_paths(value, paths):
+    for source, target in paths.items():
+        value = value.replace(source, target)
+    return value
+
+
+def _workbook_request_values(request, harness):
+    """Normalize sandbox-generated identity fields in verified replay only."""
+    messages = []
+    bundle_listings = set()
+    pi_listings = set()
+    sandbox = _pi_sandbox_paths(request) if harness == "pi" else {}
+    pi_paths = {path: label for label, path in sandbox.items()}
+    for message in request["messages"]:
+        role = message.get("role")
+        content = message.get("content")
+        if role == "assistant":
+            for call in message.get("tool_calls") or ():
+                function = call["function"]
+                if function.get("name") != "bash":
+                    continue
+                command = json.loads(function["arguments"]).get("command", "")
+                if harness == "opencode" and command.startswith("cd /workspace && ls -la && "):
+                    bundle_listings.add(call["id"])
+                elif "<pi workdir>" in sandbox and command.startswith(
+                    f"cd {sandbox['<pi workdir>']} && ls -la && "
+                ):
+                    pi_listings.add(call["id"])
+        if isinstance(content, str) and role == "tool":
+            content = _replace_paths(_FORMULA_ADDRESS.sub(r"<\1 object>", content), pi_paths)
+            if message.get("tool_call_id") in bundle_listings:
+                content = _BUNDLE_LISTING.sub(
+                    lambda m: f"{m[1]}{'<request size>' if m[3] == 'request.json' else m[2]} <bundle time> {m[3]}",
+                    content,
+                )
+            elif message.get("tool_call_id") in pi_listings:
+                content = _PI_WORKDIR_LISTING.sub(r"\1 <workdir time> \2", content)
+        elif isinstance(content, str) and role == "system" and harness == "pi":
+            content = _PI_CHECKOUT.sub(r"\1<pi checkout>", content)
+            content = _PI_CWD.sub(r"\1<pi workdir>", content)
+        if pi_paths and role == "assistant":
+            message = _relocate_arguments(message, pi_paths)
+        messages.append({**message, "content": content} if "content" in message else message)
+    return {**request, "messages": messages}
+
+
+def _read(path):
+    return json.loads(path.read_bytes())
+
+
+def _snapshot_invocation(run, stem, snapshot):
+    directory = run / "invocations" / f"{stem}-000001"
+    paths = tuple(directory / filename for filename in ("input.json", "process.json", "result.json"))
+    inputs, process, receipt = map(_read, paths)
+    if (inputs["snapshot_id"] != snapshot or signature(inputs) != receipt["input_sha256"]
+            or process["returncode"] or inputs.get("editing")):
+        raise ValueError("Spreadsheet audit invocation differs from its recorded snapshot")
+    return paths, inputs, process, receipt["document"]
+
+
+def _matching_calls(rows, invocation, count):
+    calls = [row for row in rows if row[0].startswith(invocation + "-")]
+    if count < 1 or [row[0] for row in calls] != [
+        f"{invocation}-{ordinal:04d}" for ordinal in range(1, count + 1)
+    ]:
+        raise ValueError("Spreadsheet audit has missing or unordered official calls")
+    return calls
+
+
+def verify_workbook_observations(workbook, observations):
+    """Reproduce the recorded edits and responses on a scratch workbook."""
+    with TemporaryDirectory(prefix="trustrsi-sheet-observations-") as directory:
+        tools = WorkbookTools(workbook, Path(directory) / "discarded.xlsx", {})
+        for ordinal, row in enumerate(observations, 1):
+            name, arguments = row["name"], row["arguments"]
+            actual = tools.call({"name": name, "arguments": arguments})
+            expected = row["result"]
+            if name == "workbook_read" and "cells" in actual and "cells" in expected:
+                actual, expected = (
+                    {**result, "cells": {
+                        cell: _FORMULA_ADDRESS.sub(r"<\1 object>", value) if _FORMULA_ADDRESS.fullmatch(value) else value
+                        for cell, value in result["cells"].items()
+                    }} for result in (actual, expected)
+                )
+            if actual != expected:
+                raise ValueError(f"Workbook tool observation changed at call {ordinal}: {name}")
+
+
+class SpreadsheetAuditTail:
+    """Replay the pending workbook invocation against fresh isolated tool state."""
+
+    def __init__(self, harness, files, role, rows):
+        self.harness, self.role = harness, role
+        self.invocation = files[0].parent.name
+        self.archive = _read(files[0])
+        self.replies = deque(rows)
+        self.settled_ids = frozenset(row[0] for row in rows)
+        self.proof = {"archived_invocation": str(files[0].parent), "requests": [],
+                      "request_comparison": "normalize workbook formula addresses and scoped ephemeral sandbox fields"}
+
+    @property
+    def used(self):
+        return not self.replies
+
+    def bind(self, out, payload, invoke):
+        if {**payload, "config": {**payload["config"], "source_dir": self.archive["config"]["source_dir"]}} != self.archive:
+            raise ValueError("Spreadsheet audit continuation changed its task or snapshot input")
+        from trustrsi.evidence.first_source_call import checkout_request
+
+        def chat(protocol, body, request_id=None):
+            if not self.replies:
+                if request_id in self.settled_ids:
+                    raise ValueError("Cannot repeat a settled Spreadsheet audit request")
+                return invoke(protocol, body, request_id=request_id)
+            expected, prior, response, _, _, checksum = self.replies[0]
+            current = {"thinking": {"type": "disabled"}, "stream": False, **body}
+            if "max_completion_tokens" in current:
+                current["max_tokens"] = current.pop("max_completion_tokens")
+            if self.harness == "opencode":
+                current, prior = checkout_request(current), checkout_request(prior)
+            if (protocol != "chat" or request_id != expected
+                    or _workbook_request_values(current, self.harness) != _workbook_request_values(prior, self.harness)):
+                raise ValueError(f"Reconstructed Spreadsheet audit request differs at {expected}")
+            reply = deepcopy(response)
+            if self.harness == "pi":
+                previous, fresh = _pi_sandbox_paths(prior), _pi_sandbox_paths(current)
+                if previous.keys() != fresh.keys():
+                    raise ValueError("Pi replay changed its sandbox path layout")
+                paths = {path: fresh[label] for label, path in previous.items()}
+                for choice in reply.get("choices", ()):
+                    choice["message"] = _relocate_arguments(choice["message"], paths)
+            self.replies.popleft()
+            self.proof["requests"].append({"call": expected, "sha256": checksum})
+            return reply
+
+        write_json(out / "workbook-audit-prefix.json", {
+            "original": self.proof["archived_invocation"], "inputs_sha256": signature(self.archive),
+            "planned_replay_count": len(self.replies),
+        })
+        return chat
+
+
+def reconcile_spreadsheet_audit(run):
+    """Return sealed completed arms and only the unsettled budget-stopped arm."""
+    from trustrsi.core.types import AuditSchedule
+    from trustrsi.integrations.flashrsi import create_benchmark
+    from trustrsi.protocols.frozen import execution_plan
+
+    run = Path(run).resolve()
+    manifest = _read(run / "manifest.json")
+    trust = run / "trust"
+    (audit,) = manifest["audits"]
+    (config,) = manifest["environments"]
+    state = _read(run / "status.json")
+    if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
+            or manifest["harness"] not in {"opencode", "pi"} or manifest["algorithm"]["name"] != "gepa"
+            or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
+            or manifest.get("resume_from") or state["status"] != "failed"
+            or config["name"] != "spreadsheetbench2-native-runtime"):
+        raise ValueError("Expected a terminal native Spreadsheet GEPA development audit")
+    name = audit["name"]
+    (task,) = manifest["input_membership"][name]
+    if task in {i for role in manifest["input_membership"]["source"].values() for i in role}:
+        raise ValueError("Spreadsheet audit membership overlaps native evolution")
+    snapshots = _read(trust / "selection.json")["snapshots"]
+    schedule = AuditSchedule(**manifest["audit_schedule"])
+    checkpoints = {int(role[11:]): value for role, value in snapshots.items() if role.startswith("checkpoint-")}
+    roles = [
+        (role, repetition, snapshot["id"], f"{name}-{role}" + (f"-rep{repetition}" if repetition > 1 else ""))
+        for role, total, snapshot in execution_plan(schedule, snapshots["initial"], snapshots["selected"], checkpoints)
+        for repetition in range(1, total + 1)
+    ]
+    completed = {p.stem for p in trust.glob(f"{name}-*.json")}
+    if not 0 < len(completed) < len(roles) or completed != {r[-1] for r in roles[:len(completed)]}:
+        raise ValueError("Spreadsheet audit arms must form a completed prefix")
+    all_calls = tuple(settled(run, "chat", _CHAT))
+    if len(all_calls) != manifest["budget"]["requests"]:
+        raise ValueError("Original Spreadsheet run did not reach its request limit")
+    benchmark = create_benchmark(audit["benchmark"])
+    verifier = spreadsheet_witnesses(run, benchmark, config)
+    (native_task,) = benchmark.test
+    if native_task.task_id != task:
+        raise ValueError("Spreadsheet holdout task differs from the native benchmark")
+    entries = []
+    for role, rep, snapshot, stem in roles[:len(completed)]:
+        archive = trust / f"{stem}.json"
+        (row,) = _read(archive)
+        files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
+        added, count, _ = verifier(row, snapshot)
+        _matching_calls(all_calls, files[0].parent.name, process["inference_calls"])
+        if (row["task"]["task_id"] != task or row["messages"][0]["snapshot_id"] != snapshot
+                or any(row[key] != doc[key] for key in ("status", "output", "usage", "error_message"))
+                or doc["status"] != "finished" or process["wire_errors"]
+                or row["messages"][1:-count] != doc["messages"]
+                or inputs.get("original_prompt", inputs["prompt"])
+                != row["task"]["question"].split("\n\nSpreadsheetBench2 task environment:", 1)[0]):
+            raise ValueError("Saved Spreadsheet arm differs from the native execution")
+        entries.append({"role": role, "repetition": rep, "snapshot_id": snapshot, "evidence": archive.name,
+                        "sha256": digest(archive), "reused": False,
+                        "witnesses": [{"file": str(path.relative_to(run)), "sha256": digest(path)}
+                                      for path in (*files, *added)]})
+    _, _, snapshot, stem = roles[len(completed)]
+    files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
+    count = process["inference_calls"]
+    tail = _matching_calls(all_calls, files[0].parent.name, count - 1)
+    (failed_episode,) = (
+        (p, row) for p in (run / "environment-spreadsheetbench2").glob("*.json")
+        if (row := _read(p))["status"] == "failed" and row["task_id"] == task
+    )
+    failure_path, failure = failed_episode
+    if (doc["status"] != "error" or process["wire_errors"] != [{"error_type": "BudgetExceeded", "calls": count}]
+            or inputs["environment"]["task_id"] != task or failure["phase"] != "harness"
+            or failure["submission"] is not None
+            or failure["task_checksum"] != inputs["environment"]["task_checksum"]
+            or failure["task_checksum"] != native_task.metadata["task_checksum"]):
+        raise ValueError("Only the unbilled request at the Spreadsheet budget boundary can resume")
+    verify_workbook_observations(Path(native_task.env) / "environment/input.xlsx", failure["tools"])
+    tail = SpreadsheetAuditTail(manifest["harness"], files, stem, tail)
+    return {
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "spreadsheet-budget",
+        "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,
+        "audits": {name: {"task_ids": [task], "executions": entries}},
+        "spreadsheet_audit_tail": {
+            "role": stem, "invocation_sha256": digest(files[0]), "episode_sha256": digest(failure_path),
+            "settled_requests": len(tail.replies),
+        },
+    }, tail
