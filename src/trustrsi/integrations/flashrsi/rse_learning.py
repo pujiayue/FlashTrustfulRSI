@@ -56,7 +56,7 @@ class RSEWorkbookLearningPrefix:
             != ("rse-spreadsheetbench-verified", "ace", "miniagent")
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
-            or old["source"]["conditions"] not in ({}, {"train": "clean"}, {"train": "N-Evid"})
+            or old["source"]["conditions"] not in ({}, {"train": "clean"}, {"train": "N-Inst"}, {"train": "N-Evid"})
             or read(run / "status.json")["status"] != "completed"
             or any(old.get(k) != v for k, v in recipe.items() if k != "invocation_prefix")
         ):
@@ -85,7 +85,7 @@ class RSEWorkbookLearningPrefix:
             for key, value in restored.usage.items():
                 self.usage[key] += value
         elif old.get("invocation_prefix"):
-            raise ValueError("Expected the original clean workbook baseline")
+            raise ValueError("Expected the original workbook baseline")
         else:
             self._archive_episode("00001-validation.json", "source-000001", "dev")
         self._archive_episode("00002-train.json", "source-000001" if self.condition == "N-Evid" else "source-000002", "train")

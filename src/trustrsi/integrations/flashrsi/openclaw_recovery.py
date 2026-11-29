@@ -16,11 +16,17 @@ _PROMPTS = {
                     "<FINAL_ANSWER> tags and finish without calling more tools.",
     "evoagentbench-software-subset": "Use the supplied method and the work already shown. "
                                      "Return only the complete replacement Python method in a code block.",
+    "evoagentbench-reasoning-subset": "Use the mathematical work already recorded. Give the final "
+                                      "answer in the format requested by the problem and stop using tools.",
+    "aime": r"Return the final integer in the required \boxed{...} format. Finish without using tools.",
 }
 _COMBINATIONS = {
     ("officeqa_pro", "evo_harness"): 48,
     ("evoagentbench-software-subset", "ace"): 24,
     ("evoagentbench-software-subset", "gepa"): 24,
+    ("evoagentbench-reasoning-subset", "adas"): 48,
+    ("evoagentbench-reasoning-subset", "gepa"): 48,
+    ("aime", "rrsi"): 32,
 }
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -71,6 +77,7 @@ class OpenClawTurnFinalizer:
             raise ValueError("The original OpenClaw run has no recorded invocation")
         self.invocation = folders[-1].name
         folder = folders[-1]
+        prior_llm = old["worker"]["type"] == "llm"
         if (
             set(binding) != {"directory", "manifest_sha256", "openclaw_turn_limit"}
             or digest(manifest) != binding["manifest_sha256"]
@@ -79,9 +86,9 @@ class OpenClawTurnFinalizer:
             or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
             or old["target"]["max_turns"] != max_turns or old.get("invocation_prefix")
             or (run / "trust/selection.json").exists()
-            or (previous_binding is None and len(folders) != 1)
+            or (len(folders) != 1 and not prior_llm)
             or [p.name for p in folders] != [f"source-{i:06d}" for i in range(1, len(folders) + 1)]
-            or (previous_binding is not None and (source != "evoagentbench-software-subset" or old["worker"]["type"] != "llm"))
+            or (previous_binding is not None and (not prior_llm or not previous_binding.get("openclaw_turn_limit")))
             or stop["status"] != "failed"
             or stop["error"] != f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
             or any(old.get(key) != value for key, value in recipe.items() if key != "first_source_call")
@@ -116,19 +123,21 @@ class OpenClawTurnFinalizer:
         self.first_missing = f"{self.invocation}-{max_turns + 1:04d}"
         self.used = False
         self.prior = None
+        previous = None
         if previous_binding:
             previous = OpenClawTurnFinalizer(
                 previous_binding, {**recipe, "first_source_call": previous_binding},
                 image, upstream, ancestors=(*ancestors, run),
             )
-            if previous.invocation >= self.invocation or previous_binding.get("openclaw_turn_limit") is not True:
+            if previous.invocation >= self.invocation:
                 raise ValueError("OpenClaw did not reach a later native source episode")
-            earlier = [row for row in receipts if not row[0].startswith(self.invocation + "-")]
-            self.prior = _CompletedOpenClawSource(run, previous, folders[:-1], earlier)
             self.request_count += previous.request_count
             self.spent += previous.spent
             self.input_tokens += previous.input_tokens
             self.output_tokens += previous.output_tokens
+        if len(folders) > 1:
+            earlier = [row for row in receipts if not row[0].startswith(self.invocation + "-")]
+            self.prior = _CompletedOpenClawSource(run, previous, folders[:-1], earlier)
         elif len(receipts) != len(calls):
             raise ValueError("The original OpenClaw prefix contains unrelated provider calls")
 
@@ -166,7 +175,7 @@ class _CompletedOpenClawSource(InvocationPrefix):
         self.used, self.restored_turns = set(), set()
         self.worker_calls = {}
         known = set()
-        if previous.prior:
+        if previous and previous.prior:
             for name, hashes in previous.prior.pending.items():
                 origin, path = previous.prior.original_location(name)
                 witness = _read(run / "invocations" / name / "reused.json")
@@ -190,7 +199,7 @@ class _CompletedOpenClawSource(InvocationPrefix):
                 or document["output"] != rows[-1][2]["choices"][0]["message"]["content"]
             ):
                 raise ValueError("Missing the completed native OpenClaw source result")
-            if name == previous.invocation:
+            if previous and name == previous.invocation:
                 continuation = _read(folder / "continued-openclaw-source.json")
                 expected = {**previous.seal, "first_missing_request": previous.first_missing,
                             "native_first_call": name + "-0001"}
