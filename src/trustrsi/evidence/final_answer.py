@@ -34,6 +34,10 @@ class SourceBudgetTail:
         self.index = 0
         self.resumed = False
 
+    @staticmethod
+    def matches_request(current, archived):
+        return current == archived
+
     def bind(self, invoke, out):
         def transport(protocol, body, request_id=None):
             if self.resumed:
@@ -41,11 +45,11 @@ class SourceBudgetTail:
             current = {"stream": False, "thinking": {"type": "disabled"}, **body}
             if self.index < len(self.replies):
                 identifier, expected, reply, _ = self.replies[self.index]
-                if protocol != "chat" or request_id != identifier or current != expected:
+                if protocol != "chat" or request_id != identifier or not self.matches_request(current, expected):
                     raise ValueError("Native source call differs from its sealed replay")
                 self.index += 1
                 return reply
-            if protocol != "chat" or current != self.request:
+            if protocol != "chat" or not self.matches_request(current, self.request):
                 raise ValueError("Native source continuation changed the unbilled request")
             self.resumed = True
             write_json(out / "continued-source-budget.json", self.witness(request_id))

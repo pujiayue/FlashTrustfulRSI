@@ -74,6 +74,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     spreadsheet_tail = None
     jobbench_tail = None
     browseplus_tail = None
+    gdpval_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -102,6 +103,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
+        if index.get('reconciler') == 'gdpval-budget':
+            from trustrsi.integrations.flashrsi.gdpval_receipts import reconcile_gdpval_audit
+
+            expected, gdpval_tail = reconcile_gdpval_audit(source)
+            if index != expected:
+                raise ValueError('Unverified GDPVal audit receipt')
         if index.get('reconciler') == 'jobbench-audit-budget':
             from trustrsi.integrations.flashrsi.jobbench_audit import reconcile_jobbench_budget_audit
 
@@ -222,7 +229,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
-            'browseplus_audit_tail':browseplus_tail}
+            'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -272,6 +279,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         })
     if prefix := plan.get('finance_audit_prefix'):
         prefix.verify(dest)
+    if tail := plan.get('gdpval_audit_tail'):
+        tail.verify(dest)
     if tail := plan.get('browseplus_audit_tail'):
         if not tail.used:
             raise ValueError('BrowseComp-Plus did not continue its verified final request')

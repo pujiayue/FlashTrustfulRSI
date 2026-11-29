@@ -12,6 +12,25 @@ from unittest.mock import patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class GDPValSubsetTest(unittest.TestCase):
+    def test_frozen_replay_ignores_only_witnessed_process_addresses(self):
+        from trustrsi.integrations.flashrsi.gdpval_receipts import _GDPValBudgetTail
+
+        def request(address, *, exit_code=0, command='pip install python-docx 2>&1 | tail -3'):
+            return {'messages': [
+                {'role': 'assistant', 'tool_calls': [{'id': 'write-doc', 'function': {
+                    'name': 'shell', 'arguments': json.dumps({'command': command})}}]},
+                {'role': 'tool', 'tool_call_id': 'write-doc', 'content': json.dumps({
+                    'exit_code': exit_code, 'output': f'<pip._vendor.urllib3.connection.HTTPSConnection object at '
+                    f'{address}>: Temporary failure in name resolution',
+                })},
+            ]}
+
+        self.assertTrue(_GDPValBudgetTail.matches_request(request('0xabcdef'), request('0x012345')))
+        self.assertFalse(_GDPValBudgetTail.matches_request(
+            request('0xabcdef'), request('0x012345', exit_code=1)))
+        self.assertFalse(_GDPValBudgetTail.matches_request(
+            request('0xabcdef', command='pwd'), request('0x012345', command='pwd')))
+
     def test_source_pool_can_reserve_a_distinct_training_member_for_selection(self):
         from trustrsi.api import create_benchmark
 

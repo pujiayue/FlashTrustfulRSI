@@ -296,9 +296,12 @@ async def execute(args):
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
                     prefix=replay, first_call=target_tail)
             else:
+                replay = prefix if role=='source' and environment_prefix is None else None
+                gdpval_tail = resume_plan.get('gdpval_audit_tail') if resume_plan else None
+                if gdpval_tail and gdpval_tail.role == role:
+                    replay = gdpval_tail
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
-                    provider=wire, artifact_dir=directory/'invocations', role=role_slug,
-                    prefix=prefix if role=='source' and environment_prefix is None else None)
+                    provider=wire, artifact_dir=directory/'invocations', role=role_slug, prefix=replay)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
             if resume_plan and resume_plan.get('banking_audit_tail'):
                 interrupted_role, tail = resume_plan['banking_audit_tail']
