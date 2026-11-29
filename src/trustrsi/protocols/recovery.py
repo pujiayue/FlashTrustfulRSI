@@ -75,6 +75,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     jobbench_tail = None
     browseplus_tail = None
     gdpval_tail = None
+    swe_claude_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -142,6 +143,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile(source):
                 raise ValueError('Unverified discarded audit turn')
             discarded = index['discarded']
+            if manifest['source']['name'] == 'evoagentbench-software-subset':
+                from trustrsi.integrations.flashrsi.swe_claude_audit import SweClaudeAuditTail
+
+                swe_claude_tail = SweClaudeAuditTail(source, manifest, index)
             if tail_spec := index.get('banking_audit_tail'):
                 from trustrsi.integrations.flashrsi.tau_receipts import load_banking_audit_tail
 
@@ -229,7 +234,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
-            'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail}
+            'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
+            'swe_claude_audit_tail':swe_claude_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -280,6 +286,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if prefix := plan.get('finance_audit_prefix'):
         prefix.verify(dest)
     if tail := plan.get('gdpval_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('swe_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('browseplus_audit_tail'):
         if not tail.used:

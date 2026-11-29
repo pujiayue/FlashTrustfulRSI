@@ -2,9 +2,44 @@ import json
 import unittest
 
 from trustrsi.evidence.claude_source import canonical_request
+from trustrsi.integrations.flashrsi.swe_claude_audit import _failed_grep_request
 
 
 class ClaudeSourceReplayTests(unittest.TestCase):
+    def test_failed_grep_rebases_only_the_directory_reported_by_native_process(self):
+        path = '/tmp/flashrsi-claude-code-old/work/sympy/matrices/common.py'
+
+        def request(workspace, attempted_path):
+            root = f'/tmp/flashrsi-claude-code-{workspace}/work'
+            return {
+                'system': [{'type': 'text', 'text': (
+                    '# Environment\nYou have been invoked in the following environment:\n'
+                    f'Primary working directory: {root}\n'
+                )}],
+                'metadata': {'user_id': json.dumps({
+                    'device_id': '0' * 64, 'account_uuid': '', 'session_id': 'a' * 36,
+                })},
+                'messages': [
+                    {'role': 'user', 'content': 'Repair the localized method.'},
+                    {'role': 'assistant', 'content': [{
+                        'type': 'tool_use', 'id': 'grep-1', 'name': 'Grep', 'input': {'path': attempted_path},
+                    }]},
+                    {'role': 'user', 'content': [{
+                        'type': 'tool_result', 'tool_use_id': 'grep-1', 'is_error': True,
+                        'content': f'Path does not exist: {attempted_path}. Note: your current working directory is {root}.',
+                    }]},
+                ],
+            }
+
+        original = request('old', path)
+        same_observation = request('new', path)
+        changed_target = request('new', path.replace('common.py', 'other.py'))
+        self.assertEqual(_failed_grep_request(original), _failed_grep_request(same_observation))
+        self.assertNotEqual(_failed_grep_request(original), _failed_grep_request(changed_target))
+        same_observation['messages'][-1]['content'][0]['is_error'] = False
+        with self.assertRaisesRegex(ValueError, 'failed read-only Grep'):
+            _failed_grep_request(same_observation)
+
     def test_process_paths_are_rebased_without_ignoring_skill_or_task_changes(self):
         def request(sandbox, checkout, session):
             return {

@@ -276,10 +276,13 @@ async def execute(args):
             role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
             config = target_config(spec['harness'], seed, llm, spec.get('target'))
             if spec['harness'] == 'claude_code':
+                replay = prefix if role == 'source' and getattr(prefix, 'archived_claude_source', False) else None
+                audit_tail = resume_plan.get('swe_claude_audit_tail') if resume_plan else None
+                if audit_tail and role == audit_tail.role:
+                    replay = audit_tail
                 agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=messages_provider, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
-                    prefix=prefix if role=='source' and getattr(prefix, 'archived_claude_source', False) else None,
-                    source_gate=source_gate)
+                    prefix=replay, source_gate=source_gate)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 audit_tail = (resume_plan.get('spreadsheet_audit_tail') or
                               resume_plan.get('jobbench_audit_tail') or

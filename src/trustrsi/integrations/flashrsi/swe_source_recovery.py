@@ -26,16 +26,16 @@ def _read(path):
 
 
 class _SwePrefix(InvocationPrefix):
-    """Verify one complete native baseline and one official text-editor receipt."""
+    """Verify the completed software source executions and text-worker receipts."""
 
-    def __init__(self, run, baseline, worker):
+    def __init__(self, run, completed, workers):
         self.source = self.history = run
         self.pending = {}
         self.used, self.restored_turns = set(), set()
         self.extra, self.tails = {}, {}
-        self.worker = {}
-        self.add(_BASELINE, baseline)
-        self.worker[worker[0]] = worker[1], worker[2]
+        for invocation, receipts in completed.items():
+            self.add(invocation, receipts)
+        self.worker = {key: (body, reply) for key, body, reply, *_ in workers}
 
     def add(self, invocation, receipts):
         path = self.source / "invocations" / invocation
@@ -72,11 +72,12 @@ class SwePiFinalReply:
         previous_binding = manifest.get("first_source_call")
         invocations = sorted(p.name for p in folder.iterdir())
         expected = [f"source-{i:06d}" for i in range(1, len(invocations) + 1)]
-        combined = (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+        algorithm = manifest["algorithm"]["name"]
         if (
             set(binding) != {"directory", "manifest_sha256", "swe_pi_final_reply"}
             or digest(path) != binding["manifest_sha256"]
-            or combined != ("evoagentbench-software-subset", "evoprompt", "pi")
+            or manifest["source"]["name"] != "evoagentbench-software-subset" or manifest["harness"] != "pi"
+            or algorithm not in ("ace", "evoprompt") or (algorithm == "ace" and previous_binding)
             or manifest["upstream_commit"] != upstream or manifest["image"] != image
             or manifest["scope"] != "development_only" or manifest["formal_data_used"] or manifest["runs_formal_eval"]
             or manifest["model"] != "deepseek-flash" or manifest["environments"] != [{"name": "swe-sympy-localized"}]
@@ -109,12 +110,21 @@ class SwePiFinalReply:
             or any(row[2]["choices"][0]["finish_reason"] != "tool_calls" for row in candidate)
             or inputs["snapshot_id"] == _read(folder / _BASELINE / "input.json")["snapshot_id"]
         ):
-            raise ValueError("Incomplete EvoPrompt/Pi receipts")
+            raise ValueError("Incomplete software/Pi receipts")
         if previous_binding is None:
-            if (self.invocation != "source-000002" or tools_before_clipping != 9
-                    or [row[0] for row in earlier] != [f"{_BASELINE}-{i:04d}" for i in range(1, 8)] + ["text-worker-00000001"]):
-                raise ValueError("Expected the original software baseline and first editor")
-            self.prior = _SwePrefix(run, earlier[:-1], earlier[-1])
+            lengths, worker_count, clipped_after = (
+                ((5, 8), 2, 8) if algorithm == "ace" else ((7,), 1, 9)
+            )
+            completed = {f"source-{i:06d}": length for i, length in enumerate(lengths, 1)}
+            names = [f"{name}-{i:04d}" for name, length in completed.items() for i in range(1, length + 1)]
+            expected_workers = [f"text-worker-{i:08d}" for i in range(1, worker_count + 1)]
+            if (self.invocation != f"source-{len(completed) + 1:06d}" or tools_before_clipping != clipped_after
+                    or [row[0] for row in earlier] != names + expected_workers):
+                raise ValueError("Expected the original completed software executions and editor replies")
+            self.prior = _SwePrefix(
+                run, {name: [row for row in earlier if row[0].startswith(name + "-")] for name in completed},
+                earlier[len(names):],
+            )
             previous = None
         else:
             previous = SwePiFinalReply(
@@ -187,7 +197,7 @@ class SwePiFinalReply:
 
     def bind(self, directory, payload, invoke):
         if self.prior.pending or self.prior.worker:
-            raise ValueError("Use the original baseline and EvoPrompt editor before finalizing the candidate")
+            raise ValueError("Use the original software executions and editor replies before finalizing the candidate")
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": config} != self.inputs:
             raise ValueError("The resumed SWE snapshot or task changed")

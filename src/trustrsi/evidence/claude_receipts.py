@@ -63,6 +63,7 @@ def reconcile_claude_audit(run):
             "travelplanner",
             "spreadsheetbench2",
             "evoagentbench-reasoning-subset",
+            "evoagentbench-software-subset",
         )
         or len(m["audits"]) != 1
         or m["audits"][0]["benchmark"]["name"] != m["source"]["name"]
@@ -114,6 +115,10 @@ def reconcile_claude_audit(run):
         verify_environment = spreadsheet_witnesses(
             run, create_benchmark(m["audits"][0]["benchmark"]), config
         )
+    elif m["source"]["name"] == "evoagentbench-software-subset":
+        from trustrsi.integrations.flashrsi.swe_claude_audit import software_witnesses
+
+        verify_environment = software_witnesses(m)
     elif m.get("environments"):
         raise ValueError("Unsupported host environment for this audit repair")
     db = run / "provider-messages/deepseek-debug.sqlite3"
