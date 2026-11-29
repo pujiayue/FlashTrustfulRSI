@@ -1,4 +1,5 @@
 """Continue sealed audit units without repeating evolution or paid observations."""
+from dataclasses import replace
 import json
 import shutil
 from pathlib import Path
@@ -23,8 +24,23 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     state=json.loads((source/'status.json').read_text())
     if state['status'] not in ('failed','completed'):
         raise ValueError('Resume source must be terminal')
-    for key in ('source','audits','algorithm','harness','model','audit_schedule','data_sha256','environments'):
+    for key in ('source','audits','algorithm','harness','model','data_sha256','environments'):
         if spec.get(key)!=manifest.get(key):raise ValueError('Resume changed recipe: '+key)
+    extended_repeats = binding.get('extend_audit_repeats', False)
+    if type(extended_repeats) is not bool:
+        raise ValueError('Invalid sealed audit extension mode')
+    schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
+    original_schedule = AuditSchedule(**manifest.get('audit_schedule', {
+        'frozen_repeats': int(manifest.get('frozen_control', False)),
+    }))
+    if extended_repeats:
+        if (state['status'] != 'completed' or original_schedule.repeats != 1
+                or schedule != replace(original_schedule, repeats=2) or manifest.get('resume_from')
+                or set(binding) != {'directory', 'manifest_sha256', 'selection_sha256', 'events_sha256',
+                                    'extend_audit_repeats'}):
+            raise ValueError('Only a completed sealed audit can append one independent repeat per version')
+    elif spec.get('audit_schedule') != manifest.get('audit_schedule'):
+        raise ValueError('Resume changed recipe: audit_schedule')
     expected_target = manifest.get('target')
     appworld_limit = binding.get('appworld_audit_turn_limit')
     if appworld_limit is not None:
@@ -121,10 +137,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         snapshots[role]=native_adapter.snapshots.load_verified(trust/(role+'.json'),checksum=entry['sha256'],snapshot_id=entry['id'])
     if not {'initial','selected'}<=snapshots.keys():raise ValueError('Missing frozen selection')
     complete=[]
-    schedule=AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats':int(spec.get('frozen_control',False))}))
     checkpoints={int(k[11:]):v for k,v in snapshots.items() if k.startswith('checkpoint-')}
     expected={(role,rep) for role,count,_ in execution_plan(schedule,snapshots['initial'],snapshots['selected'],checkpoints)
               for rep in range(1,count+1)}
+    existing_roles = expected - {('initial', 2), ('selected', 2)} if extended_repeats else expected
     if any(name not in {a['name'] for a in spec['audits']} or (role,rep) not in expected
            for name,role,rep in cached):
         raise ValueError('Judge supplement falls outside the frozen audit schedule')
@@ -135,7 +151,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             continue  # The reconciliation verified the original partial audit.
         restored_manifest = reconciled.get(name)
         if restored_manifest is None and not (trust / f'{name}-executions.json').exists():
-            if any(trust.glob(f'{name}-*.json')):
+            if extended_repeats or any(trust.glob(f'{name}-*.json')):
                 raise ValueError('Partial audit unit needs explicit receipt reconciliation: '+name)
             continue
 
@@ -143,7 +159,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             trust, name, create_benchmark(audit['benchmark']), manifest=restored_manifest
         )
         observed = {(e.role, e.repetition) for e in verified} | unfinished
-        if restored_manifest is not None:
+        if extended_repeats:
+            if unfinished or observed != existing_roles or any(e.reused for e in verified):
+                raise ValueError('The original independent audit must be complete before extending')
+        elif restored_manifest is not None:
             if unfinished or not observed <= expected:
                 raise ValueError('Reconciliation contains an invalid execution')
         elif not {('initial', 1), ('selected', 1)} <= observed or (
@@ -151,7 +170,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         ):
             raise ValueError('Saved execution manifest differs from the sealed audit schedule')
 
-        if restored_manifest is not None or unfinished:
+        if extended_repeats or restored_manifest is not None or unfinished:
             cached.update({(name, e.role, e.repetition): e.rows for e in verified})
         else:
             complete.append(name)

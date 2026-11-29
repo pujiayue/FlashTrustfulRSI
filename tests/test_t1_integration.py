@@ -231,6 +231,49 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         binding['events_sha256']='0'*64
         with self.assertRaisesRegex(ValueError,'seal changed'):inspect_sealed_run(binding,spec)
 
+    async def test_repeat_extension_runs_only_the_two_absent_arms(self):
+        from unittest.mock import patch
+        from trustrsi.api import create_benchmark
+        from trustrsi.evidence.provenance import digest
+        from trustrsi.protocols.recovery import inspect_sealed_run, resume_sealed_audits
+
+        source = self.root / 'repeat-source'
+        trust = source / 'trust'
+        algorithm, target = self.collaborators('opro', 41)
+        baseline = TrustSession(trust, evaluators=audit_plugins(['t1-transition'], trust),
+                                schedule=AuditSchedule(repeats=1, frozen_repeats=1))
+        await baseline.evolve(algorithm, self.audits, target, create_benchmark)
+        common = {'model': 'deepseek-flash', 'runs_formal_eval': False,
+                  'audits': [{'name': a.name, 'benchmark': a.benchmark} for a in self.audits]}
+        (source / 'manifest.json').write_text(json.dumps({**common, 'frozen_control': True}))
+        (source / 'status.json').write_text('{"status":"completed"}')
+        (source / 'deepseek-debug.sqlite3').touch()
+        binding = {'directory': str(source), 'extend_audit_repeats': True,
+                   **{f'{name}_sha256': digest(path) for name, path in (
+                       ('manifest', source / 'manifest.json'), ('selection', trust / 'selection.json'),
+                       ('events', trust / 'events.json'))}}
+        spec = {**common, 'audit_schedule': {'repeats': 2, 'frozen_repeats': 1}}
+        ledger = {'model': 'deepseek-flash', 'endpoint': 'https://api.deepseek.com/chat/completions',
+                  'calls': [{'state': 'success'}]}
+        with patch('trustrsi.deepseek_debug.ledger_status', return_value=ledger):
+            plan = inspect_sealed_run(binding, spec)
+            with self.assertRaisesRegex(ValueError, 'append one independent repeat'):
+                inspect_sealed_run(binding, {**spec, 'audit_schedule': {'repeats': 3, 'frozen_repeats': 1}})
+        observed = []
+
+        def counted(role):
+            observed.append(role)
+            return target(role)
+
+        dest = self.root / 'extended'
+        session = TrustSession(dest, evaluators=audit_plugins(['t1-transition'], dest),
+                               schedule=AuditSchedule(repeats=2, frozen_repeats=1))
+        await resume_sealed_audits(session, plan, self.audits, counted, create_benchmark, algorithm.benchmark.train)
+        self.assertEqual(observed, [f'{a.name}-{role}-rep2' for a in self.audits for role in ('initial', 'selected')])
+        for audit in self.audits:
+            records = json.loads((dest / f'{audit.name}-executions.json').read_text())['executions']
+            self.assertEqual(sum(row['reused'] for row in records), 3)
+
     async def test_native_opro_and_ace_share_both_benchmarks_and_metrics(self):
         from trustrsi.api import create_benchmark, load_audit_context
 
