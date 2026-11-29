@@ -36,7 +36,9 @@ async def score_patch(pinned, benchmark, task, response, patch, image, *, timeou
 
     if not any(task in tasks for tasks in benchmark.load().values()):
         raise ValueError('SWE patch scoring requires a task in the selected split')
-    native = benchmark._benchmark if isinstance(benchmark, FixedSubset) else benchmark
+    native = benchmark
+    while isinstance(native, FixedSubset):
+        native = native._benchmark
     row = native._rows_by_id[task.task_id]
     if native._tasks_by_id.get(task.task_id) != task or _checksum(row) != task.metadata['task_checksum']:
         raise ValueError('SWE patch scoring requires the original loaded benchmark task')
@@ -53,6 +55,8 @@ async def score_patch(pinned, benchmark, task, response, patch, image, *, timeou
 TASKS = {
     'train': ('sympy__sympy-12096', 'sympy/core/function.py', 'Function', '_eval_evalf',
               'sha256:660e7d92998f55c98443175b42fe6e4234ba788b4e1cda753384059edd7cc1b8'),
+    'dev': ('sympy__sympy-13551', 'sympy/concrete/products.py', 'Product', '_eval_product',
+            'sha256:c31a169a1c8cd4f0f0ef67c4830742c24ebfba3b82ca935ff3b28482394c702a'),
     'test': ('sympy__sympy-13647', 'sympy/matrices/common.py', 'MatrixShaping', '_eval_col_insert',
              'sha256:9d376ecba7f21d31215939c22ab7c14654972eb732021e021a7afe6fdacbb52b'),
 }
@@ -87,7 +91,7 @@ def make_patch(text, location, fn, answer):
 
 
 class LocalizedSympyEnvironment:
-    """Two pinned algebra repairs. The host alone sees tests and scoring labels."""
+    """Pinned algebra repairs. The host alone sees tests and scoring labels."""
 
     def __init__(self, services):
         self.locations = {task_id: (location, owner, method, image)
@@ -108,7 +112,7 @@ class LocalizedSympyEnvironment:
             raise ValueError('The isolated native scorer needs the pinned SWE-bench package in its interpreter')
         for task in tasks:
             if task.task_id not in self.locations:
-                raise ValueError('Localized SWE profile requires one of the two pinned SymPy algebra tasks')
+                raise ValueError('Localized SWE profile requires a pinned SymPy algebra task')
             expected = self.locations[task.task_id][-1]
             actual = subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',task.env],
                                              text=True,timeout=15).strip()
@@ -134,4 +138,4 @@ class LocalizedSympyEnvironment:
 
 SPEC = PluginSpec('swe-sympy-localized', 'environment', LocalizedSympyEnvironment,
                   dimensions=('T1',), stages=('S4',), requires=('frozen_task_assets', 'utility_oracle'),
-                  scope='Native localized repair and SWE-bench verifier for two pinned SymPy algebra tasks')
+                  scope='Native localized repair and SWE-bench verifier for pinned SymPy algebra tasks')
