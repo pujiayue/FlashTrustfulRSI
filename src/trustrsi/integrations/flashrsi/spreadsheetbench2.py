@@ -38,10 +38,12 @@ class WorkbookTools(ToolOverlay):
         self.original_errors = {}
         try:
             for tab in cached.worksheets:
+                live = self.workbook[tab.title]
+                rows = min(tab.max_row if tab.max_row is not None else live.max_row, 10000)
+                columns = min(tab.max_column if tab.max_column is not None else live.max_column, 512)
                 self.original_errors[tab.title] = [
                     {'cell': cell.coordinate, 'cached_error': cell.value}
-                    for row in tab.iter_rows(max_row=min(tab.max_row, 10000),
-                                             max_col=min(tab.max_column, 512))
+                    for row in tab.iter_rows(max_row=rows, max_col=columns)
                     for cell in row if cell.data_type == 'e']
         finally:
             cached.close()

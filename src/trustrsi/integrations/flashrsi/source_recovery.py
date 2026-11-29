@@ -55,6 +55,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .spreadsheetbench2_receipts import SpreadsheetEditorPrefix
 
         return SpreadsheetEditorPrefix(binding, recipe, image, upstream)
+    if binding.get("rse_dimension_prefix") is True:
+        from .rse_receipts import RSEWorkbookSourcePrefix
+
+        return RSEWorkbookSourcePrefix(binding, recipe, image, upstream)
     if binding.get("livecode_worker_prefix") is True:
         from .livecode_source import LiveCodeWorkerPrefix
 

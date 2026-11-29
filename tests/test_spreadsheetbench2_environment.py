@@ -1,8 +1,10 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
 from trustrsi.integrations.flashrsi.spreadsheetbench2 import WorkbookTools
 from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import SpreadsheetAuditTail
@@ -85,6 +87,27 @@ class SpreadsheetContinuationTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec('openpyxl'), 'requires openpyxl')
 class WorkbookSubmissionTests(unittest.TestCase):
+    def test_scan_uses_full_reader_dimensions_when_cached_sheet_omits_them(self):
+        from openpyxl import Workbook
+
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            workbook = Workbook()
+            workbook.active['C2'] = '#REF!'
+            workbook.save(base / 'with-metadata.xlsx')
+            source = base / 'without-dimension.xlsx'
+            with ZipFile(base / 'with-metadata.xlsx') as original, ZipFile(source, 'w') as patched:
+                for name in original.namelist():
+                    data = original.read(name)
+                    if name == 'xl/worksheets/sheet1.xml':
+                        data, removed = re.subn(rb'<dimension[^>]*/>', b'', data)
+                        self.assertEqual(removed, 1)
+                    patched.writestr(name, data)
+            tools = WorkbookTools(source, base / 'submission.xlsx', {})
+            scan = tools.call({'name': 'workbook_scan_errors', 'arguments': {}})
+            self.assertEqual(scan['total_original_errors'], 1)
+            self.assertEqual(scan['original_errors'][0]['cell'], 'C2')
+
     def test_bounded_tools_submit_an_edited_workbook_once(self):
         from openpyxl import Workbook, load_workbook
 
