@@ -26,6 +26,8 @@ def main():
     evidence.add_argument('--reconcile-tau',action='store_true',help='Verify an already completed native τ audit before retrying a rejected tool turn')
     evidence.add_argument('--reconciled-index',type=Path,help='Verified legacy task receipts for runs lacking a final execution manifest')
     evidence.add_argument('--livemath-judge',type=Path,help='Verified host-only judge retry directory for a partial LiveMathBench holdout')
+    evidence.add_argument('--jobbench-rubric', type=Path,
+                          help='Verified judge-recovery directory for a partial native JobBench holdout')
     evidence.add_argument('--reconcile-retail-judge',action='store_true',
                           help='Replay a Retail holdout with a witnessed single-criterion judge envelope error')
     evidence.add_argument('--appworld-turn-limit', type=int,
@@ -187,11 +189,15 @@ def main():
             judge=args.livemath_judge.resolve()
             spec['resume_from']['livemath_judge']={'directory':str(judge),
                 'result_sha256':sha256((judge/'result.json').read_bytes()).hexdigest()}
+        if args.jobbench_rubric:
+            judge = args.jobbench_rubric.resolve()
+            spec['resume_from']['jobbench_rubric'] = {'directory': str(judge),
+                'result_sha256': sha256((judge/'judge-recovery.json').read_bytes()).hexdigest()}
         if args.reconcile_retail_judge:
             spec['resume_from']['reconcile_retail_judge'] = True
         complete_audits=inspect_sealed_run(spec['resume_from'],spec)['complete']
     else:
-        if args.reconciled_index or args.livemath_judge or args.reconcile_retail_judge:
+        if args.reconciled_index or args.livemath_judge or args.jobbench_rubric or args.reconcile_retail_judge:
             parser.error('Reconciled evidence applies to an existing selection')
         spec['invocation_prefix']=bind_manifest(source)
         if worker_reply:

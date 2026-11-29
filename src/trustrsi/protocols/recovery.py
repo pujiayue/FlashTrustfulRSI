@@ -58,8 +58,9 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     discarded = None
     ref = binding.get('reconciled_index')
     supplement = binding.get('livemath_judge')
+    jobbench_rubric = binding.get('jobbench_rubric')
     retail_replay = binding.get('reconcile_retail_judge', False)
-    if type(retail_replay) is not bool or sum(map(bool, (ref, supplement, retail_replay))) > 1:
+    if type(retail_replay) is not bool or sum(map(bool, (ref, supplement, jobbench_rubric, retail_replay))) > 1:
         raise ValueError('Use one verified reconciliation source per audit')
     cached = {}
     reconstruction = None
@@ -68,6 +69,9 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     if supplement:
         from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
         cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
+    if jobbench_rubric:
+        from trustrsi.integrations.flashrsi.jobbench_audit import recover_jobbench_audit
+        cached, discarded, judge_ledger, reconstruction = recover_jobbench_audit(source, manifest, jobbench_rubric)
     if retail_replay:
         from trustrsi.integrations.flashrsi.tau_audit_replay import recover_initial_audit
         cached, reconstruction = recover_initial_audit(source, manifest)
@@ -129,7 +133,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             discarded_calls.append(witness)
         ledgers[provider]=ledger
     if not ledgers:raise ValueError('Resume requires original model receipts')
-    if supplement:
+    if supplement or jobbench_rubric:
         ledgers['supplement:provider-judge'] = judge_ledger
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
@@ -153,7 +157,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     reconciled = load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']])
     for audit in spec['audits']:
         name = audit['name']
-        if supplement or retail_replay:
+        if supplement or jobbench_rubric or retail_replay:
             continue  # The reconciliation verified the original partial audit.
         restored_manifest = reconciled.get(name)
         if restored_manifest is None and not (trust / f'{name}-executions.json').exists():
