@@ -19,6 +19,34 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
+def verify_officeqa_rollout(corpus, benchmark, task, row, folder, calls):
+    files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
+    inputs, process, result = map(_read, files)
+    raw = result["document"]
+    attribution, *native, retrieval = row["messages"]
+    snapshot = inputs["snapshot_id"]
+    if (
+        signature(inputs) != result["input_sha256"] or process["returncode"] or process.get("wire_errors")
+        or process["inference_calls"] != calls or not calls
+        or attribution["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
+        or row["task"] != native_adapter.records.task_record(task)
+        or native != raw["messages"] or row["output"] != raw["output"]
+        or raw["status"] != row["status"] or row["status"] != "finished"
+    ):
+        raise ValueError("OfficeQA execution does not match its native request")
+    tools = CorpusTools(corpus.docs, task.task_id)
+    if retrieval["type"] != "OfficeQACorpus" or any(retrieval[k] != v for k, v in tools.identity.items()):
+        raise ValueError("OfficeQA archive points to a different corpus")
+    for operation in retrieval["operations"]:
+        if tools.call({"name": operation["tool"], "arguments": operation["arguments"]}) != operation["result"]:
+            raise ValueError("OfficeQA corpus operation did not reproduce")
+    rollout = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
+    graded, = benchmark.grade((rollout,))
+    if graded.metrics != row["metrics"]:
+        raise ValueError("OfficeQA source score did not reproduce")
+    return snapshot, graded, files, len(tools.records)
+
+
 class OfficeQASourceArchive:
     auxiliary = ()
 
@@ -44,34 +72,13 @@ class OfficeQASourceArchive:
         self.proofs = []
         self.ready = deque()
         for folder, (trace, row) in zip(invocations, archives, strict=True):
-            files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
-            inputs, process, result = map(_read, files)
-            raw = result["document"]
             task = tasks[row["task"]["task_id"]]
-            attribution, *native, retrieval = row["messages"]
-            snapshot = inputs["snapshot_id"]
-            if (
-                signature(inputs) != result["input_sha256"] or process["returncode"] or process.get("wire_errors")
-                or process["inference_calls"] != self.calls[folder.name] or not self.calls[folder.name]
-                or attribution["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
-                or row["task"] != native_adapter.records.task_record(task)
-                or native != raw["messages"] or row["output"] != raw["output"]
-                or raw["status"] != row["status"] or row["status"] != "finished"
-            ):
-                raise ValueError("OfficeQA source execution does not match its native request")
-            tools = CorpusTools(corpus.docs, task.task_id)
-            if retrieval["type"] != "OfficeQACorpus" or any(retrieval[k] != v for k, v in tools.identity.items()):
-                raise ValueError("OfficeQA archive points to a different corpus")
-            for operation in retrieval["operations"]:
-                if tools.call({"name": operation["tool"], "arguments": operation["arguments"]}) != operation["result"]:
-                    raise ValueError("OfficeQA corpus operation did not reproduce")
-            rollout = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
-            graded, = benchmark.grade((rollout,))
-            if graded.metrics != row["metrics"]:
-                raise ValueError("OfficeQA source score did not reproduce")
+            snapshot, graded, files, operations = verify_officeqa_rollout(
+                corpus, benchmark, task, row, folder, self.calls[folder.name]
+            )
             self.ready.append((snapshot, task, graded))
             self.proofs.append({"task": task.task_id, "scores": dict(graded.metrics),
-                                "corpus_operations": len(tools.records),
+                                "corpus_operations": operations,
                                 "witnesses": {str(p.relative_to(run)): digest(p) for p in (*files, trace)}})
 
     def confirm_paid_invocation(self, folder, process, count):

@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 from trustrsi.deepseek_debug import ledger_status
-from trustrsi.evidence.invocation_prefix import settled_spend, signature
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.provider import write_json
 
 
@@ -22,6 +22,7 @@ _COMBINATIONS = {
     ("evoagentbench-software-subset", "ace"): 24,
     ("evoagentbench-software-subset", "gepa"): 24,
 }
+_CHAT = "https://api.deepseek.com/chat/completions"
 
 
 def _read(file):
@@ -55,32 +56,41 @@ def _last_tool_messages(document, answer, iteration):
 class OpenClawTurnFinalizer:
     """Reuse the full source context and request only the missing final answer."""
 
-    invocation = "source-000001"
-    prior = None
-
-    def __init__(self, binding, recipe, image, upstream):
+    def __init__(self, binding, recipe, image, upstream, *, ancestors=()):
         run = Path(binding["directory"]).resolve()
+        if run in ancestors:
+            raise ValueError("Cyclic OpenClaw continuation")
         manifest = run / "manifest.json"
         old = _read(manifest)
         source = old["source"]["name"]
         max_turns = _COMBINATIONS.get((source, old["algorithm"]["name"]))
         stop = _read(run / "status.json")
-        folder = run / "invocations" / self.invocation
+        previous_binding = old.get("first_source_call")
+        folders = sorted((run / "invocations").iterdir())
+        if not folders:
+            raise ValueError("The original OpenClaw run has no recorded invocation")
+        self.invocation = folders[-1].name
+        folder = folders[-1]
         if (
             set(binding) != {"directory", "manifest_sha256", "openclaw_turn_limit"}
             or digest(manifest) != binding["manifest_sha256"]
             or max_turns is None or old["harness"] != "openclaw"
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
-            or old["target"]["max_turns"] != max_turns or old.get("first_source_call") or old.get("invocation_prefix")
-            or (run / "trust/selection.json").exists() or set(folder.parent.iterdir()) != {folder}
-            or stop["status"] != "failed" or stop["error"] != f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
+            or old["target"]["max_turns"] != max_turns or old.get("invocation_prefix")
+            or (run / "trust/selection.json").exists()
+            or (previous_binding is None and len(folders) != 1)
+            or [p.name for p in folders] != [f"source-{i:06d}" for i in range(1, len(folders) + 1)]
+            or (previous_binding is not None and (source != "evoagentbench-software-subset" or old["worker"]["type"] != "llm"))
+            or stop["status"] != "failed"
+            or stop["error"] != f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
             or any(old.get(key) != value for key, value in recipe.items() if key != "first_source_call")
         ):
             raise ValueError("Expected the unchanged OpenClaw development recipe stopped at its first rollout")
         self.inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
         doc = result["document"]
-        calls = tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions"))
+        receipts = tuple(settled(run, "chat", _CHAT))
+        calls = [row for row in receipts if row[0].startswith(self.invocation + "-")]
         if (
             signature(self.inputs) != result["input_sha256"]
             or process["returncode"] or process["wire_errors"] or process["inference_calls"] != max_turns
@@ -95,7 +105,8 @@ class OpenClawTurnFinalizer:
                     {"role": "user", "content": _PROMPTS[source]}]
         self.final = {**last, "messages": messages, "tool_choice": "none"}
         ledger = ledger_status(run / "provider-chat")
-        self.request_count = len(calls)
+        self.source = run
+        self.request_count = len(receipts)
         self.input_tokens = ledger["accounted_input"]
         self.output_tokens = ledger["accounted_output"]
         self.spent = settled_spend(run, self.request_count)
@@ -104,6 +115,22 @@ class OpenClawTurnFinalizer:
                      "archived_requests": [{"call_id": row[0], "sha256": row[5]} for row in calls]}
         self.first_missing = f"{self.invocation}-{max_turns + 1:04d}"
         self.used = False
+        self.prior = None
+        if previous_binding:
+            previous = OpenClawTurnFinalizer(
+                previous_binding, {**recipe, "first_source_call": previous_binding},
+                image, upstream, ancestors=(*ancestors, run),
+            )
+            if previous.invocation >= self.invocation or previous_binding.get("openclaw_turn_limit") is not True:
+                raise ValueError("OpenClaw did not reach a later native source episode")
+            earlier = [row for row in receipts if not row[0].startswith(self.invocation + "-")]
+            self.prior = _CompletedOpenClawSource(run, previous, folders[:-1], earlier)
+            self.request_count += previous.request_count
+            self.spent += previous.spent
+            self.input_tokens += previous.input_tokens
+            self.output_tokens += previous.output_tokens
+        elif len(receipts) != len(calls):
+            raise ValueError("The original OpenClaw prefix contains unrelated provider calls")
 
     def remaining_budget(self, budget):
         return replace(budget, requests=budget.requests - self.request_count,
@@ -111,6 +138,8 @@ class OpenClawTurnFinalizer:
                        output_tokens=budget.output_tokens - self.output_tokens)
 
     def bind(self, directory, payload, invoke):
+        if self.prior and (self.prior.pending or self.prior.worker_calls):
+            raise ValueError("The preceding OpenClaw source and worker history has not been consumed")
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": config} != self.inputs:
             raise ValueError("The resumed OpenClaw task or snapshot changed")
@@ -126,3 +155,63 @@ class OpenClawTurnFinalizer:
             return invoke(protocol, self.final, request_id=self.first_missing)
 
         return finish
+
+
+class _CompletedOpenClawSource(InvocationPrefix):
+    """Keep earlier native source answers and the corresponding text-worker decisions."""
+
+    def __init__(self, run, previous, completed, receipts):
+        self.source = self.history = run
+        self.pending, self.extra, self.tails = {}, {}, {}
+        self.used, self.restored_turns = set(), set()
+        self.worker_calls = {}
+        known = set()
+        if previous.prior:
+            for name, hashes in previous.prior.pending.items():
+                origin, path = previous.prior.original_location(name)
+                witness = _read(run / "invocations" / name / "reused.json")
+                if Path(witness["source"]).resolve() != path or witness["hashes"] != hashes:
+                    raise ValueError("The resumed run altered a reused OpenClaw trajectory")
+                self.pending[name] = hashes
+                self.extra[name] = origin
+            self.worker_calls.update(previous.prior.worker_calls)
+        for folder in completed:
+            name = folder.name
+            if name in self.pending:
+                continue
+            rows = [row for row in receipts if row[0].startswith(name + "-")]
+            names = ("input.json", "process.json", "result.json")
+            inputs, process, result = (_read(folder / file) for file in names)
+            document = result["document"]
+            if (
+                not rows or signature(inputs) != result["input_sha256"] or document["status"] != "finished"
+                or process["returncode"] or process["wire_errors"] or process["inference_calls"] != len(rows)
+                or rows[-1][2]["choices"][0]["finish_reason"] != "stop"
+                or document["output"] != rows[-1][2]["choices"][0]["message"]["content"]
+            ):
+                raise ValueError("Missing the completed native OpenClaw source result")
+            if name == previous.invocation:
+                continuation = _read(folder / "continued-openclaw-source.json")
+                expected = {**previous.seal, "first_missing_request": previous.first_missing,
+                            "native_first_call": name + "-0001"}
+                if len(rows) != 1 or continuation != expected or rows[0][:2] != (previous.first_missing, previous.final):
+                    raise ValueError("The earlier OpenClaw answer did not resume the sealed request")
+            elif [row[0] for row in rows] != [f"{name}-{i:04d}" for i in range(1, len(rows) + 1)]:
+                raise ValueError("Earlier OpenClaw requests are missing or out of sequence")
+            self.pending[name] = {key: digest(folder / key) for key in names}
+            known.update(row[0] for row in rows)
+        for key, request, answer, *_ in receipts:
+            if key in known:
+                continue
+            if key != f"text-worker-{len(self.worker_calls) + 1:08d}":
+                raise ValueError("Unexpected worker request in the OpenClaw continuation history")
+            self.worker_calls[key] = request, answer
+        self.worker_ids = frozenset(self.worker_calls)
+
+    def worker_transport(self, provider):
+        return text_worker_transport(provider, self.worker_calls, self.worker_ids)
+
+    def verify_history(self, directory):
+        if self.worker_calls:
+            raise ValueError("Some original OpenClaw worker responses were not consumed")
+        super().verify_history(directory)

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import patch
 
 from trustrsi.composition import AuditSpec, TrustSession, ComponentAuditEvaluator, native_inventory, paired_metric
 
@@ -33,6 +34,16 @@ class PairTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'),'optional pinned native package')
 class NativeCompositionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_run_rejects_a_frozen_recipe_before_loading_a_benchmark(self):
+        from trustrsi.experiments.runners.compose import execute
+
+        with (
+            patch('trustrsi.experiments.runners.compose.load_spec', return_value={'frozen': {'seed_dir': '/sealed'}}),
+            patch('trustrsi.experiments.runners.compose.create_benchmark', side_effect=AssertionError('Unexpected run')),
+        ):
+            with self.assertRaisesRegex(ValueError, 'requires compose evaluate'):
+                await execute(NS(action='run', config=Path('unused.json')))
+
     async def test_observer_restores_policy_and_defers_holdout(self):
         from flashrsi.core import Task, Trajectory
         native_seen=[]

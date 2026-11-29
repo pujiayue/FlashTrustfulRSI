@@ -73,6 +73,8 @@ async def execute(args):
     runner_path = native_adapter.runner_path()
     harnesses = native_adapter.harnesses
     spec = load_spec(args.config, getattr(args, 'overrides', ()))
+    if args.action == 'run' and spec.get('frozen'):
+        raise ValueError('A recipe with frozen snapshots requires compose evaluate')
     resume_plan=None
     if spec.get('resume_from'):
         if spec.get('frozen') or spec.get('cached_audits') or args.action=='evaluate':
@@ -286,6 +288,7 @@ async def execute(args):
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 audit_tail = (resume_plan.get('spreadsheet_audit_tail') or
                               resume_plan.get('jobbench_audit_tail') or
+                              resume_plan.get('officeqa_audit_tail') or
                               resume_plan.get('browseplus_audit_tail')) if resume_plan else None
                 if audit_tail is not None and audit_tail.role != role:
                     audit_tail = None

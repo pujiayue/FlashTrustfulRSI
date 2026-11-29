@@ -76,6 +76,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     browseplus_tail = None
     gdpval_tail = None
     swe_claude_tail = None
+    officeqa_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -116,7 +117,14 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, jobbench_tail = reconcile_jobbench_budget_audit(source)
             if index != expected:
                 raise ValueError('Unverified JobBench audit receipt')
-        if index.get('reconciler') == 'widesearch-output-stop':
+        if index.get('reconciler') == 'officeqa-openclaw-final':
+            from trustrsi.integrations.flashrsi.officeqa_audit import reconcile_officeqa_control
+
+            expected, officeqa_tail = reconcile_officeqa_control(source)
+            if index != expected:
+                raise ValueError('Unverified OfficeQA control receipt')
+            discarded = index['discarded']
+        elif index.get('reconciler') == 'widesearch-output-stop':
             from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit
 
             if index != reconcile_widesearch_audit(source):
@@ -235,7 +243,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
-            'swe_claude_audit_tail':swe_claude_tail}
+            'swe_claude_audit_tail':swe_claude_tail,'officeqa_audit_tail':officeqa_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -289,6 +297,10 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         tail.verify(dest)
     if tail := plan.get('swe_claude_audit_tail'):
         tail.verify(dest)
+    if tail := plan.get('officeqa_audit_tail'):
+        if not tail.used:
+            raise ValueError('The OfficeQA control did not consume the verified tool context')
+        write_json(dest/'continued-officeqa-audit.json', tail.seal)
     if tail := plan.get('browseplus_audit_tail'):
         if not tail.used:
             raise ValueError('BrowseComp-Plus did not continue its verified final request')
