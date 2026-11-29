@@ -189,3 +189,29 @@ def recover_jobbench_audit(source, manifest, supplement):
     record = {**{k: v for k, v in raw.items() if k != "task"}, "messages": [*raw["messages"], event]}
     cached[name, "selected", 2] = benchmark.grade((native_adapter.records.decode(record, task=task),))
     return cached, discarded, ledger, witness
+
+
+def verify_empty_jobbench_arm(source, manifest, audit, arm, executions):
+    """Keep an original empty verdict while allowing a development submission probe."""
+    _require(
+        _read(source / "status.json")["status"] == "completed" and manifest["source"]["name"] == "jobbench"
+        and audit["benchmark"]["name"] == "jobbench"
+        and set(arm) == {"audit", "role", "repetition", "sha256"},
+        "JobBench submission probe requires a complete native development audit",
+    )
+    original, = (entry for entry in executions if (entry.role, entry.repetition) == (arm["role"], arm["repetition"]))
+    witness = source / "trust" / original.evidence
+    _require(digest(witness) == arm["sha256"], "Original JobBench submission probe evidence changed")
+    row, = original.rows
+    event = row.messages[-1]
+    _require(
+        row.status == "finished" and row.metrics["reward"] == 0
+        and event["type"] == "HarborVerifier" and event["submitted_files"] == event["judge_calls"] == 0
+        and event["rewards"]["reward"] == 0,
+        "Only a witnessed empty submission is eligible for a separate development probe",
+    )
+    return {
+        "scope": "development_submission_probe", "original_evidence": str(witness),
+        "original_sha256": arm["sha256"], "original_reward": 0, "original_submitted_files": 0,
+        "role": original.role, "repetition": original.repetition, "snapshot_id": original.snapshot_id,
+    }

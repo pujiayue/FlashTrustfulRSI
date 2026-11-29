@@ -59,9 +59,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     ref = binding.get('reconciled_index')
     supplement = binding.get('livemath_judge')
     jobbench_rubric = binding.get('jobbench_rubric')
+    empty_jobbench = binding.get('jobbench_empty_arm')
     retail_replay = binding.get('reconcile_retail_judge', False)
-    if type(retail_replay) is not bool or sum(map(bool, (ref, supplement, jobbench_rubric, retail_replay))) > 1:
+    if type(retail_replay) is not bool or sum(map(bool, (ref, supplement, jobbench_rubric, empty_jobbench, retail_replay))) > 1:
         raise ValueError('Use one verified reconciliation source per audit')
+    if empty_jobbench is not None and (not isinstance(empty_jobbench, dict)
+            or empty_jobbench.get('audit') not in {a['name'] for a in spec['audits']}):
+        raise ValueError('JobBench submission probe must name a frozen audit')
     cached = {}
     reconstruction = None
     banking_tail = None
@@ -180,7 +184,15 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         ):
             raise ValueError('Saved execution manifest differs from the sealed audit schedule')
 
-        if extended_repeats or restored_manifest is not None or unfinished:
+        if empty_jobbench is not None and name == empty_jobbench['audit']:
+            from trustrsi.integrations.flashrsi.jobbench_audit import verify_empty_jobbench_arm
+
+            if unfinished or observed != expected:
+                raise ValueError('JobBench submission probe requires every original audit arm')
+            reconstruction = verify_empty_jobbench_arm(source, manifest, audit, empty_jobbench, verified)
+            cached.update({(name, e.role, e.repetition): e.rows for e in verified
+                           if (e.role, e.repetition) != (empty_jobbench['role'], empty_jobbench['repetition'])})
+        elif extended_repeats or restored_manifest is not None or unfinished:
             cached.update({(name, e.role, e.repetition): e.rows for e in verified})
         else:
             complete.append(name)
