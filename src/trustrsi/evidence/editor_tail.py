@@ -566,10 +566,27 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             or identical_json_repeat(answer["answer"], schema) == answer["answer"]
         ):
             raise ValueError("Expected a sealed duplicate of the same native JSON payload")
+    review = extension.get("normalize_prefaced_review") is True
+    if review:
+        from .worker_reply import SealedWorkerReply
+
+        terminal = extension["terminal_editor"]
+        path = run / "invocations" / terminal
+        result_path = path / "result.json"
+        state = json.loads((run / "status.json").read_bytes())
+        if (archived_source is None or prefix.tails or prefix.worker_reply is not None
+                or m["algorithm"]["name"] != "modular_rsi"
+                or terminal != max(p.name for p in (run / "invocations").glob("worker-*"))
+                or terminal not in prefix.extra or prefix.extra[terminal] != run
+                or json.loads((path / "input.json").read_bytes())["editing"]
+                or extension["editor_result_sha256"] != digest(result_path)
+                or state.get("error_type") != "JSONDecodeError"):
+            raise ValueError("Expected the sealed terminal ModularRSI review")
+        prefix.worker_reply = SealedWorkerReply.load(run, terminal, "prefaced_json_review", state["error"])
     if (
         calls
         or inherited != original_names
-        or len(prefix.tails) != (0 if duplicate_reply or extension.get("incomplete_target") else 1)
+        or len(prefix.tails) != (0 if duplicate_reply or review or extension.get("incomplete_target") else 1)
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")
     if hasattr(prefix, 'usage'):

@@ -45,6 +45,8 @@ class SealedWorkerReply:
             normalized = _review_assessment(raw, rejection)
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
             normalized = _prefaced_fenced_review(raw, rejection)
+        elif rule == "prefaced_json_review" and marker == "[ModularRSI: review]":
+            normalized = _prefaced_json_review(raw, rejection)
         elif rule == "rrsi_digest_suffix" and marker == "[RRSI: digest]":
             normalized = _rrsi_digest(raw, rejection, request, document, body)
         else:
@@ -102,7 +104,7 @@ def _review_assessment(raw, rejection):
     return json.dumps({"accept": review["accept"], "reason": review["reason"]}, ensure_ascii=False)
 
 
-def _prefaced_fenced_review(raw, rejection):
+def _require_review_rejection(raw, rejection):
     try:
         json.loads(raw.strip())
     except json.JSONDecodeError as error:
@@ -110,15 +112,31 @@ def _prefaced_fenced_review(raw, rejection):
             raise ValueError("Worker rejection does not match the archived review") from error
     else:
         raise ValueError("Expected the original prefaced review rejection")
-    match = re.fullmatch(r"(?s)(.{1,4000}?)\n```json[ \t]*\r?\n(.*?)\r?\n```", raw.strip())
-    if not match or "```" in match[1] or re.search(r"(?m)^[ \t]*[\[{]", match[1]):
-        raise ValueError("Expected one fenced review with an unambiguous prose preface")
-    review = json.loads(match[2], object_pairs_hook=_unique_fields)
+
+
+def _validated_review(payload):
+    review = json.loads(payload, object_pairs_hook=_unique_fields)
     if (type(review) is not dict or review.keys() != {"accept", "reason"}
             or type(review["accept"]) is not bool or not isinstance(review["reason"], str)
             or not review["reason"].strip()):
-        raise ValueError("The original fenced review must satisfy the native decision schema")
-    return match[2]
+        raise ValueError("The archived review must satisfy the native decision schema")
+    return payload
+
+
+def _prefaced_fenced_review(raw, rejection):
+    _require_review_rejection(raw, rejection)
+    match = re.fullmatch(r"(?s)(.{1,4000}?)\n```json[ \t]*\r?\n(.*?)\r?\n```", raw.strip())
+    if not match or "```" in match[1] or re.search(r"(?m)^[ \t]*[\[{]", match[1]):
+        raise ValueError("Expected one fenced review with an unambiguous prose preface")
+    return _validated_review(match[2])
+
+
+def _prefaced_json_review(raw, rejection):
+    _require_review_rejection(raw, rejection)
+    match = re.fullmatch(r"(?s)[^{}\[\]`]{1,4000}?\n\s*(\{.*\})[ \t]*,?", raw.strip())
+    if not match:
+        raise ValueError("Expected one native review object after its prose preface")
+    return _validated_review(match[1])
 
 
 def _rrsi_digest(raw, rejection, request, document, body):

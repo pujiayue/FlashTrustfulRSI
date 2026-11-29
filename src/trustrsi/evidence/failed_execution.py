@@ -19,6 +19,8 @@ def archived_invalid_tool(source, spec, db, call):
         return _completed_source_retry(source, db, call)
     if pair == ("officeqa_pro", "miniagent") and spec.get("algorithm", {}).get("name") == "adas":
         return _rejected_office_candidate(source, db, call)
+    if pair == ("officeqa_pro", "hermes") and spec.get("algorithm", {}).get("name") == "gepa":
+        return _completed_source_retry(source, db, call, office_candidate=True)
     if (pair == ("evoagentbench-reasoning-subset", "miniagent") and not spec.get("environments")
             and spec.get("algorithm", {}).get("name") == "evoprompt" and spec["algorithm"].get("max_steps") == 1):
         return _rejected_crossover(source, db, call)
@@ -259,10 +261,13 @@ def _rejected_crossover(source, db, call):
             and row["output"] == "" and row["metrics"] == {"accuracy": 0.0})
 
 
-def _completed_source_retry(source, path, call):
+def _completed_source_retry(source, path, call, *, office_candidate=False):
     name = call.get("call_id", "")
-    match = re.fullmatch(r"(source-[0-9]{6})-0001", name)
+    match = re.fullmatch(r"(source-[0-9]{6})-([0-9]{4})", name)
     if not match or call["state"] != "invalid_response" or path.parent.name != "provider-chat":
+        return False
+    rejected_turn = int(match[2])
+    if rejected_turn < 1 or (not office_candidate and rejected_turn != 1):
         return False
     terminal = json.loads((source / "status.json").read_bytes())
     if terminal.get("error") != "Incomplete official inference receipts":
@@ -277,9 +282,14 @@ def _completed_source_retry(source, path, call):
         result["input_sha256"] != signature(request)
         or document["status"] != "finished" or not document["output"]
         or process["returncode"]
-        or process["wire_errors"] != [{"error_type": "TransportError", "calls": 1}]
+        or process["wire_errors"] != [{"error_type": "TransportError", "calls": rejected_turn}]
     ):
         return False
+    if office_candidate:
+        selection = json.loads((source / "trust/selection.json").read_bytes())
+        if (not selection["native_policy_unchanged"]
+                or request["snapshot_id"] in {row["id"] for row in selection["snapshots"].values()}):
+            return False
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         (settings,) = db.execute("SELECT value FROM settings").fetchone()
         rows = db.execute(
@@ -288,13 +298,15 @@ def _completed_source_retry(source, path, call):
             (len(match[1]) + 1, match[1] + "-"),
         ).fetchall()
     endpoint = "https://api.deepseek.com/chat/completions"
+    rejected_index = rejected_turn - 1
     if (
         json.loads(settings)["endpoint"] != endpoint or len(rows) != process["inference_calls"]
-        or len(rows) < 2
-        or [row[1] for row in rows] != ["invalid_response"] + ["success"] * (len(rows) - 1)
-        or rows[0][0] != name
-        or rows[0][2] != "ValueError: Empty or truncated completion"
-        or rows[0][3] != rows[1][3]
+        or rejected_turn >= len(rows)
+        or [row[1] for row in rows] != ["success"] * rejected_index + ["invalid_response"]
+                                      + ["success"] * (len(rows) - rejected_turn)
+        or rows[rejected_index][0] != name
+        or rows[rejected_index][2] != "ValueError: Empty or truncated completion"
+        or rows[rejected_index][3] != rows[rejected_turn][3]
     ):
         return False
     for index, (ident, _, _, body, reply, digest_) in enumerate(rows, 1):
@@ -305,17 +317,32 @@ def _completed_source_retry(source, path, call):
             or json.loads(body)["model"] != "deepseek-flash"
         ):
             return False
-    rejected = json.loads(rows[0][4])["choices"][0]
+    rejected = json.loads(rows[rejected_index][4])["choices"][0]
     final = json.loads(rows[-1][4])["choices"][0]
+    empty_reply = (office_candidate and rejected["finish_reason"] == "stop"
+                   and not (rejected["message"].get("content") or "").strip())
     if (
-        rejected["finish_reason"] != "length" or rejected["message"].get("tool_calls")
+        not (rejected["finish_reason"] == "length" or empty_reply)
+        or rejected["message"].get("tool_calls")
         or final["finish_reason"] != "stop" or final["message"]["content"] != document["output"]
     ):
         return False
-    return any(
-        row["status"] == "finished" and row["output"] == document["output"]
-        and row["messages"][0]["snapshot_id"] == request["snapshot_id"]
-        and row["messages"][1:] == document["messages"]
-        for receipt in (source / "trust/native/trajectories").glob("*.json")
-        for row in json.loads(receipt.read_bytes()).get("trajectories", ())
-    )
+    for receipt in (source / "trust/native/trajectories").glob("*.json"):
+        if office_candidate and not receipt.name.endswith("-candidate_minibatch.json"):
+            continue
+        for row in json.loads(receipt.read_bytes()).get("trajectories", ()):
+            if (row["status"] != "finished" or row["output"] != document["output"]
+                    or row["messages"][0]["snapshot_id"] != request["snapshot_id"]):
+                continue
+            messages = row["messages"][1:]
+            if office_candidate:
+                if not messages:
+                    continue
+                event = messages[-1]
+                if (event.get("type") != "OfficeQACorpus" or event.get("task_id") != row["task"]["task_id"]
+                        or not event.get("operations")):
+                    continue
+                messages = messages[:-1]
+            if messages == document["messages"]:
+                return True
+    return False

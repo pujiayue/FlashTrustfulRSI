@@ -11,6 +11,7 @@ from unittest.mock import patch
 from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.worker_reply import _prefaced_json_review
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
@@ -18,6 +19,17 @@ from trustrsi.provider import write_json
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_prefaced_review_preserves_rejection_and_refuses_ambiguous_payloads(self):
+        expected = '{"accept": false, "reason": "Missing evidence."}'
+        prefix = "The supplied review follows.\n\n"
+        rejection = "Expecting value: line 1 column 1 (char 0)"
+        self.assertEqual(_prefaced_json_review(prefix + expected + ",", rejection), expected)
+        for payload in (expected + "\n" + expected,
+                        '{"accept": false, "accept": true, "reason": "Ambiguous."}',
+                        '{"accept": false, "reason": ""}'):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                _prefaced_json_review(prefix + payload, rejection)
+
     def test_meta_history_rebases_only_disposable_paths(self):
         with TemporaryDirectory() as temporary:
             parent = Path(temporary).resolve()
