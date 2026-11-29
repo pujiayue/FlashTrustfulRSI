@@ -64,6 +64,10 @@ HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为�
 
 在开发配方的 `environments` 中选 `rse-workbook-native`，提供固定 LibreOffice 镜像摘要与作者评分脚本路径。该运行器接收一份 XLSX 和一个目标单元格，使用共享工作簿工具编辑并交卷。原提交、重算文件、作者判分及轨迹一起封存。ACE × MiniAgent 和 OPRO × Pi 已在干净条件下通过这套通路。学习侧噪声协议的验收还需要学习器接触噪声和各对照组的独立回执。
 
+### GDPVal Word 的原生运行
+
+在开发配方的 `environments` 中选 `gdpval-word-rubric`，绑定冻结数据清单和固定版本的职业评分脚本。FlashRSI 原生 Harness 生成 Word 正文，TrustRSI 保存 DOCX 并由单独记账的官方 DeepSeek Flash 按原职业规则评审。OPRO × Pi 和 ACE × MiniAgent 已完成开发小跑。ACE 的选版题从发布的训练侧另选，独立留出保持隔离。当前覆盖纯 Word 文本以及连续评分，专家评审和版式评审另行验收。
+
 ## 遇到报错如何核对
 
 1. 用 `trustrsi compose inventory` 查安装的 FlashRSI 版本实际注册名。

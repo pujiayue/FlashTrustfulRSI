@@ -12,6 +12,30 @@ from unittest.mock import patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class GDPValSubsetTest(unittest.TestCase):
+    def test_source_pool_can_reserve_a_distinct_training_member_for_selection(self):
+        from trustrsi.api import create_benchmark
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'train.json'
+            rows = [{'task_id': 'source', 'prompt': 'Draft a memo.'},
+                    {'task_id': 'selection', 'prompt': 'Write a policy brief.'}]
+            members = {'domains': {'Knowledge Work': {'train': ('source', 'selection'), 'test': ('heldout',)}}}
+            config = {'name': 'evoagentbench-gdpval-subset', 'release_root': folder, 'judge': 'deepseek-flash',
+                      'split': 'train', 'data_path': str(path),
+                      'source_roles': {'train': ['source'], 'dev': ['selection']}}
+            blob = json.dumps(rows).encode()
+            path.write_bytes(blob)
+            with patch('trustrsi.benchmarks.evoagentbench_gdpval.released_membership', return_value=members):
+                benchmark = create_benchmark({**config, 'sha256': sha256(blob).hexdigest()})
+                splits = benchmark.load()
+                self.assertEqual([task.task_id for task in splits['train']], ['source'])
+                self.assertEqual([task.task_id for task in splits['dev']], ['selection'])
+                self.assertEqual(splits['test'], ())
+                invalid = json.dumps([rows[0], {**rows[1], 'task_id': 'heldout'}]).encode()
+                path.write_bytes(invalid)
+                with self.assertRaises(ValueError):
+                    create_benchmark({**config, 'sha256': sha256(invalid).hexdigest()}).load()
+
     def test_pinned_score_and_threshold(self):
         from flashrsi.core import Trajectory
         from trustrsi.api import create_benchmark

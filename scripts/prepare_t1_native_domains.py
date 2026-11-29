@@ -111,28 +111,37 @@ def gdpval(args):
     from pyarrow.parquet import read_table
 
     members = released_membership(args.release)['domains']['Knowledge Work']
-    if any(task not in members[role] for role, task in GDPVAL_TASKS.items()):
+    tasks = dict(GDPVAL_TASKS)
+    selection_id = getattr(args, 'selection_id', None)
+    if selection_id:
+        if selection_id in tasks.values():
+            raise ValueError('GDPVal selection must differ from the source and held-out tasks')
+        tasks['selection'] = selection_id
+    if any(task not in members['test' if role == 'test' else 'train'] for role, task in tasks.items()):
         raise ValueError('GDPVal IDs do not match the official evolution roles')
     rubric = checked(args.rubric, GDPVAL_RUBRIC_SHA256).read_bytes()
     reference = checked(args.reference, GDPVAL_REFERENCE_SHA256).read_bytes()
     rows = read_table(checked(args.table, GDPVAL_TABLE_SHA256),
         columns=['task_id', 'sector', 'occupation', 'prompt', 'reference_files'],
-        filters=[('task_id', 'in', list(GDPVAL_TASKS.values()))]).to_pylist()
+        filters=[('task_id', 'in', list(tasks.values()))]).to_pylist()
     index = {row['task_id']: row for row in rows}
-    if len(rows) != 2 or set(index) != set(GDPVAL_TASKS.values()):
+    if len(rows) != len(tasks) or set(index) != set(tasks.values()):
         raise ValueError('Missing or duplicate original knowledge work tasks')
     args.output.mkdir(mode=0o700)
     files = {'General_and_Operations_Managers.json': rubric, 'reference.docx': reference}
-    for role, task in GDPVAL_TASKS.items():
+    prepared = {'train': [], 'test': []}
+    for role, task in tasks.items():
         row = index[task]
         if row['occupation'] != 'General and Operations Managers' or len(row['reference_files']) != (role == 'train'):
             raise ValueError('The frozen rubric or Word references do not match the task')
         row['local_references'] = ['reference.docx'] if role == 'train' else []
-        files[f'{role}.json'] = (json.dumps([row], ensure_ascii=False) + '\n').encode()
+        prepared['test' if role == 'test' else 'train'].append(row)
+    for role, items in prepared.items():
+        files[f'{role}.json'] = (json.dumps(items, ensure_ascii=False) + '\n').encode()
     for name, payload in files.items():
         (args.output / name).write_bytes(payload)
     manifest_file(args.output, {'data_revision': gdp.DATA_REVISION, 'rubric_revision': gdp.RUBRIC_REVISION,
-        'table_sha256': GDPVAL_TABLE_SHA256, 'tasks': GDPVAL_TASKS,
+        'table_sha256': GDPVAL_TABLE_SHA256, 'tasks': tasks,
         'files': {name: sha256(data).hexdigest() for name, data in files.items()}})
 
 
@@ -142,6 +151,8 @@ def main():
     for prepare, inputs in ((alfworld, ('games', 'annotations')), (livecode, ('shard', 'grader', 'release')),
                             (gdpval, ('table', 'rubric', 'reference', 'release'))):
         variant = sub.add_parser(prepare.__name__)
+        if prepare is gdpval:
+            variant.add_argument('--selection-id', help='Reserve a different published training member for native selection')
         variant.set_defaults(prepare=prepare)
         for name in (*inputs, 'output'):
             variant.add_argument('--' + name, type=Path, required=True)

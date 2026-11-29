@@ -4,12 +4,8 @@ import argparse
 import asyncio
 from dataclasses import replace
 from hashlib import sha256
-from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
-import re
-
-from docx import Document
 
 from scripts.t1_pjy_live import StudyWorker, complete, provider_for
 from trustrsi.api import AuditSchedule, AuditSpec, TrustSession, audit_plugins, create_benchmark
@@ -17,42 +13,8 @@ from trustrsi.benchmarks.evoagentbench_gdpval import EVALUATOR_REVISION, EVALUAT
 from trustrsi.cny_budget import CashScope
 from trustrsi.deepseek_debug import CHAT_URL, MODEL
 from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.integrations.flashrsi.gdpval import deliverable, evaluator, rubric_score
 from trustrsi.provider import write_json
-
-
-def evaluator(directory, source):
-    if sha256(source.read_bytes()).hexdigest() != EVALUATOR_SHA256:
-        raise ValueError('EvoAgentBench evaluator source differs from the pinned file')
-    spec = spec_from_file_location('evoagentbench_gdpval_evaluator', source)
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    class Rubric(module.LLMEvaluator):
-        def __init__(self, prompts):
-            self.meta_prompts_dir = prompts
-            self._cache = {}
-
-    return Rubric(directory)
-
-
-def deliverable(text, path):
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError('GDPVal requires a nonempty Word deliverable')
-    document = Document()
-    for line in text.splitlines():
-        if headings := re.fullmatch(r'(#{1,3})\s+(.+)', line):
-            document.add_heading(headings[2], level=len(headings[1]))
-        elif line.strip():
-            document.add_paragraph(line)
-    document.save(path)
-
-
-def rubric_score(text):
-    match = re.search(r'^\s*\*{0,2}OVERALL SCORE\s*:\*{0,2}\s*(\d+(?:\.\d+)?)(?=\s|/|\*|$)',
-                      text, re.I | re.M)
-    if not match or not 0 <= float(match[1]) <= 10:
-        raise ValueError('Missing valid OVERALL SCORE from the DeepSeek rubric judge')
-    return float(match[1]) / 10
 
 
 async def run(args):

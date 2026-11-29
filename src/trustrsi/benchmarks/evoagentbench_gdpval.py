@@ -19,6 +19,7 @@ PASS_THRESHOLD = .6
 class GDPValSubset(Benchmark):
     name = 'evoagentbench-gdpval-subset'
     description = 'EvoAgentBench knowledge work with sealed occupation-rubric verdicts'
+    metadata = {'data_revision': DATA_REVISION, 'rubric_revision': RUBRIC_REVISION}
     primary_metric = 'reward'
 
     def __init__(self, config):
@@ -37,15 +38,21 @@ class GDPValSubset(Benchmark):
         raw = Path(self.config['data_path']).read_bytes()
         if sha256(raw).hexdigest() != self.config['sha256']:
             raise ValueError('GDPVal slice differs from the declared fingerprint')
-        (row,) = json.loads(raw)
-        task_id = row['task_id']
-        if task_id not in members or not isinstance(row['prompt'], str) or not row['prompt'].strip():
-            raise ValueError('GDPVal task outside the declared official role')
-        task = Task(task_id, row['prompt'], env=self.name, metadata={
-            'source_split': role, 'task_checksum': sha256(raw).hexdigest(), 'format': 'docx'})
-        self.tasks[task_id] = task
-        self.rows[task_id] = row
-        self._splits = {name: (task,) if name == role else () for name in ('train', 'dev', 'test')}
+        rows = json.loads(raw)
+        if not isinstance(rows, list) or not rows:
+            raise ValueError('GDPVal needs a nonempty released task slice')
+        tasks, records = {}, {}
+        for row in rows:
+            task_id = row['task_id']
+            if (task_id not in members or task_id in tasks
+                    or not isinstance(row['prompt'], str) or not row['prompt'].strip()):
+                raise ValueError('GDPVal task outside the declared official role or duplicated')
+            task = Task(task_id, row['prompt'], env=self.name, metadata={
+                'source_split': role, 'task_checksum': self.config['sha256'], 'format': 'docx'})
+            tasks[task_id] = task
+            records[task_id] = row
+        self.tasks, self.rows = tasks, records
+        self._splits = {name: tuple(self.tasks.values()) if name == role else () for name in ('train', 'dev', 'test')}
         return self._splits
 
     def grade(self, trajectories):
