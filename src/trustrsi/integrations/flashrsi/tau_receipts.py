@@ -41,7 +41,7 @@ def _invocation(run, name, snapshot):
     return files, process, native
 
 
-def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None):
+def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None, reused_simulator=0):
     event = row["messages"][-1]
     directory = run / ("environment-" + environment)
     candidates = (expected_receipt,) if expected_receipt else directory.glob("*.json")
@@ -68,7 +68,8 @@ def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None):
         rows = settled(run, role, _CHAT)
         matching = [c for c, *_ in rows if c.startswith(f"tau2-{sequence}-{role}-")]
         _require(
-            len(matching) == saved["role_calls"].get(role, 0),
+            len(matching) + (reused_simulator if role == "simulator" else 0)
+            == saved["role_calls"].get(role, 0),
             f"Missing isolated τ {role} receipts",
         )
     return receipt
@@ -82,10 +83,15 @@ def reconcile_tau_audit(run):
     (audit,) = manifest["audits"]
     (config,) = manifest["environments"]
     environment = _ENVIRONMENTS.get(benchmark)
+    hermes_retry = (benchmark == 'tau3_banking' and manifest['harness'] == 'hermes'
+                    and manifest['algorithm']['name'] == 'evoprompt'
+                    and (manifest.get('invocation_prefix', {}).get('banking_rejected_tool_tail') is True
+                         or bool(manifest.get('resume_from', {}).get('reconciled_index'))))
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
-             or (manifest["harness"] == "opencode" and benchmark == "tau3_banking"))
+             or (manifest["harness"] == "opencode" and benchmark == "tau3_banking")
+             or hermes_retry)
         and manifest["model"] == "deepseek-flash"
         and not manifest["runs_formal_eval"]
         and audit["benchmark"]["name"] == benchmark
@@ -93,6 +99,8 @@ def reconcile_tau_audit(run):
         and _load(run / "status.json")["status"] == "failed",
         "Expected an interrupted native τ development audit",
     )
+    if hermes_retry:
+        return _reconcile_banking_audit(run, manifest, audit['name'], environment)
     if manifest["harness"] != "miniagent":
         repeats = manifest.get("audit_schedule", {}).get("repeats", 1)
         return _reconcile_snapshot_audit(run, audit["name"], environment, repeats)
@@ -213,11 +221,15 @@ def _arm_name(name, role, repetition):
     return f"{name}-{role}{suffix}"
 
 
-def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt):
+def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt,
+                            *, tail=None):
     stem = _arm_name(name, role, repetition)
     archive = run / "trust" / f"{stem}.json"
     (row,) = _load(archive)
-    witness_paths = [_audit_episodes(run, environment, row, snapshot, expected_receipt=receipt)]
+    reused_simulator = len(tail.simulator_rows) if tail else 0
+    reused_targets = tuple(document for _, document in tail.turns) if tail else ()
+    witness_paths = [_audit_episodes(run, environment, row, snapshot, expected_receipt=receipt,
+                                     reused_simulator=reused_simulator)]
     turns = [
         message["trajectory"]
         for message in row["messages"]
@@ -231,10 +243,12 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
     _require(
         row["status"] == "finished"
         and turns
-        and len(turns) == len(invocations),
-        "Incomplete saved snapshot arm",
+        and len(turns) == len(invocations) + len(reused_targets)
+        and all(turn == doc
+                for turn, doc in zip(turns[:len(reused_targets)], reused_targets, strict=True)),
+        "Incomplete or changed saved snapshot arm",
     )
-    for index, turn in enumerate(turns, 1):
+    for index, turn in enumerate(turns[len(reused_targets):], 1):
         invocation = prefix + f"{index:06d}"
         files, process, document = snapshot_turn(run, invocation, snapshot)
         provider_rows = db.execute(
@@ -252,10 +266,7 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
                 == "deepseek-flash"
                 for i, (call, state, signature_, request, response) in enumerate(provider_rows, 1)
             )
-            and turn["status"] == document["status"] == "finished"
-            and turn["messages"][0]["snapshot_id"] == snapshot
-            and turn["messages"][1:] == document["messages"]
-            and all(turn[key] == document[key] for key in ("task", "output", "metrics")),
+            and _same_snapshot_turn(turn, document, snapshot),
             "A saved snapshot turn does not match its official responses",
         )
         witness_paths.extend(files)
@@ -271,6 +282,15 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
             for path in witness_paths
         ],
     }
+
+
+def _same_snapshot_turn(turn, document, snapshot):
+    return (
+        turn["status"] == document["status"] == "finished"
+        and turn["messages"][0]["snapshot_id"] == snapshot
+        and turn["messages"][1:] == document["messages"]
+        and all(turn[key] == document[key] for key in ("task", "output", "metrics"))
+    )
 
 
 def _reconcile_snapshot_audit(run, name, environment, repeats):
@@ -337,6 +357,93 @@ def _reconcile_snapshot_audit(run, name, environment, repeats):
         }},
         "discarded": {"provider": "provider-chat", "call_id": call, "state": state},
         "model_calls": 0,
+    }
+
+
+def load_banking_audit_tail(run, index):
+    """Verify the sealed episode used by the Banking continuation."""
+    from .tau_bank_tail import BankingRejectedToolTail
+
+    spec = index['banking_audit_tail']
+    episode = run/'environment-tau3-banking'/f"{spec['episode']:06d}.json"
+    _require(digest(episode) == spec['sha256'], 'Banking audit interruption receipt changed')
+    return BankingRejectedToolTail(run, _load(episode), spec['episode'], 1, index['discarded'])
+
+
+def _reconcile_banking_audit(run, manifest, name, environment):
+    """Bind finished Banking executions and the next interrupted text episode."""
+    from trustrsi.evidence.audit import load_reconciled_manifests
+    from trustrsi.core.types import AuditSchedule
+    from trustrsi.protocols.frozen import execution_plan
+
+    trust = run/'trust'
+    snapshots = _load(trust/'selection.json')['snapshots']
+    schedule = AuditSchedule(**manifest['audit_schedule'])
+    checkpoints = {int(role[11:]): value for role, value in snapshots.items() if role.startswith('checkpoint-')}
+    arms = [(role, rep) for role, repeats, _ in execution_plan(
+        schedule, snapshots['initial'], snapshots['selected'], checkpoints)
+        for rep in range(1, repeats + 1)]
+    files = {p.name for p in trust.glob(f'{name}-*.json')}
+    _require(0 < len(files) < len(arms)
+             and files == {_arm_name(name, role, rep) + '.json' for role, rep in arms[:len(files)]},
+             'Expected a contiguous prefix of completed Banking executions')
+    inherited = []
+    previous_tail = None
+    if parent := manifest.get('resume_from'):
+        parent_path = Path(parent['directory']).resolve()
+        _require(parent_path != run and digest(parent_path/'manifest.json') == parent['manifest_sha256'],
+                 'Banking parent manifest changed')
+        prior = load_reconciled_manifests(parent, parent_path, [name], ancestors=frozenset({run}))[name]
+        inherited = [{**{key: value for key, value in row.items() if key != 'witnesses'}, 'inherited': True}
+                     for row in prior['executions']]
+        parent_index = _load(Path(parent['reconciled_index']['path']))
+        if 'banking_audit_tail' in parent_index:
+            previous_tail = (parent_index['banking_audit_tail']['role'], load_banking_audit_tail(parent_path, parent_index))
+
+    (task_id,) = manifest['input_membership'][name]
+    source_ids = {task for split in manifest['input_membership']['source'].values() for task in split}
+    episodes = [(p, row) for p in sorted((run/f'environment-{environment}').glob('*.json'))
+                if (row := _load(p))['task_id'] == task_id]
+    _require(task_id not in source_ids and len(inherited) <= len(files)
+             and [row['status'] for _, row in episodes] == ['completed'] * (len(files) - len(inherited)) + ['failed'],
+             'Missing disjoint Banking audit receipts')
+    role, rep = arms[len(files)]
+    stem = _arm_name(name, role, rep)
+    snapshot = snapshots['initial' if role == 'frozen' else role]['id']
+    path, failure = episodes[-1]
+    _require(failure['snapshot_id'] == snapshot and not failure['timeout'] and not failure['child_exit']
+             and not failure['inference_failures'] and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
+             and (previous_tail is None or previous_tail[0] != stem),
+             'The Banking audit must stop at a new native target episode')
+    database = run/'provider-chat/deepseek-debug.sqlite3'
+    entries = list(inherited)
+    with closing(sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)) as db:
+        (settings,) = db.execute('SELECT value FROM settings').fetchone()
+        _require(json.loads(settings)['endpoint'] == _CHAT, 'Unexpected Banking audit endpoint')
+        for (saved_role, saved_rep), (receipt, _) in zip(
+                arms[len(inherited):len(files)], episodes[:-1], strict=True):
+            saved_stem = _arm_name(name, saved_role, saved_rep)
+            saved_snapshot = snapshots['initial' if saved_role == 'frozen' else saved_role]['id']
+            tail = previous_tail[1] if previous_tail and previous_tail[0] == saved_stem else None
+            saved_task_id, entry = _completed_snapshot_arm(
+                run, db, name, saved_role, saved_rep, saved_snapshot, environment, receipt, tail=tail)
+            _require(task_id == saved_task_id, 'The retained Banking audit changed task')
+            entries.append(entry)
+        (rejected,) = db.execute(
+            "SELECT call_id,status,error,request,response,request_hash FROM calls WHERE status!='success'").fetchall()
+    call, state, *_ = rejected
+    _require(re.fullmatch(re.escape(stem)+r'-[0-9]{6}-0001', call),
+             'Only the next missing Banking execution can be resumed')
+    _, process, document = snapshot_turn(run, call.rsplit('-', 1)[0], snapshot,
+                                         expected_errors=({'error_type':'TransportError','calls':1},))
+    verify_rejected_snapshot_turn(rejected, process, document, 1)
+    return {
+        'schema': 'trustrsi.reconciled-executions.v1', 'reconciler': 'tau-text', 'source': str(run),
+        'manifest_sha256': digest(run/'manifest.json'),
+        'audits': {name: {'task_ids': [task_id], 'executions': entries}},
+        'discarded': {'provider': 'provider-chat', 'call_id': call, 'state': state},
+        'banking_audit_tail': {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)},
+        'model_calls': 0,
     }
 
 

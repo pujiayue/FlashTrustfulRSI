@@ -85,7 +85,13 @@ class BankingSourcePrefix:
             "Expected complete Banking episodes followed by one native target rejection",
         )
         ledgers = {role: ledger_status(source / f"provider-{role}") for role in _ROLES}
-        if self.prior is None:
+        repair_tail = binding.get('banking_rejected_tool_tail') is True
+        if repair_tail:
+            _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
+                     and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
+                     and not failure['inference_failures'],
+                     'A Banking target-tool retry requires the witnessed interrupted Hermes episode')
+        if self.prior is None or repair_tail:
             _require(failure["native_error"] == "Tau Target turn failed (RuntimeError)",
                      "Expected the native target rejection in the first Banking run")
             identifier, state, *_ = self._rejection(failure)
@@ -94,7 +100,14 @@ class BankingSourcePrefix:
             rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
         self.episodes = deque(self.prior.episodes if self.prior else ())
         retained = self.prior.proof if self.prior else []
-        self.proof = [*retained, *self._recover_episodes(old, complete, rejected, failure)]
+        current = self._recover_episodes(old, complete, rejected, failure)
+        self.proof = [*retained, *current]
+        self.tail = None
+        if repair_tail:
+            from .tau_bank_tail import BankingRejectedToolTail
+
+            self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem),
+                                                1 + sum(item['target_turns'] for item in current), rejected)
         ledgers = list(ledgers.values())
         self.usage = {
             "requests": sum(len(ledger["calls"]) for ledger in ledgers),
@@ -328,6 +341,8 @@ class BankingSourcePrefix:
     def bind(self, runtime):
         async def run(agent, task):
             if not self.episodes:
+                if self.tail is not None and not self.tail.used:
+                    return await self.tail.run(runtime, agent, task)
                 return await runtime(agent, task)
             snapshot, expected, trajectory = self.episodes.popleft()
             _require(
@@ -341,7 +356,7 @@ class BankingSourcePrefix:
 
     def verify_history(self, directory):
         _require(
-            not self.episodes and not self.worker_rows,
+            not self.episodes and not self.worker_rows and (self.tail is None or self.tail.used),
             "Unused sealed Banking episodes or worker replies",
         )
         write_json(
@@ -354,6 +369,7 @@ class BankingSourcePrefix:
                 "source_lineage": self._source_lineage(),
                 "retained_worker_requests": len(self.worker_calls),
                 "new_model_calls_in_replay": 0,
+                **({'partially_reused_episode': self.tail.proof} if self.tail is not None else {}),
             },
         )
 

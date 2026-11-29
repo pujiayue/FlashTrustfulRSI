@@ -263,8 +263,9 @@ async def execute(args):
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
 
-        async def task_environment(agent, task):
-            return await environments.run(agent, task, host_judge=judge_provider, host_simulator=simulator_provider)
+        async def task_environment(agent, task, *, simulator_override=None):
+            simulator = simulator_provider if simulator_override is None else simulator_override(simulator_provider)
+            return await environments.run(agent, task, host_judge=judge_provider, host_simulator=simulator)
 
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
@@ -285,6 +286,10 @@ async def execute(args):
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug,
                     prefix=prefix if role=='source' and environment_prefix is None else None)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
+            if resume_plan and resume_plan.get('banking_audit_tail'):
+                interrupted_role, tail = resume_plan['banking_audit_tail']
+                if role == interrupted_role:
+                    runtime = tail.bind(runtime)
             harnesses.bind_environment(agent, runtime)
             return agent
 

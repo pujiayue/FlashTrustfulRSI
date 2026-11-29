@@ -47,6 +47,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         raise ValueError('Use one verified reconciliation source per audit')
     cached = {}
     reconstruction = None
+    banking_tail = None
     if supplement:
         from trustrsi.integrations.flashrsi.livemath_receipts import recover_live_math_audit
         cached, discarded, judge_ledger = recover_live_math_audit(source, manifest, supplement)
@@ -69,6 +70,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile(source):
                 raise ValueError('Unverified discarded audit turn')
             discarded = index['discarded']
+            if tail_spec := index.get('banking_audit_tail'):
+                from trustrsi.integrations.flashrsi.tau_receipts import load_banking_audit_tail
+
+                banking_tail = (tail_spec['role'], load_banking_audit_tail(source, index))
     from trustrsi.evidence.failed_execution import archived_http_holdout, archived_invalid_tool
     ledgers={}
     discarded_calls = []
@@ -138,7 +143,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         else:
             complete.append(name)
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
-            'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction}
+            'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
+            'banking_audit_tail':banking_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -176,6 +182,11 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     write_json(dest/'audit.json',results)
     if plan.get('audit_reconstruction'):
         write_json(dest/'continued-audit-reconstruction.json', plan['audit_reconstruction'])
+    if plan.get('banking_audit_tail'):
+        role, tail = plan['banking_audit_tail']
+        if not tail.used:
+            raise ValueError('The Banking audit did not resume its witnessed interruption')
+        write_json(dest/'continued-banking-audit.json', {'role': role, **tail.proof})
     write_json(dest/'continued-from.json',{'source':str(plan['source']),'reused_complete_audits':plan['complete'],
         'reused_executions':sorted(plan['cached']),'evolution_repeated':False,'source_manifest_sha256':digest(plan['source']/'manifest.json')})
     return {'snapshots':json.loads((dest/'selection.json').read_text())['snapshots'],'audits':results,'events':len(events)}
