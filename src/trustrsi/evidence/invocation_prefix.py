@@ -56,7 +56,20 @@ class InvocationPrefix:
             raise ValueError(
                 "Expected a terminal stateless development run interrupted before selection"
             )
-        if binding.get("extension", {}).get("unbilled_editor_budget_stop") is True:
+        extension = binding.get("extension", {})
+        source_budget = extension.get("preceding", {}) if extension.get("integration_finalizer") is True else extension
+        if source_budget.get("unbilled_source_budget_stop") is True:
+            budget = recipe["budget"]
+            prior = old["budget"]
+            added = budget["requests"] - prior["requests"]
+            pair = old["source"]["name"], old["algorithm"]["name"], old["harness"]
+            if (pair != ("aime", "modular_rsi", "miniagent") or archived_source is not None
+                or {**prior, "requests": budget["requests"]} != budget
+                or not 0 < added <= 160 or not re.fullmatch(r"source-[0-9]{6}", source_budget["terminal_source"])
+            ):
+                raise ValueError("Only the bounded request count may increase for the sealed native source stop")
+            recipe = {**recipe, "budget": prior}
+        if extension.get("unbilled_editor_budget_stop") is True:
             budget = recipe["budget"]
             prior = old["budget"]
             if (old["algorithm"]["name"] != "modular_rsi" or not binding.get("worker_reply_repair")
@@ -303,6 +316,15 @@ class InvocationPrefix:
         if digest(path) != self.pending[name]["input.json"]:
             raise ValueError("Editor input changed")
         return json.loads(path.read_bytes()).get("editor_constraints")
+
+    def original_compact_editor(self, name):
+        if name not in self.pending:
+            return False
+        _, path = self.original_location(name)
+        inputs = path / "input.json"
+        if digest(inputs) != self.pending[name]["input.json"]:
+            raise ValueError("Archived editor input changed")
+        return json.loads(inputs.read_bytes()).get("compact_editor_tools") is True
 
     def verify_history(self, trust):
         """The original events must form an exact prefix of the new native history."""

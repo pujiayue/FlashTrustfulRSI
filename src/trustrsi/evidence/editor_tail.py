@@ -102,7 +102,8 @@ def compact_edit_transport(invoke):
 
 class EditorTail:
     def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
-                 allow_truncated=False, allowed_additions=None, budget_stop=False):
+                 allow_truncated=False, allowed_additions=None, budget_stop=False,
+                 allow_placeholder_redaction=False):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -150,7 +151,10 @@ class EditorTail:
         choice = json.loads(last[3])["choices"][0]
         self.budget_stop = budget_stop
         if budget_stop:
-            self.request = _unbilled_editor_request(run, name, document, rows, self.request, choice)
+            self.request = _unbilled_editor_request(
+                run, name, document, rows, self.request, choice,
+                allow_placeholder_redaction=allow_placeholder_redaction,
+            )
         rejected = choice["message"].get("tool_calls", [])
         allowed = {tool["function"]["name"] for tool in self.request.get("tools", ())}
         self.truncated = (
@@ -303,26 +307,42 @@ class EditorTail:
         return continue_chat
 
 
-def _unbilled_editor_request(run, name, document, rows, request, choice):
-    """Rebuild the request the local budget rejected before contacting DeepSeek."""
+def _unbilled_editor_request(run, name, document, rows, request, choice, *, allow_placeholder_redaction=False):
     from .provider_receipts import settled
 
-    witnesses = [r[0] for r in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+    witnessed = [r[0] for r in settled(run, "chat", "https://api.deepseek.com/chat/completions")
                  if r[0].startswith(name + "-")]
+    if witnessed != [row[0] for row in rows]:
+        raise ValueError("Missing native budget-stop receipts")
+    return _unbilled_native_request(document, request, choice, allow_placeholder_redaction=allow_placeholder_redaction)
+
+
+def _unbilled_native_request(document, request, choice, *, allow_placeholder_redaction=False):
+    """Rebuild the request the local budget rejected before contacting DeepSeek."""
     native = document["native_result"]
     messages = native["messages"]
     preceding = request["messages"]
+    archived_prefix = messages[:len(preceding)]
+    if allow_placeholder_redaction:
+        # The local relay's inert placeholder can be redacted in a native tool transcript.
+        archived_prefix = [
+            {**stored, "content": supplied["content"]}
+            if (stored.get("role") == supplied.get("role") == "tool"
+                and supplied["content"].replace("no-secret", "[REDACTED]") == stored["content"])
+            else stored
+            for stored, supplied in zip(archived_prefix, preceding, strict=True)
+        ]
     last = choice["message"]
     returned = messages[len(preceding) + 1:]
     ids = [entry["id"] for entry in last.get("tool_calls", ())]
-    if (witnesses != [row[0] for row in rows] or messages[:len(preceding)] != preceding
+    if (archived_prefix != preceding
             or messages[len(preceding):len(preceding) + 1] != [last]
             or choice["finish_reason"] != "tool_calls" or not ids
             or any(item.get("role") != "tool" or not isinstance(item.get("content"), str) for item in returned)
             or sorted(item["tool_call_id"] for item in returned) != sorted(ids)
             or "'message': 'BudgetExceeded'" not in native["stop_reason"]):
-        raise ValueError("The archived editor transcript does not witness an unbilled request")
-    return {**request, "messages": messages}
+        raise ValueError("The archived native transcript does not witness an unbilled request")
+    return {**request, "messages": [*preceding, last, *returned]}
 
 
 def _finished_editor_checkpoint(previous, path, count):
@@ -383,6 +403,21 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
         or m["upstream_commit"] != prefix.upstream
     ):
         raise ValueError("Unbound intermediate run")
+    research_stop = extension.get("unbilled_research_editor_stop") is True
+    integration = extension.get("integration_finalizer") is True
+    archived_budget = recipe["budget"]
+    if research_stop:
+        limit = extension["previous_request_limit"]
+        if archived_source is None or preceding is None or not 0 < limit - archived_budget["requests"] <= 120:
+            raise ValueError("Expected the verified research editor continuation budget")
+        archived_budget = {**archived_budget, "requests": limit}
+    if integration:
+        limit = extension["previous_request_limit"]
+        if (archived_source is not None or not (preceding or {}).get("unbilled_source_budget_stop")
+                or not 0 < limit - archived_budget["requests"] <= 160
+                or extension["terminal_editor"] != max(p.name for p in (run / "invocations").glob("worker-*"))):
+            raise ValueError("Expected the integration finalizer after the sealed source continuation")
+        archived_budget = {**archived_budget, "requests": limit}
     for key in (
         "algorithm",
         "source",
@@ -397,7 +432,8 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
         "environments",
         "evaluators",
     ):
-        if m.get(key) != recipe.get(key):
+        expected = archived_budget if key == "budget" else recipe.get(key)
+        if m.get(key) != expected:
             raise ValueError("Intermediate recipe changed: " + key)
     if preceding is not None:
         extend_prefix(prefix, preceding, {**recipe, "invocation_prefix": binding},
@@ -409,6 +445,22 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     ):
         raise ValueError("Unexpected intermediate provider")
     budget_stop = extension.get("unbilled_editor_budget_stop") is True
+    if research_stop and (
+        budget_stop or m.get("replayed_usage", {}).get("requests") != prefix.usage["requests"]
+        or prefix.usage["requests"] + len(ledger["calls"]) != archived_budget["requests"]
+        or extension["terminal_editor"] != max(p.name for p in (run / "invocations").glob("worker-*"))
+        or "'message': 'BudgetExceeded'" not in json.loads((run / "status.json").read_bytes())["error"]
+    ):
+        raise ValueError("Expected the sealed research editor at its unbilled request ceiling")
+    source_stop = extension.get("unbilled_source_budget_stop") is True
+    if source_stop and (
+        budget_stop or archived_source is not None or preceding is not None
+        or m.get("replayed_usage", {}).get("requests") != prefix.usage["requests"]
+        or prefix.usage["requests"] + len(ledger["calls"]) != m["budget"]["requests"]
+        or extension["terminal_source"] != max(path.name for path in (run / "invocations").glob("source-*"))
+        or "'message': 'BudgetExceeded'" not in json.loads((run / "status.json").read_bytes())["error"]
+    ):
+        raise ValueError("Expected the native source stop at its unbilled development request ceiling")
     if budget_stop and (
         archived_source is not None or preceding is not None or prefix.tails
         or m.get("replayed_usage", {}).get("requests") != prefix.usage["requests"]
@@ -438,8 +490,37 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     for p in sorted((run / "invocations").iterdir()):
         if archived_source is not None and p.name.startswith("source-"):
             continue
+        if source_stop and p.name == extension.get("unbilled_worker"):
+            result = p / "result.json"
+            inputs, proc, doc = (json.loads((p / name).read_bytes())
+                                 for name in ("input.json", "process.json", "result.json"))
+            native = doc["document"]["native_result"]
+            edits = doc["document"]["edited_files"]
+            if (p.name in calls or p.name in prefix.pending
+                    or p.name != max(path.name for path in (run / "invocations").glob("worker-*"))
+                    or digest(result) != extension["unbilled_worker_result_sha256"]
+                    or not inputs["editing"] or proc["returncode"] or proc["inference_calls"] != 1
+                    or native["turns"] != 1 or native["usage"]
+                    or "'message': 'BudgetExceeded'" not in native["stop_reason"]
+                    or edits.keys() != inputs["edit_inputs"].keys()
+                    or any(edits[key].get("unchanged_sha256") != info["sha256"]
+                           for key, info in inputs["edit_inputs"].items())):
+                raise ValueError("Expected an untouched worker checkout at the same unbilled stop")
+            continue
         previous = prefix.tails.get(p.name)
         witness_path = p / "continued-turn.json"
+        if integration and (p / "continued-source-budget.json").exists():
+            from .final_answer import SourceBudgetTail
+
+            states = calls.pop(p.name, ())
+            if not isinstance(previous, SourceBudgetTail) or set(states) != {"success"}:
+                raise ValueError("Expected the completed source continuation")
+            previous.verify_closed(run, p, len(states))
+            del prefix.tails[p.name]
+            inherited.add(p.name)
+            prefix.extra[p.name] = run
+            prefix.pending[p.name] = {name: digest(p / name) for name in ("input.json", "result.json", "process.json")}
+            continue
         if (
             type(previous) is EditorTail
             and extension.get("terminal_editor") == p.name
@@ -513,7 +594,22 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             doc = json.loads((p/'result.json').read_bytes())['document']
             turns = [row for row in auxiliary if row[0].rsplit('-', 1)[0] == p.name]
             prefix.tails[p.name] = ClaudeBackgroundTail(run, p.name, turns, proc, doc, background)
-        elif budget_stop and p.name == extension["terminal_editor"]:
+        elif integration and p.name == extension["terminal_editor"]:
+            from .final_answer import IntegrationFinalAnswer
+
+            if (proc["returncode"] or proc.get("wire_errors") or proc["inference_calls"] != len(states)
+                    or set(states) != {"success"} or digest(p / "result.json") != extension["editor_result_sha256"]):
+                raise ValueError("Unsealed native integration finalizer")
+            prefix.tails[p.name] = IntegrationFinalAnswer(run, p.name, len(states))
+        elif source_stop and p.name == extension["terminal_source"]:
+            from .final_answer import SourceBudgetTail
+
+            result = p / "result.json"
+            if (proc["returncode"] or proc.get("wire_errors") or proc["inference_calls"] != len(states) + 1
+                    or set(states) != {"success"} or digest(result) != extension["source_result_sha256"]):
+                raise ValueError("Unsealed native source budget interruption")
+            prefix.tails[p.name] = SourceBudgetTail(run, p, len(states))
+        elif (budget_stop or research_stop) and p.name == extension["terminal_editor"]:
             result = p / "result.json"
             if (proc["returncode"] or proc["inference_calls"] != len(states) + 1
                     or set(states) != {"success"} or digest(result) != extension["editor_result_sha256"]):
@@ -521,7 +617,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             prefix.tails[p.name] = EditorTail(
                 run, p.name, json.loads((p / "input.json").read_bytes()),
                 json.loads(result.read_bytes())["document"], states,
-                sealed_checkout=True, budget_stop=True,
+                sealed_checkout=True, budget_stop=True, allow_placeholder_redaction=research_stop,
             )
         elif proc["returncode"] or proc["inference_calls"] != len(states):
             raise ValueError("Incomplete intermediate invocation")

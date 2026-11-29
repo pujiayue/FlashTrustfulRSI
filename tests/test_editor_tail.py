@@ -4,9 +4,34 @@ import unittest
 from unittest.mock import Mock, patch
 
 from trustrsi.evidence.editor_tail import EditorTail, _unbilled_editor_request, reference_aliases, relocate
+from trustrsi.evidence.final_answer import IntegrationFinalAnswer
 
 
 class EditorTailTests(unittest.TestCase):
+    def test_integration_finalizer_relocates_only_sealed_reference_paths(self):
+        from hashlib import sha256
+
+        tail = IntegrationFinalAnswer.__new__(IntegrationFinalAnswer)
+        old = "modules-old/logic/checkout-old/reference.py"
+        new = "modules-new/logic/checkout-new/reference.py"
+        row = {"mode": 0o644, "unchanged_sha256": sha256(b"reference").hexdigest()}
+        tail.files = {old: row}
+        tail.aliases = {old: new}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / new
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"reference")
+            tail.restore(root)
+            self.assertEqual(path.read_bytes(), b"reference")
+            self.assertFalse((root / old).exists())
+            result = {"edited_files": {new: row}, "native_result": {"turns": 0}}
+            tail.verify_export(result)
+            self.assertEqual(result["edited_files"], {new: row})
+            result["edited_files"][new] = {**row, "unchanged_sha256": "f" * 64}
+            with self.assertRaisesRegex(ValueError, "preserve the sealed"):
+                tail.verify_export(result)
+
     def test_unbilled_request_uses_only_the_witnessed_tool_transcript(self):
         name = "worker-000004"
         call = name + "-0001"

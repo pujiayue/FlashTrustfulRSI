@@ -141,7 +141,9 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_
             limits = prefix.original_editor_instruction(call) if prefix else EDIT_LIMITS
             if limits is not None:
                 frozen['editor_constraints'] = limits
-            if (getattr(prefix, 'compact_new_edits', False) and call not in prefix.pending
+            if prefix and hasattr(prefix, 'original_compact_editor') and prefix.original_compact_editor(call):
+                frozen['compact_editor_tools'] = True
+            elif (getattr(prefix, 'compact_new_edits', False) and call not in prefix.pending
                     and any((Path(working_dir) / name).stat().st_size > 32768
                             for name, entry in edit_inputs.items() if entry['mode'] & 0o200)):
                 frozen['compact_editor_tools'] = True

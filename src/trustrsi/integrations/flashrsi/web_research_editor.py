@@ -1,6 +1,8 @@
 """Resume the failed editor of a sealed public research development run."""
 
+from base64 import b64decode
 from collections import Counter, deque
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -8,7 +10,7 @@ import re
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import InvocationPrefix
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
 from trustrsi.integrations.flashrsi import create_benchmark
 from trustrsi.provider import write_json
 
@@ -31,6 +33,40 @@ def _episode_number(receipt):
     return int(receipt[0].removeprefix("deepsearchqa-").split("-", 1)[0])
 
 
+def _witness_added_files(run, editor, rejection):
+    folder = run / "invocations" / editor
+    original = _read(folder / "input.json")["edit_inputs"]
+    exported = _read(folder / "result.json")["document"]["edited_files"]
+    added = exported.keys() - original.keys()
+    parents = {Path(name).parent for name, entry in original.items() if entry["mode"] & 0o200}
+    if not 0 < len(added) <= 2 or any(Path(name).parent not in parents or Path(name).is_absolute()
+                                     or ".." in Path(name).parts for name in added):
+        raise ValueError("Unexpected new files in the archived editor checkout")
+    db = run / "provider-chat/deepseek-debug.sqlite3"
+    record = verified_invalid_chat_reply(db, rejection)
+    if record is None:
+        raise ValueError("Missing verified interrupted editor receipt")
+    completed = {item["tool_call_id"]: item["content"] for item in record[1]["messages"]
+                 if item["role"] == "tool"}
+    wanted = {name: b64decode(exported[name]["data"], validate=True) for name in added}
+    writes = Counter()
+    for ident, _, reply, *_ in settled(run, "chat", _ENDPOINT, witnessed_rejection=rejection):
+        if ident.rsplit("-", 1)[0] != editor:
+            continue
+        for choice in reply["choices"]:
+            for call in choice["message"].get("tool_calls") or ():
+                tool = call["function"]
+                if tool["name"] != "write_file":
+                    continue
+                args = json.loads(tool["arguments"])
+                path = args["path"]
+                if path in wanted and args["content"].encode() == wanted[path] and completed.get(call["id"]) == f"Wrote {path}":
+                    writes[path] += 1
+    if writes != Counter({name: 1 for name in wanted}):
+        raise ValueError("An added editor file has no exact checkpoint write")
+    return {name: sha256(data).hexdigest() for name, data in wanted.items()}
+
+
 class ArchivedResearchSource:
     """Verify ordered source rollouts and their original independent judge calls."""
 
@@ -43,6 +79,7 @@ class ArchivedResearchSource:
         self.proofs = []
         self.trajectories = []
         self.extensions = {}
+        self.editor_checkpoint_additions = {}
 
     async def prepare(self, source_spec, editor):
         self.ready, self.confirmed = await self._verify(
@@ -84,11 +121,14 @@ class ArchivedResearchSource:
         editor = extension["terminal_editor"]
         rejected = [row for row in ledger_status(run / "provider-chat")["calls"] if row["state"] != "success"]
         rejection = None
-        if rejected or extension.get("normalize_prefaced_review") is not True:
+        settled_stop = extension.get("normalize_prefaced_review") is True or extension.get("unbilled_research_editor_stop") is True
+        if rejected or not settled_stop:
             row, = rejected
             if row["state"] != "invalid_response" or row["call_id"].rsplit("-", 1)[0] != editor:
                 raise ValueError("Expected one witnessed intermediate research editor rejection")
             rejection = row["call_id"]
+        if extension.get("verify_added_files") is True:
+            self.editor_checkpoint_additions[editor] = _witness_added_files(run, editor, rejection)
         auxiliary = tuple(settled(run, "judge", _ENDPOINT))
         ready, confirmed = await self._verify(run, source_spec, rejection, auxiliary)
         self.extensions[run] = auxiliary, ready, confirmed
@@ -130,17 +170,36 @@ class ResearchEditorPrefix(InvocationPrefix):
         return cls(binding, recipe, image, upstream, archived_source=archive)
 
     def __init__(self, binding, recipe, image, upstream, *, archived_source):
-        super().__init__(binding, recipe, image, upstream, archived_source=archived_source)
+        previous = archived_source.budget
+        budget = recipe["budget"]
+        latest = binding.get("extension", {})
+        research_stop = latest.get("unbilled_research_editor_stop") is True
+        previous_limit = latest["previous_request_limit"] if research_stop else previous["requests"]
+        added = budget["requests"] - previous_limit
+        if budget != previous and (
+            {**previous, "requests": budget["requests"]} != budget or not 0 < added <= 120
+            or recipe["algorithm"]["name"] != "modular_rsi"
+            or not (research_stop or latest.get("withhold_full_file_write"))
+        ):
+            raise ValueError("Only a bounded request continuation is supported for the sealed research editor")
+        super().__init__(binding, {**recipe, "budget": previous}, image, upstream, archived_source=archived_source)
         self.archived = archived_source
-        if self.worker_reply:
+        if self.tails:
+            editor, = self.tails.values()
+            if not (editor.truncated or research_stop and editor.budget_stop):
+                raise ValueError("Expected a truncated research editor")
+            self.editor_receipt = editor.receipt
+        else:
             extension = binding["extension"]
             last_editor = extension["preceding"]["terminal_editor"]
             self.editor_receipt = _read(self.history / "invocations" / last_editor / "continued-turn.json")
-        else:
-            editor, = self.tails.values()
-            if not editor.truncated:
-                raise ValueError("Expected a truncated research editor")
-            self.editor_receipt = editor.receipt
+        self.request_extension = None
+        if added:
+            if not self.tails or (not research_stop and not 0 <= previous_limit - self.usage["requests"] <= 16):
+                raise ValueError("Additional requests require a verified near-exhausted editor continuation")
+            self.request_extension = {"original": previous_limit, "extended": budget["requests"],
+                                      "replayed": self.usage["requests"]}
+            self.compact_new_edits = True
         if self.archived.confirmed or self.archived.extensions:
             raise ValueError("The original editor interruption or source archive did not match")
 
@@ -157,4 +216,5 @@ class ResearchEditorPrefix(InvocationPrefix):
         write_json(directory / "continued-web-editor.json", {
             "source": str(self.source), "source_episodes": self.archived.proofs,
             "editor": self.editor_receipt, "model_calls_in_replay": 0,
+            **({"request_extension": self.request_extension} if self.request_extension else {}),
         })

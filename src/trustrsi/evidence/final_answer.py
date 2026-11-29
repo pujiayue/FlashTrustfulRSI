@@ -10,6 +10,78 @@ import sqlite3
 from trustrsi.provider import write_json
 
 
+class SourceBudgetTail:
+    """Rebuild the stateless source conversation and resume its first unbilled turn."""
+
+    def __init__(self, run, invocation, count):
+        from .editor_tail import _unbilled_native_request
+        from .provider_receipts import settled
+
+        original = json.loads((invocation / "input.json").read_bytes())
+        document = json.loads((invocation / "result.json").read_bytes())["document"]
+        replies = [(name, request, reply, checksum) for name, request, reply, _, _, checksum in
+                   settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                   if name.startswith(invocation.name + "-")]
+        if (not replies or len(replies) != count or original["editing"] or original.get("environment") is not None
+                or [r[0] for r in replies] != [f"{invocation.name}-{i:04d}" for i in range(1, count + 1)]
+                or document["native_result"]["turns"] != count + 1):
+            raise ValueError("Expected a stateless terminal MiniAgent source budget stop")
+        _, request, response, _ = replies[-1]
+        choice, = response["choices"]
+        self.request = _unbilled_native_request(document, request, choice)
+        self.remaining = original["config"]["max_turns"]
+        self.replies = replies
+        self.index = 0
+        self.resumed = False
+
+    def bind(self, invoke, out):
+        def transport(protocol, body, request_id=None):
+            if self.resumed:
+                return invoke(protocol, body, request_id=request_id)
+            current = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if self.index < len(self.replies):
+                identifier, expected, reply, _ = self.replies[self.index]
+                if protocol != "chat" or request_id != identifier or current != expected:
+                    raise ValueError("Native source call differs from its sealed replay")
+                self.index += 1
+                return reply
+            if protocol != "chat" or current != self.request:
+                raise ValueError("Native source continuation changed the unbilled request")
+            self.resumed = True
+            write_json(out / "continued-source-budget.json", self.witness(request_id))
+            return invoke(protocol, body, request_id=request_id)
+
+        return transport
+
+    def witness(self, request_id):
+        return {"resumed_call": request_id, "replayed_provider_requests": {row[0]: row[3] for row in self.replies},
+                "additional_calls_in_replay": 0}
+
+    def verify_closed(self, run, invocation, count):
+        from .provider_receipts import settled
+
+        entries = [row for row in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                   if row[0].startswith(invocation.name + "-")]
+        first = len(self.replies) + 1
+        resume_id = f"{invocation.name}-{first:04d}"
+        result = json.loads((invocation / "result.json").read_bytes())["document"]["native_result"]
+        process = json.loads((invocation / "process.json").read_bytes())
+        if (not entries or count != len(entries) or process["returncode"] or process.get("wire_errors")
+                or process["inference_calls"] != first - 1 + count
+                or [row[0] for row in entries] != [f"{invocation.name}-{i:04d}" for i in range(first, first + count)]
+                or entries[0][1] != self.request or result["stop_reason"] != "completed"
+                or json.loads((invocation / "continued-source-budget.json").read_bytes()) != self.witness(resume_id)):
+            raise ValueError("Finished source task differs from its sealed budget continuation")
+        final, = entries[-1][2]["choices"]
+        if (final["finish_reason"] != "stop" or final["message"].get("tool_calls")
+                or final["message"]["content"] != result["answer"]):
+            raise ValueError("Finished source answer differs from its official terminal reply")
+
+    def verify_export(self, document):
+        if not self.resumed or document["native_result"]["stop_reason"] != "completed":
+            raise ValueError("The continued native source task did not complete")
+
+
 class _FinalAnswer:
     remaining = 0  # Native MiniAgent skips the tool loop and enters its finalizer.
 
@@ -32,6 +104,7 @@ class _FinalAnswer:
         self.response = response
         self.original_prompt = original.get("prompt", "")
         self.files = document["edited_files"]
+        self.aliases = {}
         if (
             not self.supports(original, native)
             or native["stop_reason"] != "llm_error: model returned no final answer text"
@@ -56,6 +129,13 @@ class _FinalAnswer:
         }
 
     def bind(self, invoke, out):
+        from .editor_tail import relocate
+
+        messages = [
+            {**message, "content": relocate(message["content"], self.aliases)}
+            if "content" in message else message
+            for message in self.messages
+        ]
         write_json(out / "continued-final.json", self.receipt)
 
         def final_only(protocol, body, request_id=None):
@@ -63,15 +143,15 @@ class _FinalAnswer:
                 protocol != "chat"
                 or body.get("tools")
                 or body.get("tool_choice") != "none"
-                or body["messages"] != self.messages[:2] + self.messages[-1:]
+                or body["messages"] != messages[:2] + messages[-1:]
             ):
                 raise ValueError("Native finalizer differs from the recorded request")
-            final = self.messages[-1]["content"] + self.instruction
+            final = messages[-1]["content"] + self.instruction
             return invoke(
                 protocol,
                 {
                     **body,
-                    "messages": self.messages[:-1]
+                    "messages": messages[:-1]
                     + [{"role": "user", "content": final}],
                 },
                 request_id=request_id,
@@ -125,13 +205,19 @@ class EditorFinalAnswer(_FinalAnswer):
     def restore(self, checkout):
         from trustrsi.legacy.native_container import apply_export
 
-        apply_export(checkout, self.files)
+        apply_export(checkout, self._checkout_files())
+
+    def _checkout_files(self):
+        from .editor_tail import relocate
+
+        return {relocate(name, self.aliases): row for name, row in self.files.items()}
 
     def verify_export(self, document):
         # The container's new baseline is the sealed post-edit filesystem.
         # Rebase its unchanged export onto the original, pre-edit checkout.
         expected = {}
-        for name, row in self.files.items():
+        files = self._checkout_files()
+        for name, row in files.items():
             checksum = row.get("unchanged_sha256")
             if checksum is None:
                 checksum = sha256(
@@ -143,7 +229,17 @@ class EditorFinalAnswer(_FinalAnswer):
             or document["native_result"]["turns"] != 0
         ):
             raise ValueError("Finalization must preserve the sealed editor filesystem")
-        document["edited_files"] = self.files
+        document["edited_files"] = files
+
+
+class IntegrationFinalAnswer(EditorFinalAnswer):
+    """Keep the sealed integration checkout and request only its missing final text."""
+
+    instruction = " Briefly describe the already-applied integration edits. Return plain text without tool markup or simulated tool calls."
+
+    @staticmethod
+    def supports(original, native):
+        return original["prompt"].startswith("[ModularRSI: integrate]") and EditorFinalAnswer.supports(original, native)
 
 
 class DigestEvidenceCorrection:
