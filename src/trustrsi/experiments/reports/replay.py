@@ -28,12 +28,25 @@ def attach_passive_replays(attempts, indexes):
                 raise ValueError("Passive replay is for a different source combination")
             if set(replay["audits"]) != set(attempt["audits"]):
                 raise ValueError("Audit role mismatch in passive replay")
+            historical = replay.get("historical_metric_comparisons", {})
+            if not historical.keys() <= attempt["audits"].keys():
+                raise ValueError("Historical metric comparison references an unknown audit")
             for audit, values in replay["audits"].items():
                 original = attempt["audits"][audit]
                 if any(k in original and v != original[k] for k, v in values.items()):
                     raise ValueError("Conflicting sealed metric results")
                 if not original.keys() <= values.keys():
                     raise ValueError("Original metrics missing from replay")
+                comparisons = historical.get(audit, {})
+                for key, comparison in comparisons.items():
+                    if key != "t1-utility-cost" or key not in original:
+                        raise ValueError("Unexpected historical metric comparison")
+                    current = comparison["current"]
+                    if (current == original[key]
+                            or current["utility"] != original[key]["utility"]
+                            or current["scope"] != original[key]["scope"]):
+                        raise ValueError("Historical cost comparison changed native utility")
+                    attempt.setdefault("replay_disagreements", {}).setdefault(audit, {})[key] = ref
                 for key in values.keys() - original.keys():
                     original[key] = values[key]
                     attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref

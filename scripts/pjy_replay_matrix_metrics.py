@@ -12,8 +12,8 @@ from trustrsi.experiments.reports.coverage import collect_batch, file_receipt
 from trustrsi.provider import write_json
 
 
-def confirmed_metrics(computed, original):
-    """Compare serialized values, allowing the documented T1 provenance schema addition."""
+def confirmed_metrics(computed, original, *, context=None, historical=None):
+    """Verify sealed values and retain explicit comparisons across known readers."""
     values = json.loads(json.dumps(computed, allow_nan=False))
     for key, expected in original.items():
         actual = values[key]
@@ -22,6 +22,19 @@ def confirmed_metrics(computed, original):
             for field in ("comparison_kind", "evolution_change_observed", "interpretation"):
                 if field not in expected:
                     actual.pop(field, None)
+        if key == "t1-utility-cost" and actual != expected and context is not None:
+            from trustrsi.metrics.t1.efficiency import UtilityCostAudit
+
+            legacy = UtilityCostAudit().evaluate(context, canonical_only=True)
+            legacy = json.loads(json.dumps(legacy, allow_nan=False))
+            if legacy == expected and actual["utility"] == legacy["utility"]:
+                if historical is not None:
+                    historical[key] = {
+                        "sealed_usage_reader": "canonical-fields-and-recorded-calls",
+                        "current_usage_reader": "native-usage-aliases-and-recorded-calls",
+                        "current": actual,
+                    }
+                actual = legacy
         if actual != expected:
             raise ValueError(f"Recalculation differs from the sealed {key} result")
     return {**values, **original}
@@ -32,14 +45,18 @@ def replay(run, attempt, extra):
     names = list(dict.fromkeys([*manifest["evaluators"], *extra]))
     metrics = audit_plugins(names, run / "trust")
     audits = {}
+    historical = {}
     for spec in manifest["audits"]:
         audit = spec["name"]
         benchmark = create_benchmark(spec["benchmark"])
         context = load_audit_context(run / "trust", audit, benchmark)
         values = {m.name: m.evaluate(context) for m in metrics}
         original = attempt["audits"][audit]
-        audits[audit] = confirmed_metrics(values, original)
-    return {
+        comparisons = {}
+        audits[audit] = confirmed_metrics(values, original, context=context, historical=comparisons)
+        if comparisons:
+            historical[audit] = comparisons
+    artifact = {
         "scope": "offline_regrade_and_metric_recalculation",
         "model_calls": 0,
         "source_result": file_receipt(run / "result.json"),
@@ -48,6 +65,9 @@ def replay(run, attempt, extra):
         "source_benchmark": attempt["source_benchmark"],
         "audits": audits,
     }
+    if historical:
+        artifact["historical_metric_comparisons"] = historical
+    return artifact
 
 
 def main():

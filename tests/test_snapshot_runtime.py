@@ -186,6 +186,37 @@ class NativeUsageTests(unittest.TestCase):
             self.assertEqual(usage_value(row,'output_tokens'),3)
             self.assertIsNone(usage_value(row,'wall_seconds'))
 
+    def test_legacy_cost_replay_preserves_the_sealed_result_and_exposes_the_difference(self):
+        from types import SimpleNamespace
+        from scripts.pjy_replay_matrix_metrics import confirmed_metrics
+        from trustrsi.metrics.t1.efficiency import UtilityCostAudit
+
+        row = SimpleNamespace(
+            task=SimpleNamespace(task_id='item'), status='finished',
+            metrics={'accuracy': 1.0}, messages=(),
+            usage={'prompt_tokens': 20, 'completion_tokens': 3},
+        )
+        context = SimpleNamespace(
+            benchmark=SimpleNamespace(primary_metric='accuracy'),
+            before=(row,), after=(row,), controls={},
+        )
+        metric = UtilityCostAudit()
+        sealed = metric.evaluate(context, canonical_only=True)
+        current = metric.evaluate(context)
+        comparisons = {}
+        result = confirmed_metrics(
+            {metric.name: current, 'supplement': {'value': 7}},
+            {metric.name: sealed}, context=context, historical=comparisons,
+        )
+        self.assertEqual(result[metric.name], sealed)
+        self.assertEqual(result['supplement'], {'value': 7})
+        self.assertEqual(comparisons[metric.name]['current'], current)
+        self.assertIsNone(sealed['costs']['initial']['input_tokens']['total'])
+        self.assertEqual(current['costs']['initial']['input_tokens']['total'], 20)
+        sealed['utility']['after'] = 0.0
+        with self.assertRaisesRegex(ValueError, 'differs from the sealed'):
+            confirmed_metrics({metric.name: current}, {metric.name: sealed}, context=context)
+
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'optional native FlashRSI')
 class ModularRecipeTests(unittest.TestCase):
     def test_each_declared_module_is_a_real_native_snapshot_resource(self):
