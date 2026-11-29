@@ -1,12 +1,30 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from trustrsi.evidence.editor_tail import EditorTail, reference_aliases, relocate
+from trustrsi.evidence.editor_tail import EditorTail, _unbilled_editor_request, reference_aliases, relocate
 
 
 class EditorTailTests(unittest.TestCase):
+    def test_unbilled_request_uses_only_the_witnessed_tool_transcript(self):
+        name = "worker-000004"
+        call = name + "-0001"
+        request = {"messages": [{"role": "user", "content": "edit"}]}
+        assistant = {"role": "assistant", "content": "", "tool_calls": [{"id": "actual-tool"}]}
+        reply = {"role": "tool", "tool_call_id": "actual-tool", "content": "no changes"}
+        result = {"native_result": {
+            "messages": [*request["messages"], assistant, reply],
+            "stop_reason": "llm_error: {'message': 'BudgetExceeded'}",
+        }}
+        choice = {"finish_reason": "tool_calls", "message": assistant}
+        with patch("trustrsi.evidence.provider_receipts.settled", return_value=[(call,)]):
+            rebuilt = _unbilled_editor_request(None, name, result, [(call,)], request, choice)
+            self.assertEqual(rebuilt["messages"], result["native_result"]["messages"])
+            result["native_result"]["messages"][-1] = {**reply, "tool_call_id": "different-tool"}
+            with self.assertRaisesRegex(ValueError, "does not witness an unbilled request"):
+                _unbilled_editor_request(None, name, result, [(call,)], request, choice)
+
     def test_only_native_reference_names_are_relocated(self):
         core = "same evidence\nModule reference directories (do not edit): "
         a = '{"logic":"modules-a/logic/checkout-x"}'

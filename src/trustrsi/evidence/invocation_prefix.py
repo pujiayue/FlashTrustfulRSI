@@ -56,6 +56,14 @@ class InvocationPrefix:
             raise ValueError(
                 "Expected a terminal stateless development run interrupted before selection"
             )
+        if binding.get("extension", {}).get("unbilled_editor_budget_stop") is True:
+            budget = recipe["budget"]
+            prior = old["budget"]
+            if (old["algorithm"]["name"] != "modular_rsi" or not binding.get("worker_reply_repair")
+                    or {**prior, "requests": budget["requests"], "input_tokens": budget["input_tokens"]} != budget
+                    or budget["requests"] <= prior["requests"] or budget["input_tokens"] < prior["input_tokens"]):
+                raise ValueError("Only request and input allowances may expand for the archived editor stop")
+            recipe = {**recipe, "budget": prior}
         for key in (
             "algorithm",
             "source",
@@ -204,7 +212,8 @@ class InvocationPrefix:
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
                 or archived_source is not None
                 or (binding.get("extension") and not (
-                    self.archived_claude_source and binding["extension"].get("claude_background_notice")))
+                    (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
+                    or binding["extension"].get("unbilled_editor_budget_stop") is True))
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
                 or final_only or (rule == "extra_review_assessment" and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)

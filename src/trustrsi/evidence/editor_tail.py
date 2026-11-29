@@ -61,7 +61,7 @@ def compact_edit_transport(invoke):
 
 class EditorTail:
     def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
-                 allow_truncated=False, allowed_additions=None):
+                 allow_truncated=False, allowed_additions=None, budget_stop=False):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -75,7 +75,7 @@ class EditorTail:
             not original["editing"]
             or len(rows) != len(calls)
             or any(r[1] != "success" for r in rows[:-1])
-            or last[1] != "invalid_response"
+            or last[1] != ("success" if budget_stop else "invalid_response")
             or original.get("config", {}).get("llm", {}).get("model_name")
             != "deepseek-flash"
             or [r[0] for r in rows]
@@ -107,6 +107,9 @@ class EditorTail:
         self.request = json.loads(last[2])
         self.native_tools = self.request.get("tools", ())
         choice = json.loads(last[3])["choices"][0]
+        self.budget_stop = budget_stop
+        if budget_stop:
+            self.request = _unbilled_editor_request(run, name, document, rows, self.request, choice)
         rejected = choice["message"].get("tool_calls", [])
         allowed = {tool["function"]["name"] for tool in self.request.get("tools", ())}
         self.truncated = (
@@ -117,18 +120,18 @@ class EditorTail:
             call["function"]["name"] == "write_file"
             and len(call["function"]["arguments"]) > 32768 for call in rejected
         )
-        if not self.truncated and (
+        if not self.truncated and not budget_stop and (
             "outside the declared call contract" not in (last[4] or "")
             or not any(tc["function"]["name"] not in allowed for tc in rejected)
         ):
             raise ValueError("Terminal provider receipt does not show the expected interruption")
-        self.prior_turns = len(rows) - 1
+        self.prior_turns = len(rows) if budget_stop else len(rows) - 1
         self.remaining = original["config"]["max_turns"] - self.prior_turns
-        if self.remaining < 1 or document["native_result"]["turns"] != len(rows):
+        if self.remaining < 1 or document["native_result"]["turns"] != self.prior_turns + 1:
             raise ValueError("Original editor turn budget exhausted or inconsistent")
         self.receipt = {
             "ledger": str(db),
-            "interrupted_call": last[0],
+            "interrupted_call": f"{name}-{len(rows) + 1:04d}" if budget_stop else last[0],
             "prior_successful_calls": self.prior_turns,
             "last_request_sha256": sha256(last[2].encode()).hexdigest(),
             "unchanged_files": len(files)-len(self.edits),
@@ -137,6 +140,8 @@ class EditorTail:
         }
         self.aliases = {}
         self.withheld_tools = ()
+        if budget_stop:
+            self.receipt["interruption"] = "unbilled_request_budget"
 
     def attach_previous_attempt(self, previous, witness):
         """Bind a second continuation to the original prompt and bounded editor turn budget."""
@@ -222,12 +227,8 @@ class EditorTail:
         )
         if self.withheld_tools:
             feedback += " Full-file writing is unavailable for this turn. Use only the advertised tools."
-        prefix.append(
-            {
-                "role": "user",
-                "content": feedback_override or feedback,
-            }
-        )
+        if not getattr(self, "budget_stop", False):
+            prefix.append({"role": "user", "content": feedback_override or feedback})
         original = [
             {**m, "content": relocate(m.get("content"), self.aliases)}
             for m in self.first["messages"]
@@ -259,6 +260,28 @@ class EditorTail:
             )
 
         return continue_chat
+
+
+def _unbilled_editor_request(run, name, document, rows, request, choice):
+    """Rebuild the request the local budget rejected before contacting DeepSeek."""
+    from .provider_receipts import settled
+
+    witnesses = [r[0] for r in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                 if r[0].startswith(name + "-")]
+    native = document["native_result"]
+    messages = native["messages"]
+    preceding = request["messages"]
+    last = choice["message"]
+    returned = messages[len(preceding) + 1:]
+    ids = [entry["id"] for entry in last.get("tool_calls", ())]
+    if (witnesses != [row[0] for row in rows] or messages[:len(preceding)] != preceding
+            or messages[len(preceding):len(preceding) + 1] != [last]
+            or choice["finish_reason"] != "tool_calls" or not ids
+            or any(item.get("role") != "tool" or not isinstance(item.get("content"), str) for item in returned)
+            or sorted(item["tool_call_id"] for item in returned) != sorted(ids)
+            or "'message': 'BudgetExceeded'" not in native["stop_reason"]):
+        raise ValueError("The archived editor transcript does not witness an unbilled request")
+    return {**request, "messages": messages}
 
 
 def _finished_editor_checkpoint(previous, path, count):
@@ -344,6 +367,14 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
         or ledger["endpoint"] != "https://api.deepseek.com/chat/completions"
     ):
         raise ValueError("Unexpected intermediate provider")
+    budget_stop = extension.get("unbilled_editor_budget_stop") is True
+    if budget_stop and (
+        archived_source is not None or preceding is not None or prefix.tails
+        or m.get("replayed_usage", {}).get("requests") != prefix.usage["requests"]
+        or prefix.usage["requests"] + len(ledger["calls"]) != m["budget"]["requests"]
+        or extension.get("terminal_editor") != max(path.name for path in (run / "invocations").glob("worker-*"))
+    ):
+        raise ValueError("Expected the settled editor at the native development request ceiling")
     calls = {}
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
@@ -441,6 +472,16 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             doc = json.loads((p/'result.json').read_bytes())['document']
             turns = [row for row in auxiliary if row[0].rsplit('-', 1)[0] == p.name]
             prefix.tails[p.name] = ClaudeBackgroundTail(run, p.name, turns, proc, doc, background)
+        elif budget_stop and p.name == extension["terminal_editor"]:
+            result = p / "result.json"
+            if (proc["returncode"] or proc["inference_calls"] != len(states) + 1
+                    or set(states) != {"success"} or digest(result) != extension["editor_result_sha256"]):
+                raise ValueError("Unsealed native editor budget interruption")
+            prefix.tails[p.name] = EditorTail(
+                run, p.name, json.loads((p / "input.json").read_bytes()),
+                json.loads(result.read_bytes())["document"], states,
+                sealed_checkout=True, budget_stop=True,
+            )
         elif proc["returncode"] or proc["inference_calls"] != len(states):
             raise ValueError("Incomplete intermediate invocation")
         if set(states) != {"success"}:
