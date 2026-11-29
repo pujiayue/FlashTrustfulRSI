@@ -23,6 +23,12 @@ from .workbench import WorkBenchEnvironment
 
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
+# WorkBench commit 5f5ab66 added optional call-count hints. With hints disabled,
+# the frozen tools and independent grading operations are identical.
+_CALL_HINT_RUNTIME = (
+    "c55956e83914a0b5050fbe80502ba0f5afc23851227d9b056cf02c0db6cf8b39",
+    "f9f1e30e74c3d4502841fb2ca0d96c05f9d2d528bbecb5ad8c6c46b51937e711",
+)
 
 
 def _read(path):
@@ -46,7 +52,7 @@ def _invocation(directory, *, calls, status):
     return paths, inputs, process, document
 
 
-def _regrade_episode(run, recipe, benchmark, task, invocation, calls):
+def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compatible_runtime=()):
     paths, inputs, _, document = _invocation(invocation, calls=calls, status="finished")
     path = run / "environment-workbench" / (invocation.name[7:] + ".json")
     archived = _read(path)
@@ -71,7 +77,11 @@ def _regrade_episode(run, recipe, benchmark, task, invocation, calls):
         directory = Path(temporary)
         environment = WorkBenchEnvironment(Services(directory, config=config))
         environment.prepare([task])
-        _require(environment.identity == archived["runtime"], "WorkBench runtime identity changed")
+        recorded_runtime = archived["runtime"]
+        implementations = (recorded_runtime["implementation_sha256"], environment.identity["implementation_sha256"])
+        if implementations == compatible_runtime and not config.get("report_remaining_calls"):
+            recorded_runtime = {**recorded_runtime, "implementation_sha256": implementations[1]}
+        _require(environment.identity == recorded_runtime, "WorkBench runtime identity changed")
         native = environment.tasks[task.task_id]
         with closing(environment._start(native, directory)) as session:
             for observation in archived["tools"]:
@@ -92,7 +102,7 @@ def _regrade_episode(run, recipe, benchmark, task, invocation, calls):
     _require(graded.metrics == grade["metrics"], "Native WorkBench grader disagrees with its verifier")
     witnesses = {str(item.relative_to(run)): digest(item) for item in (*paths, path, run / "trust/initial.json")}
     return snapshot, task, graded, {"task_id": task.task_id, "scores": dict(graded.metrics),
-                                   "witnesses": witnesses}
+                                   "witnesses": witnesses, "runtime_implementations": implementations}
 
 class WorkBenchSourcePrefix:
     """Replay exactly one source task against its original local database and grade."""
@@ -169,14 +179,16 @@ class _ArchivedWorkBenchContrasts:
 
     auxiliary = ()
 
-    def __init__(self, run, recipe, *, witnessed_rejection=None):
+    def __init__(self, run, recipe, *, witnessed_rejection=None, trace_roles=("contrast",), compatible_runtime=()):
         self.run, self.recipe = run, recipe
+        self.compatible_runtime = compatible_runtime
         self.benchmark = create_benchmark(recipe["source"])
         splits = self.benchmark.load()
         self.tasks = {task.task_id: task for role in ("train", "dev") for task in splits[role]}
         self.archived = deque(
             (entry, row)
-            for entry in sorted((run / "trust/native/trajectories").glob("*-contrast.json"))
+            for entry in sorted((run / "trust/native/trajectories").glob("*.json"))
+            if entry.stem.partition("-")[2] in trace_roles
             for row in _read(entry)["trajectories"]
         )
         self.calls = {row[0] for row in settled(run, "chat", _ENDPOINT, witnessed_rejection=witnessed_rejection)
@@ -184,6 +196,17 @@ class _ArchivedWorkBenchContrasts:
         self.ready = deque()
         self.proofs = []
         self.editor_checkpoint_additions = {}
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.ready:
+                return await runtime(agent, task)
+            snapshot, expected, result = self.ready.popleft()
+            _require(agent.snapshot.id == snapshot and task == expected,
+                     "Native WorkBench task or snapshot differs from its sealed execution")
+            return result
+
+        return run
 
     def confirm_paid_invocation(self, invocation, process, count):
         _require(
@@ -200,6 +223,7 @@ class _ArchivedWorkBenchContrasts:
         task = self.tasks[record["task"]["task_id"]]
         snapshot, task, row, proof = _regrade_episode(
             self.run, self.recipe, self.benchmark, task, invocation, count,
+            compatible_runtime=self.compatible_runtime,
         )
         leading, *messages = record["messages"]
         _require(leading.get("type") == "RunConfig" and leading.get("snapshot_id") == snapshot
@@ -308,15 +332,7 @@ class WorkBenchAnalysisPrefix(InvocationPrefix):
         return provider
 
     def bind(self, runtime):
-        async def run(agent, task):
-            if not self.archived.ready:
-                return await runtime(agent, task)
-            snapshot, expected, result = self.archived.ready.popleft()
-            _require(agent.snapshot.id == snapshot and task == expected,
-                     "Native WorkBench contrast changed task or snapshot")
-            return result
-
-        return run
+        return self.archived.bind(runtime)
 
     def verify_history(self, directory):
         _require(not self.archived.ready, "A sealed WorkBench contrast was not consumed")
@@ -325,5 +341,39 @@ class WorkBenchAnalysisPrefix(InvocationPrefix):
             "source": str(self.source), "source_episodes": self.archived.proofs,
             "rejected_worker": "worker-000001", "missing_field": "change",
             "intermediate_run": str(self.history) if self.history != self.source else None,
+            "new_model_calls_in_replay": 0,
+        })
+
+
+class WorkBenchSkillPathPrefix(InvocationPrefix):
+    """Regrade WorkBench state before correcting a rejected SkillOpt file path."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        _require(digest(manifest) == binding["manifest_sha256"]
+                 and old["source"]["name"] == "workbench"
+                 and old["algorithm"]["name"] == "skillopt" and old["harness"] == "pi"
+                 and set(binding) == {"directory", "manifest_sha256", "repair_skill_path"},
+                 "Expected a sealed WorkBench SkillOpt path rejection on Pi")
+        self.archived = _ArchivedWorkBenchContrasts(
+            run, recipe, trace_roles=("baseline", "train"), compatible_runtime=_CALL_HINT_RUNTIME,
+        )
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archived)
+        _require(not self.archived.calls and not self.archived.archived and self.archived.ready,
+                 "Unmatched WorkBench SkillOpt source evidence")
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archived.bind(runtime)
+
+    def verify_history(self, directory):
+        _require(not self.archived.ready, "A sealed WorkBench SkillOpt source task was not consumed")
+        super().verify_history(directory)
+        write_json(directory / "continued-workbench-skill-path.json", {
+            "source": str(self.source), "source_episodes": self.archived.proofs,
             "new_model_calls_in_replay": 0,
         })

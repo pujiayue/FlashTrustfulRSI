@@ -156,6 +156,7 @@ class InvocationPrefix:
         self.pending = {}
         self.used = set()
         grouped = Counter()
+        confirmed_source = False
         for path in sorted((self.source / "invocations").iterdir()):
             role, _, number = path.name.partition("-")
             grouped[role] += 1
@@ -165,6 +166,7 @@ class InvocationPrefix:
             confirm_paid = getattr(archived_source, 'confirm_paid_invocation', None)
             if role == "source" and confirm_paid is not None:
                 confirm_paid(path, proc, calls.pop(path.name, 0))
+                confirmed_source = True
                 continue
             if (
                 proc["returncode"]
@@ -180,7 +182,7 @@ class InvocationPrefix:
                 f: digest(path / f)
                 for f in ("input.json", "result.json", "process.json")
             }
-        if calls or not self.pending:
+        if calls or not (self.pending or (skill_path and confirmed_source)):
             raise ValueError("Unmatched original call receipts")
 
         self.original_names = frozenset(self.pending)
