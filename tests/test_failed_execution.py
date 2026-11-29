@@ -11,6 +11,50 @@ from trustrsi.evidence.invocation_prefix import signature
 
 
 class FailedExecutionTests(unittest.TestCase):
+    def test_a_truncated_last_crossover_child_cannot_be_the_selected_snapshot(self):
+        spec = {"harness": "miniagent", "source": {"name": "evoagentbench-reasoning-subset"},
+                "algorithm": {"name": "evoprompt", "max_steps": 1}}
+        with TemporaryDirectory() as work:
+            source = Path(work)
+            invocation = source / "invocations/source-000002"
+            traces = source / "trust/native/trajectories"
+            invocation.mkdir(parents=True)
+            traces.mkdir(parents=True)
+            child = {"snapshot_id": "child", "editing": False}
+            native = {"stop_reason": "llm_error: output limit", "messages": []}
+            selection = {"native_policy_unchanged": True,
+                         "snapshots": {"initial": {"id": "parent"}, "selected": {"id": "parent"}}}
+            events = [{"kind": "child", "native_sequence": 2},
+                      {"kind": "decision", "decision": {"kind": "generation"}},
+                      {"kind": "decision", "decision": {"kind": "promote", "accepted": False}}]
+            trajectory = {"snapshot_id": "child", "trajectories": [{
+                "status": "error", "error_message": native["stop_reason"], "output": "",
+                "messages": [{"snapshot_id": "child"}], "metrics": {"accuracy": 0.0}}]}
+            documents = {
+                source / "status.json": {"status": "failed", "error_type": "ValueError",
+                                         "error": "Incomplete official inference receipts"},
+                source / "trust/selection.json": selection,
+                source / "trust/events.json": events,
+                invocation / "input.json": child,
+                invocation / "process.json": {"returncode": 0, "inference_calls": 1},
+                invocation / "result.json": {"input_sha256": signature(child), "document": {"native_result": native}},
+                traces / "00002-child.json": trajectory,
+            }
+            for path, document in documents.items():
+                path.write_text(json.dumps(document))
+            call = {"state": "invalid_response", "call_id": "source-000002-0001"}
+            ledger = source / "provider-chat/deepseek-debug.sqlite3"
+            choice = {"finish_reason": "length", "message": {}}
+            receipt = "ValueError: Empty or truncated completion", {"model": "deepseek-flash"}, choice
+            with patch("trustrsi.evidence.failed_execution.verified_invalid_chat_reply", return_value=receipt):
+                self.assertTrue(archived_invalid_tool(source, spec, ledger, call))
+                choice["finish_reason"] = "stop"
+                self.assertFalse(archived_invalid_tool(source, spec, ledger, call))
+                choice["finish_reason"] = "length"
+                selection["snapshots"]["selected"] = {"id": "child"}
+                (source / "trust/selection.json").write_text(json.dumps(selection))
+                self.assertFalse(archived_invalid_tool(source, spec, ledger, call))
+
     def test_an_invalid_office_child_requires_its_native_rejection(self):
         spec = {"harness": "miniagent", "source": {"name": "officeqa_pro"}, "algorithm": {"name": "adas"}}
         call = {"call_id": "source-000002-0001", "state": "invalid_response"}

@@ -84,6 +84,34 @@ def verified_http_interruption(database, call_id, endpoint):
     return {'http_status': http_status, 'error_type': error_type, 'request_sha256': checksum}
 
 
+def verified_invalid_chat_reply(db, name):
+    """Return a rejected official chat response bound to its original request."""
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        (settings,) = conn.execute("SELECT value FROM settings").fetchone()
+        row = conn.execute(
+            "SELECT error,request,response,request_hash FROM calls WHERE call_id=? AND status='invalid_response'",
+            (name,),
+        ).fetchone()
+    endpoint = "https://api.deepseek.com/chat/completions"
+    if row is None or json.loads(settings)["endpoint"] != endpoint:
+        return None
+    error, question, answer, checksum = row
+    if not isinstance(question, str) or sha256((endpoint + "\0" + question).encode()).hexdigest() != checksum:
+        return None
+    try:
+        question, answer = json.loads(question), json.loads(answer)
+    except (TypeError, ValueError):
+        return None
+    if (not isinstance(question, dict) or not isinstance(answer, dict)
+            or question.get("model") != "deepseek-flash" or answer.get("model") != question["model"]):
+        return None
+    choices = answer.get("choices")
+    if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict)
+            or not isinstance(choices[0].get("message"), dict)):
+        return None
+    return error, question, choices[0]
+
+
 def text_worker_transport(provider, replies, original_ids):
     """Return ordered verified text replies before allowing new worker calls."""
     def invoke(protocol, body, request_id=None):

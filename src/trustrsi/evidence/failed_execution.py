@@ -8,7 +8,7 @@ import sqlite3
 
 from .invocation_prefix import signature
 from .provenance import digest
-from .provider_receipts import verified_http_interruption
+from .provider_receipts import verified_http_interruption, verified_invalid_chat_reply
 
 
 def archived_invalid_tool(source, spec, db, call):
@@ -19,6 +19,9 @@ def archived_invalid_tool(source, spec, db, call):
         return _completed_source_retry(source, db, call)
     if pair == ("officeqa_pro", "miniagent") and spec.get("algorithm", {}).get("name") == "adas":
         return _rejected_office_candidate(source, db, call)
+    if (pair == ("evoagentbench-reasoning-subset", "miniagent") and not spec.get("environments")
+            and spec.get("algorithm", {}).get("name") == "evoprompt" and spec["algorithm"].get("max_steps") == 1):
+        return _rejected_crossover(source, db, call)
     if (
         call["state"] != "invalid_response"
         or spec.get("harness") != "miniagent"
@@ -163,25 +166,13 @@ def _rejected_initial_snapshot_turn(source, spec, db, call):
 
 
 def _undeclared_tool_reply(db, name):
-    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        (settings,) = conn.execute("SELECT value FROM settings").fetchone()
-        row = conn.execute(
-            "SELECT error,request,response,request_hash FROM calls WHERE call_id=? AND status='invalid_response'",
-            (name,),
-        ).fetchone()
-    endpoint = "https://api.deepseek.com/chat/completions"
-    if row is None or json.loads(settings)["endpoint"] != endpoint:
+    record = verified_invalid_chat_reply(db, name)
+    if record is None:
         return False
-    error, question, answer, checksum = row
-    if (
-        error != "ValueError: Provider returned a tool outside the declared call contract"
-        or sha256((endpoint + "\0" + question).encode()).hexdigest() != checksum
-    ):
-        return False
-    question, answer = json.loads(question), json.loads(answer)
-    proposed = {t["function"]["name"] for t in answer["choices"][0]["message"].get("tool_calls", ())}
+    error, question, reply = record
+    proposed = {t["function"]["name"] for t in reply["message"].get("tool_calls", ())}
     declared = {t["function"]["name"] for t in question.get("tools", ())}
-    return question["model"] == answer["model"] == "deepseek-flash" and bool(proposed - declared)
+    return error == "ValueError: Provider returned a tool outside the declared call contract" and bool(proposed - declared)
 
 
 def _rejected_office_candidate(source, db, call):
@@ -224,6 +215,48 @@ def _rejected_office_candidate(source, db, call):
             and config["snapshot_id"] == candidate and messages == native["messages"]
             and retrieval["type"] == "OfficeQACorpus"
             and all(retrieval[key] == value for key, value in inputs["environment"].items()))
+
+
+def _rejected_crossover(source, db, call):
+    """Preserve a truncated, unselected last EvoPrompt child and its untouched holdout."""
+    name = call.get("call_id", "")
+    if (call["state"] != "invalid_response" or db.parent.name != "provider-chat"
+            or not re.fullmatch(r"source-[0-9]{6}-0001", name)):
+        return False
+    terminal = max((source / "invocations").glob("source-*"), default=None)
+    if terminal is None or terminal.name != name.rsplit("-", 1)[0]:
+        return False
+
+    def read(path):
+        return json.loads((source / path).read_bytes())
+
+    status = read("status.json")
+    selection = read("trust/selection.json")
+    snapshots = selection["snapshots"]
+    events = read("trust/events.json")
+    if (status != {"status": "failed", "error_type": "ValueError", "error": "Incomplete official inference receipts"}
+            or not selection["native_policy_unchanged"] or snapshots["initial"] != snapshots["selected"]
+            or [entry["kind"] for entry in events[-3:]] != ["child", "decision", "decision"]
+            or [entry["decision"]["kind"] for entry in events[-2:]] != ["generation", "promote"]
+            or events[-1]["decision"].get("accepted") is not False):
+        return False
+    inputs, process, result = [read(terminal / f"{key}.json") for key in ("input", "process", "result")]
+    record = verified_invalid_chat_reply(db, name)
+    if not record:
+        return False
+    error, _, reply = record
+    if (error != "ValueError: Empty or truncated completion" or reply.get("finish_reason") != "length"
+            or reply["message"].get("tool_calls") or inputs["editing"]
+            or inputs["snapshot_id"] == snapshots["initial"]["id"]
+            or result["input_sha256"] != signature(inputs) or process["returncode"] or process["inference_calls"] != 1):
+        return False
+    native = result["document"]["native_result"]
+    trace = read(f"trust/native/trajectories/{events[-3]['native_sequence']:05d}-child.json")
+    row, = trace["trajectories"]
+    return (trace["snapshot_id"] == row["messages"][0]["snapshot_id"] == inputs["snapshot_id"]
+            and native["stop_reason"].startswith("llm_error:") and row["status"] == "error"
+            and row["error_message"] == native["stop_reason"] and row["messages"][1:] == native["messages"]
+            and row["output"] == "" and row["metrics"] == {"accuracy": 0.0})
 
 
 def _completed_source_retry(source, path, call):
