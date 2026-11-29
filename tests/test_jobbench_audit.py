@@ -4,13 +4,35 @@ import io
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from trustrsi.integrations.flashrsi.jobbench_audit import _replay_verifier
+from trustrsi.evidence.provenance import digest
+from trustrsi.integrations.flashrsi.jobbench_audit import _replay_verifier, verify_empty_jobbench_arm
 
 
 class JobBenchRubricReplayTests(unittest.TestCase):
+    def test_submission_probe_requires_an_unchanged_empty_verdict(self):
+        with TemporaryDirectory() as root:
+            source = Path(root)
+            (source / "status.json").write_text('{"status":"completed"}')
+            (source / "trust").mkdir()
+            path = source / "trust/heldout-initial-rep2.json"
+            path.write_text("[]")
+            event = {"type": "HarborVerifier", "submitted_files": 0, "judge_calls": 0, "rewards": {"reward": 0}}
+            row = SimpleNamespace(status="finished", metrics={"reward": 0}, messages=[event])
+            execution = SimpleNamespace(role="initial", repetition=2, rows=[row], evidence=path.name, snapshot_id="initial")
+            manifest = {"source": {"name": "jobbench"}}
+            audit = {"benchmark": {"name": "jobbench"}}
+            arm = {"audit": "heldout", "role": "initial", "repetition": 2, "sha256": digest(path)}
+            result = verify_empty_jobbench_arm(source, manifest, audit, arm, [execution])
+            self.assertEqual(result["original_reward"], 0)
+            event["submitted_files"] = 1
+            with self.assertRaisesRegex(ValueError, "empty submission"):
+                verify_empty_jobbench_arm(source, manifest, audit, arm, [execution])
+            self.assertEqual(path.read_text(), "[]")
+
     def test_replay_matches_native_requests_before_using_replies(self):
         body = {"model": "deepseek-flash", "messages": [{"role": "user", "content": "Score this memo."}]}
         archived = {"stream": False, "thinking": {"type": "disabled"}, **body}
