@@ -20,7 +20,7 @@ _RETRY_NOTE = (
 
 
 class _BankingEpisodeWindow:
-    def __init__(self, source, receipt, episode, first_turn, last, rejection):
+    def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source'):
         self.task_id = receipt['task_id']
         self.task_checksum = receipt['task_checksum']
         self.snapshot = receipt['snapshot_id']
@@ -34,10 +34,10 @@ class _BankingEpisodeWindow:
         for row in settled(source, 'chat', _CHAT, witnessed_rejection=rejection):
             role = row[0].rsplit('-', 1)[0]
             stem, _, position = role.rpartition('-')
-            if stem == 'source' and first_turn <= int(position) < last:
+            if stem == role_stem and first_turn <= int(position) < last:
                 target.setdefault(role, []).append(row)
         for number in range(first_turn, last):
-            role = f'source-{number:06d}'
+            role = f'{role_stem}-{number:06d}'
             files, process, document = snapshot_turn(source, role, self.snapshot)
             calls = target.pop(role)
             if (document['status'] != 'finished' or len(calls) != process['inference_calls']
@@ -133,9 +133,9 @@ class BankingRejectedToolTail(_BankingEpisodeWindow):
     def __init__(self, source, failure, episode, first_turn, rejection):
         invocation, _, count = rejection['call_id'].rpartition('-')
         role_stem, _, ordinal = invocation.rpartition('-')
-        if role_stem != 'source' or count != '0001':
+        if count != '0001':
             raise ValueError('The rejected Banking tool must be the first request of its turn')
-        super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'])
+        super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'], role_stem=role_stem)
         files, _, _ = snapshot_turn(source, invocation, self.snapshot,
                                    expected_errors=({'error_type': 'TransportError', 'calls': 1},))
         self.interrupted_prompt = self._prompt(files)

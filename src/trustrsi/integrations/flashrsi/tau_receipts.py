@@ -87,6 +87,9 @@ def reconcile_tau_audit(run):
                     and manifest['algorithm']['name'] == 'evoprompt'
                     and (manifest.get('invocation_prefix', {}).get('banking_rejected_tool_tail') is True
                          or bool(manifest.get('resume_from', {}).get('reconciled_index'))))
+    first_banking_arm = (benchmark == 'tau3_banking' and manifest['harness'] == 'opencode'
+                         and manifest['algorithm']['name'] == 'gepa'
+                         and not (run / 'trust' / f"{audit['name']}-initial.json").exists())
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
@@ -99,7 +102,7 @@ def reconcile_tau_audit(run):
         and _load(run / "status.json")["status"] == "failed",
         "Expected an interrupted native τ development audit",
     )
-    if hermes_retry:
+    if hermes_retry or first_banking_arm:
         return _reconcile_banking_audit(run, manifest, audit['name'], environment)
     if manifest["harness"] != "miniagent":
         repeats = manifest.get("audit_schedule", {}).get("repeats", 1)
@@ -384,7 +387,7 @@ def _reconcile_banking_audit(run, manifest, name, environment):
         schedule, snapshots['initial'], snapshots['selected'], checkpoints)
         for rep in range(1, repeats + 1)]
     files = {p.name for p in trust.glob(f'{name}-*.json')}
-    _require(0 < len(files) < len(arms)
+    _require(len(files) < len(arms)
              and files == {_arm_name(name, role, rep) + '.json' for role, rep in arms[:len(files)]},
              'Expected a contiguous prefix of completed Banking executions')
     inherited = []
@@ -440,7 +443,7 @@ def _reconcile_banking_audit(run, manifest, name, environment):
     return {
         'schema': 'trustrsi.reconciled-executions.v1', 'reconciler': 'tau-text', 'source': str(run),
         'manifest_sha256': digest(run/'manifest.json'),
-        'audits': {name: {'task_ids': [task_id], 'executions': entries}},
+        'audits': {name: {'task_ids': [task_id], 'executions': entries}} if entries else {},
         'discarded': {'provider': 'provider-chat', 'call_id': call, 'state': state},
         'banking_audit_tail': {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)},
         'model_calls': 0,

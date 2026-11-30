@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.integrations.flashrsi.tau2 import TauRetailEnvironment
@@ -60,6 +60,29 @@ class TauRoleUsageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BankingSimulatorReplayTests(unittest.TestCase):
+    def test_rejected_holdout_keeps_its_native_invocation_namespace(self):
+        module = 'trustrsi.integrations.flashrsi.tau_bank_tail'
+        failure = {'task_id': 'q', 'task_checksum': 'task', 'snapshot_id': 'snapshot',
+                   'status': 'failed', 'role_calls': {'simulator': 1}}
+        first = 'heldout-selected-rep2-000001'
+        rejected = 'heldout-selected-rep2-000002'
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            inputs = source / 'input.json'
+            inputs.write_text('{"prompt": "original"}')
+
+            def rows(_, role, *_args, **_kwargs):
+                call = first + '-0001' if role == 'chat' else 'tau2-3-simulator-1'
+                return [(call, {}, {}, 1, 1, 'hash')]
+
+            with patch(module + '.settled', side_effect=rows), patch(
+                    module + '.snapshot_turn', return_value=((inputs,), {'inference_calls': 1},
+                                                              {'status': 'finished'})) as turn:
+                tail = BankingRejectedToolTail(source, failure, 3, 1, {'call_id': rejected + '-0001'})
+            self.assertEqual([call.args[1] for call in turn.call_args_list], [first, rejected])
+            self.assertEqual(tail.proof['target'][0]['invocation'], first)
+            self.assertEqual(tail.interrupted_prompt, 'original')
+
     def test_simulator_reuses_matching_turn_and_waits_for_target_retry(self):
         body = {'model': 'deepseek-flash', 'messages': [{'role': 'user', 'content': 'hello'}]}
         request = {'stream': False, 'thinking': {'type': 'disabled'}, **body}
