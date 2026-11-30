@@ -81,6 +81,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     workbench_claude_tail = None
     swe_mini_tail = None
     appworld_mini_tail = None
+    appworld_frozen_budget_tail = None
     livemath_openclaw_tail = None
     officeqa_tail = None
     finance_prefix = None
@@ -101,7 +102,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
-        if index.get('reconciler') == 'appworld-mini-invalid':
+        if index.get('reconciler') == 'appworld-frozen-budget':
+            from trustrsi.integrations.flashrsi.appworld_frozen_budget import reconcile_appworld_frozen_budget
+            expected, appworld_frozen_budget_tail = reconcile_appworld_frozen_budget(source, spec['budget'])
+            if index != expected:
+                raise ValueError('Unverified AppWorld frozen request limit')
+        elif index.get('reconciler') == 'appworld-mini-invalid':
             from trustrsi.integrations.flashrsi.appworld_mini_audit import reconcile_appworld_mini_audit
             expected, appworld_mini_tail = reconcile_appworld_mini_audit(source)
             if index != expected:
@@ -325,6 +331,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
             'appworld_mini_audit_tail':appworld_mini_tail,
+            'appworld_frozen_budget_tail':appworld_frozen_budget_tail,
             'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
             'workbench_claude_audit_tail':workbench_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail}
@@ -388,6 +395,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('swe_mini_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('appworld_mini_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('appworld_frozen_budget_tail'):
         tail.verify(dest)
     if tail := plan.get('livemath_openclaw_audit_tail'):
         if not tail.used:

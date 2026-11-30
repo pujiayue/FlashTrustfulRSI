@@ -299,6 +299,7 @@ async def execute(args):
                               resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('officeqa_audit_tail') or
                               resume_plan.get('browseplus_audit_tail') or
+                              resume_plan.get('appworld_frozen_budget_tail') or
                               resume_plan.get('livemath_openclaw_audit_tail')) if resume_plan else None
                 if audit_tail is not None and audit_tail.role != role:
                     audit_tail = None
