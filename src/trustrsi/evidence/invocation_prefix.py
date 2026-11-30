@@ -185,13 +185,16 @@ class InvocationPrefix:
             ('triviaqa', 'arbor', 'opencode', 'worker-000006'): ('runtime/opencode_native/answers.py', 10, 11),
             ('searchqa', 'meta_harness', 'opencode', 'worker-000001'): ('runtime/opencode_native/guidance.py', 13, 16),
         }.get((old.get('source', {}).get('name'), old['algorithm']['name'], old['harness'], editor_repair))
+        aime_meta_editor = (source_name, old['algorithm']['name'], old['harness'], editor_repair) == (
+            'aime', 'meta_harness', 'opencode', 'worker-000001',
+        )
         static_large_write = (old['algorithm']['name'] == 'modular_rsi' and archived_source is None and
                               (source_name, old['harness']) in {
                                   ('bbeh', 'miniagent'), ('triviaqa', 'hermes'), ('triviaqa', 'pi'),
                                   ('supergpqa', 'opencode'),
                               })
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None
-                               and not (searchqa_editor or exported_editor or static_large_write))
+                               and not (searchqa_editor or exported_editor or aime_meta_editor or static_large_write))
                               or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
@@ -347,14 +350,19 @@ class InvocationPrefix:
                 file, write_turn, rejected_turn = exported_editor
                 additions = verify_added_editor_file(self.source, editor_repair,
                     file, write_turn=write_turn, rejected_turn=rejected_turn)
-                if old['algorithm']['name'] == 'meta_harness':
-                    (root,) = set(re.findall(r'`(history-[a-z0-9_]+)/index\.json`', editor_inputs['prompt']))
-                    history = tuple(path for path in editor_inputs['edit_inputs'] if path.startswith(root + '/'))
-                    baseline = self.source/'trust/native/trajectories/00001-baseline.json'
-                    meta_parent = json.loads(baseline.read_bytes())['snapshot_id']
+            if aime_meta_editor:
+                from .editor_tail import verify_edited_checkpoint
+
+                verify_edited_checkpoint(self.source, editor_repair,
+                    {'AGENTS.md': 12, 'SOUL.md': 12, 'config.yaml': 14}, rejected_turn=15)
+            if old['algorithm']['name'] == 'meta_harness' and (exported_editor or aime_meta_editor):
+                (root,) = set(re.findall(r'`(history-[a-z0-9_]+)/index\.json`', editor_inputs['prompt']))
+                history = tuple(path for path in editor_inputs['edit_inputs'] if path.startswith(root + '/'))
+                baseline = self.source/'trust/native/trajectories/00001-baseline.json'
+                meta_parent = json.loads(baseline.read_bytes())['snapshot_id']
             tail = EditorTail(self.source, editor_repair, editor_inputs,
                 json.loads((last/'result.json').read_bytes())['document'], states,
-                sealed_checkout=archived_source is not None or bool(additions),
+                sealed_checkout=archived_source is not None or bool(additions) or aime_meta_editor,
                 allow_truncated=archived_source is not None or static_large_write,
                 allowed_additions=additions, normalized_history=history)
             if static_large_write:

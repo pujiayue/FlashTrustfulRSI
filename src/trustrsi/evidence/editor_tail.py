@@ -135,6 +135,42 @@ def verify_added_editor_file(run, worker, filename, *, write_turn, rejected_turn
     return {filename: sha256(data).hexdigest()}
 
 
+def verify_edited_checkpoint(run, worker, writes, *, rejected_turn):
+    """Check existing-file edits against settled write receipts in the rejected request."""
+    from .provider_receipts import settled, verified_invalid_chat_reply
+
+    directory = run / "invocations" / worker
+    original = json.loads((directory / "input.json").read_bytes())["edit_inputs"]
+    exported = json.loads((directory / "result.json").read_bytes())["document"]["edited_files"]
+    changed = {path for path, record in exported.items() if "data" in record}
+    if exported.keys() != original.keys() or changed != writes.keys():
+        raise ValueError("Editor checkpoint did not change exactly the expected existing files")
+    stopped = f"{worker}-{rejected_turn:04d}"
+    rejection = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", stopped)
+    if rejection is None:
+        raise ValueError("Missing verified editor interruption")
+    messages = rejection[1]["messages"]
+    archived = {
+        name: response for name, _, response, *_ in settled(
+            run, "chat", "https://api.deepseek.com/chat/completions", witnessed_rejection=stopped,
+        ) if name.startswith(worker + "-")
+    }
+    for path, turn in writes.items():
+        response = archived[f"{worker}-{turn:04d}"]
+        choice, = response["choices"]
+        calls = choice["message"]["tool_calls"]
+        written, = (call for call in calls if call["function"]["name"] == "write_file"
+                    and json.loads(call["function"]["arguments"]).get("path") == path)
+        args = json.loads(written["function"]["arguments"])
+        data = base64.b64decode(exported[path]["data"], validate=True)
+        index, = (i for i, row in enumerate(messages) if row.get("tool_calls") == calls)
+        witness, = (row for row in messages[index + 1:] if row.get("tool_call_id") == written["id"])
+        if (choice["finish_reason"] != "tool_calls" or set(args) != {"path", "content"}
+                or args["content"].encode() != data
+                or witness != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {path}"}):
+            raise ValueError(f"Existing editor file differs from its settled write: {path}")
+
+
 class EditorTail:
     def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
                  allow_truncated=False, allowed_additions=None, budget_stop=False,
