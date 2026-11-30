@@ -102,6 +102,39 @@ def compact_edit_transport(invoke):
     return restricted
 
 
+def verify_added_editor_file(run, worker, filename, *, write_turn, rejected_turn):
+    """Bind a new exported file to a completed write before an invalid tool turn."""
+    from .provider_receipts import settled, verified_invalid_chat_reply
+
+    original = run / "invocations" / worker
+    inputs = json.loads((original / "input.json").read_bytes())["edit_inputs"]
+    exported = json.loads((original / "result.json").read_bytes())["document"]["edited_files"]
+    rejected = f"{worker}-{rejected_turn:04d}"
+    receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
+    if receipt is None:
+        raise ValueError("Missing the original editor rejection")
+    _, request, _ = receipt
+    endpoint = "https://api.deepseek.com/chat/completions"
+    previous, = (reply for name, _, reply, *_ in settled(run, "chat", endpoint, witnessed_rejection=rejected)
+                 if name == f"{worker}-{write_turn:04d}")
+    choice, = previous["choices"]
+    written, = choice["message"]["tool_calls"]
+    function = written["function"]
+    args = json.loads(function["arguments"])
+    data = base64.b64decode(exported[filename]["data"], validate=True)
+    messages = request["messages"]
+    before, = (i for i, row in enumerate(messages) if row.get("tool_calls") == [written])
+    if (
+        set(exported) - set(inputs) != {filename} or set(inputs) - set(exported)
+        or choice["finish_reason"] != "tool_calls" or function["name"] != "write_file"
+        or set(args) != {"path", "content"} or args["path"] != filename or not 0 < len(data) <= 32768
+        or not isinstance(args["content"], str) or args["content"].encode() != data
+        or messages[before + 1] != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {filename}"}
+    ):
+        raise ValueError("New editor file does not match its completed authorized write")
+    return {filename: sha256(data).hexdigest()}
+
+
 class EditorTail:
     def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
                  allow_truncated=False, allowed_additions=None, budget_stop=False,

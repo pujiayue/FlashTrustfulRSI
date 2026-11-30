@@ -2,7 +2,6 @@
 
 from collections import deque
 from copy import deepcopy
-import base64
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -11,6 +10,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from trustrsi.core.results import EvidenceRef
+from trustrsi.evidence.editor_tail import verify_added_editor_file
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_http_interruption, verified_invalid_chat_reply
@@ -206,35 +206,6 @@ def _source_final_text(reply, protocol):
     return content["text"]
 
 
-def _sealed_workbook_addition(run, worker, filename, *, write_turn, rejected_turn):
-    original = run / "invocations" / worker
-    inputs = _read(original / "input.json")["edit_inputs"]
-    exported = _read(original / "result.json")["document"]["edited_files"]
-    rejected = f"{worker}-{rejected_turn:04d}"
-    receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
-    if receipt is None:
-        raise ValueError("Missing the original workbook editor rejection")
-    _, request, _ = receipt
-    previous, = (reply for name, _, reply, *_ in settled(run, "chat", _CHAT, witnessed_rejection=rejected)
-                 if name == f"{worker}-{write_turn:04d}")
-    choice, = previous["choices"]
-    written, = choice["message"]["tool_calls"]
-    function = written["function"]
-    args = json.loads(function["arguments"])
-    data = base64.b64decode(exported[filename]["data"], validate=True)
-    messages = request["messages"]
-    before, = (i for i, row in enumerate(messages) if row.get("tool_calls") == [written])
-    if (
-        set(exported) - set(inputs) != {filename} or set(inputs) - set(exported)
-        or choice["finish_reason"] != "tool_calls" or function["name"] != "write_file"
-        or set(args) != {"path", "content"} or args["path"] != filename or not 0 < len(data) <= 32768
-        or not isinstance(args["content"], str) or args["content"].encode() != data
-        or messages[before + 1] != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {filename}"}
-    ):
-        raise ValueError("Workbook reader addition does not match its real authorized write")
-    return {filename: sha256(data).hexdigest()}
-
-
 class _SpreadsheetSourceArchive:
     auxiliary = ()
 
@@ -348,14 +319,14 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
             raise ValueError("Spreadsheet editor stage changed")
         self.archive = _SpreadsheetSourceArchive(run, old, filenames, f"{worker}-{rejected:04d}", count)
         if method == "ahe":
-            self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_addition(
+            self.archive.editor_checkpoint_additions = {worker: verify_added_editor_file(
                 run, worker, "tools/sheet_read.py", write_turn=16, rejected_turn=rejected)}
         elif method == "meta_harness":
             (root,) = set(re.findall(r"`(history-[a-z0-9_]+)/index\.json`", editor_input["prompt"]))
             self.archive.editor_checkpoint_history = tuple(path for path in editor_input["edit_inputs"]
                                                             if path.startswith(root + "/"))
             if old["harness"] == "miniagent":
-                self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_addition(
+                self.archive.editor_checkpoint_additions = {worker: verify_added_editor_file(
                     run, worker, "runtime/task_guidance.py", write_turn=20, rejected_turn=rejected)}
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
         tail, = self.tails.values()

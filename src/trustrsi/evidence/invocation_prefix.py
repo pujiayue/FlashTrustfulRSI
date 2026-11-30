@@ -160,7 +160,12 @@ class InvocationPrefix:
         searchqa_editor = editor_repair and old['harness'] == 'openclaw' and (
             old.get('source', {}).get('name'), old['algorithm']['name']
         ) == ('searchqa', 'modular_rsi')
-        if editor_repair and ((old['harness']!='miniagent' and archived_source is None and not searchqa_editor)
+        exported_editor = {
+            ('triviaqa', 'arbor', 'opencode', 'worker-000006'): ('runtime/opencode_native/answers.py', 10, 11),
+            ('searchqa', 'meta_harness', 'opencode', 'worker-000001'): ('runtime/opencode_native/guidance.py', 13, 16),
+        }.get((old.get('source', {}).get('name'), old['algorithm']['name'], old['harness'], editor_repair))
+        if editor_repair and ((old['harness']!='miniagent' and archived_source is None
+                               and not (searchqa_editor or exported_editor))
                               or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
@@ -304,13 +309,28 @@ class InvocationPrefix:
                 raise ValueError('Only the terminal rejected editor may continue')
             last=self.source/'invocations'/editor_repair
             states=[row['state'] for row in ledger['calls'] if row['call_id'].rsplit('-',1)[0]==editor_repair]
-            self.tails[editor_repair]=EditorTail(self.source, editor_repair,
-                                                json.loads((last/'input.json').read_bytes()),
-                                                json.loads((last/'result.json').read_bytes())['document'], states,
-                                                sealed_checkout=archived_source is not None,
-                                                allow_truncated=archived_source is not None,
-                                                allowed_additions=getattr(archived_source, 'editor_checkpoint_additions', {}).get(editor_repair),
-                                                normalized_history=getattr(archived_source, 'editor_checkpoint_history', ()))
+            additions = getattr(archived_source, 'editor_checkpoint_additions', {}).get(editor_repair)
+            editor_inputs = json.loads((last/'input.json').read_bytes())
+            history = getattr(archived_source, 'editor_checkpoint_history', ())
+            meta_parent = None
+            if exported_editor:
+                from .editor_tail import verify_added_editor_file
+
+                file, write_turn, rejected_turn = exported_editor
+                additions = verify_added_editor_file(self.source, editor_repair,
+                    file, write_turn=write_turn, rejected_turn=rejected_turn)
+                if old['algorithm']['name'] == 'meta_harness':
+                    (root,) = set(re.findall(r'`(history-[a-z0-9_]+)/index\.json`', editor_inputs['prompt']))
+                    history = tuple(path for path in editor_inputs['edit_inputs'] if path.startswith(root + '/'))
+                    baseline = self.source/'trust/native/trajectories/00001-baseline.json'
+                    meta_parent = json.loads(baseline.read_bytes())['snapshot_id']
+            tail = EditorTail(self.source, editor_repair, editor_inputs,
+                json.loads((last/'result.json').read_bytes())['document'], states,
+                sealed_checkout=archived_source is not None or bool(additions), allow_truncated=archived_source is not None,
+                allowed_additions=additions, normalized_history=history)
+            if meta_parent is not None:
+                tail.meta_history_parent = meta_parent
+            self.tails[editor_repair] = tail
         elif digest_repair:
             from .final_answer import DigestEvidenceCorrection
             if digest_repair != f"worker-{grouped['worker']:06d}":
