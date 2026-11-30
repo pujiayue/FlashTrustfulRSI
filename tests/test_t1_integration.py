@@ -282,6 +282,26 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'sealed completed development run'):
             load_audit_context(dest, self.audits[0].name, create_benchmark(self.audits[0].benchmark), recovery_binding=binding)
 
+    def test_fixed_retry_counts_all_official_roles_and_rejects_duplicate_receipts(self):
+        from trustrsi.experiments.runners.fixed_retry import FixedRetryPlan
+
+        def ledger(response):
+            return {
+                'model': 'deepseek-flash', 'endpoint': 'https://api.deepseek.com/chat/completions',
+                'requests': 1, 'calls': [{'state': 'success', 'response_id': response}],
+            }
+
+        plan = FixedRetryPlan(2, 3, 'condition', self.root / 'evolved', 3, {'heldout': .75})
+        policy = {'holdout_scores': {'heldout': .5}}
+        retry = self.root / 'fixed-retry'
+        result = plan.metrics(retry, policy, {'chat': ledger('a'), 'judge': ledger('b')})
+        self.assertEqual(result['heldout']['t1-matched-budget']['actual'], {'evolved': 3, 'fixed_retry': 2})
+        self.assertEqual(result['heldout']['t1-matched-budget']['evolved_minus_fixed_retry'], .25)
+        with self.assertRaisesRegex(ValueError, 'distinct settled official responses'):
+            plan.metrics(retry, policy, {'chat': ledger('a'), 'judge': ledger('a')})
+        with self.assertRaisesRegex(ValueError, 'exceeded the original request ceiling'):
+            plan.metrics(retry, policy, {f'role{i}': ledger(str(i)) for i in range(4)})
+
     async def test_native_opro_and_ace_share_both_benchmarks_and_metrics(self):
         from trustrsi.api import create_benchmark, load_audit_context
 

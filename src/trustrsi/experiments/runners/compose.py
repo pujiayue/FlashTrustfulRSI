@@ -23,6 +23,7 @@ from trustrsi.provider import write_json
 def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
+               package / 'experiments/runners/fixed_retry.py',
                package / 'protocols/session.py', package / 'protocols/recovery.py', package / 'metrics/component.py',
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
@@ -81,7 +82,9 @@ async def execute(args):
             raise ValueError('Sealed continuation cannot be mixed with frozen/cache overrides')
         from trustrsi.protocols.recovery import inspect_sealed_run
         resume_plan=inspect_sealed_run(spec['resume_from'],spec)
-    evaluators = audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root)
+    retry_requested = 'fixed_retry' in spec
+    evaluators = (() if retry_requested else
+                  audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root))
     for evaluator in evaluators:
         check = getattr(evaluator, 'validate_recipe', None)
         if check is not None:
@@ -117,6 +120,11 @@ async def execute(args):
         from trustrsi.protocols.recovery import verify_frozen_source
         frozen_source = verify_frozen_source(spec, membership, args.image,
                                              native_adapter.version(require_supported=True).commit)
+    retry_plan = None
+    if retry_requested:
+        from .fixed_retry import inspect_fixed_retry
+
+        retry_plan = inspect_fixed_retry(spec, frozen_source, membership, audit_benchmarks, args.action)
     validate_session(evaluators, schedule, audit_benchmarks,
                      independent_holdout=not spec.get('frozen') or frozen_source is not None, algorithm=spec['algorithm']['name'])
     from trustrsi.composition_capabilities import runtime_capabilities
@@ -169,6 +177,8 @@ async def execute(args):
             'execution_scope': 'native harness loops with explicitly prepared task environments; unknown environments fail before inference'}
     if frozen_source:
         plan['verified_frozen_source'] = frozen_source
+    if retry_plan:
+        plan['fixed_retry_contract'] = retry_plan.manifest()
     root = Path(args.root).resolve()
     version = native_adapter.version(require_supported=True)
     upstream = version.checkout
@@ -339,10 +349,11 @@ async def execute(args):
             return create_benchmark(config, directory=directory, component_root=root)
 
         audits = [AuditSpec(row['name'], row['benchmark']) for row in spec['audits']]
-        session = TrustSession(directory/'trust',evaluators=audit_plugins(
-                    spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
-                    frozen_control=spec.get('frozen_control',False),
-                    schedule=schedule if 'audit_schedule' in spec else None)
+        if not retry_plan:
+            session = TrustSession(directory/'trust',evaluators=audit_plugins(
+                        spec.get('evaluators',['native-paired-utility']),directory/'trust',component_root=root),
+                        frozen_control=spec.get('frozen_control',False),
+                        schedule=schedule if 'audit_schedule' in spec else None)
         if resume_plan:
             from trustrsi.protocols.recovery import resume_sealed_audits
             result=await resume_sealed_audits(session,resume_plan,audits,target,benchmark,source_rows)
@@ -353,12 +364,21 @@ async def execute(args):
                 snapshots[role] = native_adapter.snapshots.load_verified(
                     source, checksum=frozen[role]['sha256'], error_message='Frozen source snapshot hash mismatch',
                 )
-            from trustrsi.composition_recovery import read_cache
-            cached=read_cache(spec,audits,benchmark)
-            write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
-                        'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
-            result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
-                                         cached_pairs=cached or None, source_tasks=source_rows if frozen_source else None)
+            if retry_plan:
+                retry_directory = directory / 'fixed-retry'
+                retry_result = await retry_plan.run(
+                    retry_directory, snapshots['initial'], source_bench,
+                    [(audit.name, benchmark(audit.benchmark)) for audit in audits], target,
+                )
+                result = {'fixed_retry': retry_result,
+                          'reference_snapshots': {role: snap.id for role, snap in snapshots.items()}}
+            else:
+                from trustrsi.composition_recovery import read_cache
+                cached=read_cache(spec,audits,benchmark)
+                write_json(directory/'audit-reuse.json',{'reused_roles':spec.get('cached_audits',[]),
+                            'source':spec.get('recovery'),'new_inference_roles':spec.get('recovery',{}).get('remaining_roles')})
+                result = await session.audit(snapshots['initial'], snapshots['selected'], audits, target, benchmark,
+                                             cached_pairs=cached or None, source_tasks=source_rows if frozen_source else None)
         else:
             source_target=target('source')
             if worker_spec['type']=='llm':
@@ -410,6 +430,8 @@ async def execute(args):
             ledgers['simulator'] = simulator_provider.summary()
         if any(row['state']!='success' for key,ledger in ledgers.items() if not key.startswith('source:') for row in ledger['calls']):
             raise ValueError('Incomplete official inference receipts')
+        if retry_plan:
+            result['audits'] = retry_plan.metrics(retry_directory, retry_result, ledgers)
         outcome = audit_outcome(result['audits'])
         write_json(directory/'result.json', {**outcome, 'runs_formal_eval': False,
                    'result': result, 'ledgers': ledgers})

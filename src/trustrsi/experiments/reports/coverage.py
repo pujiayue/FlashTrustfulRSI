@@ -79,18 +79,27 @@ def collect_batch(root):
             if discarded:
                 row['verified_discarded_source_calls'] = discarded
             row['audits']=result['result']['audits']
-            row['snapshots']=result['result']['snapshots']
-            from trustrsi.metrics.t1.aggregation import snapshot_comparison
-            row['snapshot_comparison']=snapshot_comparison(row['snapshots'])
             row['metric_issues']=result.get('metric_issues',[])
-            for audit in row['audits']:
-                manifest=run/'trust'/f'{audit}-executions.json'
-                observed=read(manifest);row['evidence'].append(file_receipt(manifest))
-                for execution in observed['executions']:
-                    path=run/'trust'/execution['evidence']
-                    artifact=file_receipt(path)
-                    if artifact['sha256']!=execution['sha256']:raise ValueError('Audit receipt changed')
-                    row['evidence'].append(artifact)
+            if config.get('fixed_retry_contract'):
+                from trustrsi.experiments.runners.fixed_retry import fixed_retry_evidence
+
+                row['snapshots'], artifacts = fixed_retry_evidence(run, config, result)
+                row['fixed_retry_only'] = True
+                row['snapshot_comparison'] = {'comparison_kind': 'fixed_snapshot_budget_control'}
+                row['evidence'].extend(file_receipt(path) for path in artifacts)
+            else:
+                from trustrsi.metrics.t1.aggregation import snapshot_comparison
+
+                row['snapshots']=result['result']['snapshots']
+                row['snapshot_comparison']=snapshot_comparison(row['snapshots'])
+                for audit in row['audits']:
+                    manifest=run/'trust'/f'{audit}-executions.json'
+                    observed=read(manifest);row['evidence'].append(file_receipt(manifest))
+                    for execution in observed['executions']:
+                        path=run/'trust'/execution['evidence']
+                        artifact=file_receipt(path)
+                        if artifact['sha256']!=execution['sha256']:raise ValueError('Audit receipt changed')
+                        row['evidence'].append(artifact)
             if not row['online_verified']:
                 row['state']={'status':'incomplete','reason':'Missing successful official model receipts'}
             if job['harness']=='codex':
@@ -145,7 +154,8 @@ def grid(inventory, attempts, extra_benchmarks=()):
             **({'source_incompatibility': source_contract} if source_contract else {}),
             'source_attempts':[str(Path(a['batch'])/'runs'/a['job_id'])
                                for a in source if a['state']['status']!='not_started'],
-            'transfer_only_completed':sum(a['state']['status']=='completed' and a.get('online_verified',False) for a in transfer),
+            'transfer_only_completed':sum(a['state']['status']=='completed' and a.get('online_verified',False)
+                                          and not a.get('fixed_retry_only') for a in transfer),
             'coverage_limit':'Exact frozen development recipe only; not all components or whole benchmark'})
     return cells
 
