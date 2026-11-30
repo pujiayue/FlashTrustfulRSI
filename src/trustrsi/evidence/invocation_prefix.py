@@ -153,7 +153,10 @@ class InvocationPrefix:
             })
         archived_hermes_digest = bool(digest_repair and archived_source is not None
             and (old["source"]["name"], old["harness"]) in {("officeqa_pro", "hermes"), ("spreadsheetbench2", "hermes")})
-        if digest_repair and (old['algorithm']['name']!='rrsi' or not (old['harness']=='pi' or archived_codex_digest or archived_hermes_digest)
+        source_name = old.get('source', {}).get('name')
+        static_math_digest = (source_name, old['harness']) == ('evoagentbench-reasoning-subset', 'miniagent')
+        if digest_repair and (old['algorithm']['name']!='rrsi'
+                              or not (old['harness']=='pi' or archived_codex_digest or archived_hermes_digest or static_math_digest)
                               or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
             raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')
@@ -164,8 +167,12 @@ class InvocationPrefix:
             ('triviaqa', 'arbor', 'opencode', 'worker-000006'): ('runtime/opencode_native/answers.py', 10, 11),
             ('searchqa', 'meta_harness', 'opencode', 'worker-000001'): ('runtime/opencode_native/guidance.py', 13, 16),
         }.get((old.get('source', {}).get('name'), old['algorithm']['name'], old['harness'], editor_repair))
+        static_large_write = (old['algorithm']['name'] == 'modular_rsi' and archived_source is None and
+                              (source_name, old['harness']) in {
+                                  ('bbeh', 'miniagent'), ('triviaqa', 'hermes'), ('triviaqa', 'pi'),
+                              })
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None
-                               and not (searchqa_editor or exported_editor))
+                               and not (searchqa_editor or exported_editor or static_large_write))
                               or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
@@ -326,8 +333,12 @@ class InvocationPrefix:
                     meta_parent = json.loads(baseline.read_bytes())['snapshot_id']
             tail = EditorTail(self.source, editor_repair, editor_inputs,
                 json.loads((last/'result.json').read_bytes())['document'], states,
-                sealed_checkout=archived_source is not None or bool(additions), allow_truncated=archived_source is not None,
+                sealed_checkout=archived_source is not None or bool(additions),
+                allow_truncated=archived_source is not None or static_large_write,
                 allowed_additions=additions, normalized_history=history)
+            if static_large_write:
+                tail.withhold_full_file_writes()
+                self.compact_new_edits = True
             if meta_parent is not None:
                 tail.meta_history_parent = meta_parent
             self.tails[editor_repair] = tail
