@@ -109,12 +109,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
             discarded = index.get('discarded')
-        if index.get('reconciler') == 'spreadsheet-codex-budget':
+        if index.get('reconciler') in {'spreadsheet-codex-budget', 'spreadsheet-codex-output'}:
             from trustrsi.integrations.flashrsi.spreadsheet_codex_audit import reconcile_spreadsheet_codex_audit
 
             expected, spreadsheet_tail = reconcile_spreadsheet_codex_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet Codex audit receipt')
+            discarded = index.get('discarded')
         if index.get('reconciler') == 'gdpval-budget':
             from trustrsi.integrations.flashrsi.gdpval_receipts import reconcile_gdpval_audit
 
