@@ -87,8 +87,11 @@ def reconcile_tau_audit(run):
                     and manifest['algorithm']['name'] == 'evoprompt'
                     and (manifest.get('invocation_prefix', {}).get('banking_rejected_tool_tail') is True
                          or bool(manifest.get('resume_from', {}).get('reconciled_index'))))
-    first_banking_arm = (benchmark == 'tau3_banking' and manifest['harness'] == 'opencode'
-                         and manifest['algorithm']['name'] == 'gepa'
+    first_banking_arm = (benchmark == 'tau3_banking'
+                         and (manifest['algorithm']['name'], manifest['harness']) in {
+                             ('gepa', 'opencode'), ('ahe', 'hermes'),
+                         }
+                         and manifest['scope'] == 'development_only' and not manifest['formal_data_used']
                          and not (run / 'trust' / f"{audit['name']}-initial.json").exists())
     codex_banking = (benchmark == 'tau3_banking' and manifest['harness'] == 'codex'
                      and manifest['algorithm']['name'] == 'ace'
@@ -98,7 +101,7 @@ def reconcile_tau_audit(run):
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
              or (manifest["harness"] == "opencode" and benchmark == "tau3_banking")
-             or hermes_retry or codex_banking)
+             or hermes_retry or first_banking_arm or codex_banking)
         and manifest["model"] == "deepseek-flash"
         and not manifest["runs_formal_eval"]
         and audit["benchmark"]["name"] == benchmark
