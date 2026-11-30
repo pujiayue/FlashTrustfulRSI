@@ -1,7 +1,7 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v273
+## 147 最新开发验收 · report-v274
 
 按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,921/2,730 组。计入扩展基准共完成 2,345/3,367 组。工作簿另收 DTap 封存记录。跨页共有 2,355 个组合至少通过一项组件检查。在 3,284 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 220 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 116 组，分别缺 TRUST 只读统计 107 组、SAGE 只读统计 8 组、jobbench 1 组。
 
@@ -4107,7 +4107,9 @@ SpreadsheetBench2 × GEPA × Claude Code 使用原运行的冻结工作簿缓存
 
 WorkBench × RRSI × Codex 的初始版和选中版各有两轮经回执核验的独立留出。两版为同一快照，GUARD 平均变化和退步罚分均为 0。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v273/`。逐题留出及检查点的 8459 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+停机后待首次验收的组合中，417 组可在原设置下派发。已按 11 个基准保留冻结配方，各基准首项预检通过。另有 182 组仍缺开发数据或原生裁判。
+
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v274/`。逐题留出及检查点的 8459 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
