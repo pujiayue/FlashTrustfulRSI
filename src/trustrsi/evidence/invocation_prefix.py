@@ -33,7 +33,7 @@ def settled_spend(source, requests):
 class InvocationPrefix:
     """Reuse stateless, successful executions in their original role and order."""
 
-    def __init__(self, binding, recipe, image, upstream, *, archived_source=None):
+    def __init__(self, binding, recipe, image, upstream, *, archived_source=None, terminal_worker=None):
         from trustrsi.deepseek_debug import ledger_status
 
         self.source = Path(binding["directory"]).resolve()
@@ -95,8 +95,8 @@ class InvocationPrefix:
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
         final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
-        if sum(bool(binding.get(key)) for key in ('repair_skill_path','editor_rejection','digest_evidence_rejection',
-                                                   'worker_reply_repair')) > 1:
+        corrections = ('repair_skill_path', 'editor_rejection', 'digest_evidence_rejection', 'worker_reply_repair')
+        if sum(bool(binding.get(key)) for key in corrections) + (terminal_worker is not None) > 1:
             raise ValueError('Select one terminal worker correction')
         self.path_feedback = None
         self.worker_reply = None
@@ -157,6 +157,7 @@ class InvocationPrefix:
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
             old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
         if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.failed_candidate
+                or terminal_worker
                 or self.archived_claude_source or archived_codex_analysis or archived_mini_analysis or bfcl_digest) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
@@ -279,7 +280,12 @@ class InvocationPrefix:
         self.restored_turns = set()
         self.history = self.source
         self.image, self.upstream = image, upstream
-        if editor_repair:
+        if terminal_worker:
+            invocation, tail = terminal_worker
+            if invocation != f"worker-{grouped['worker']:06d}" or invocation not in self.pending:
+                raise ValueError("Only the witnessed terminal worker invocation may be retried")
+            self.tails[invocation] = tail
+        elif editor_repair:
             if editor_repair != f"worker-{grouped['worker']:06d}":
                 raise ValueError('Only the terminal rejected editor may continue')
             last=self.source/'invocations'/editor_repair

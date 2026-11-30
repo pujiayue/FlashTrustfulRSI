@@ -6,18 +6,15 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import sqlite3
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from trustrsi.benchmarks.spreadsheet_grading import recalc
-from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
-from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.integrations.flashrsi import create_benchmark
 from trustrsi.protocols.studies.noise import ace_evidence_section, change_feedback_records
 from trustrsi.provider import write_json
 
-from .rse_receipts import RSEWorkbookSourcePrefix
+from .rse_receipts import RSEWorkbookSourcePrefix, verified_rse_rollout
 from .rse_workbooks import RSEWorkbookEnvironment
 
 
@@ -105,54 +102,14 @@ class RSEWorkbookLearningPrefix:
     def _archive_episode(self, filename, invocation, phase, *, origin=None, task_id=None):
         run = self.source if origin is None else origin
         trace = run / "trust/native/trajectories" / filename
-        serialized = read(trace)
-        (raw,) = [row for row in serialized["trajectories"] if task_id is None or row["task"]["task_id"] == task_id]
-        event = raw["messages"][-1]
-        task = self.benchmark.tasks[raw["task"]["task_id"]]
-        _, episode, _, source_sha = self.scorer.tasks[task.task_id, task.metadata["task_checksum"]]
-        folder = run / "invocations" / invocation
-        inputs, process, result = (read(folder / name) for name in ("input.json", "process.json", "result.json"))
-        document = result["document"]["native_result"]
-        artifact = Path(event["artifact"]).resolve()
-        root = artifact.parents[1]
-        receipt = read(root / "execution.json")
-        submission = root / "submission.xlsx"
-        identity = {"task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
-                    "input_workbook_sha256": source_sha}
-        calls = tuple(row for row in settled(run, "chat", "https://api.deepseek.com/chat/completions")
-                      if row[0].startswith(invocation + "-"))
-        (final,) = calls[-1][2]["choices"]
-        if (
-            task not in self.splits[phase] or raw["task"] != native_adapter.records.task_record(task)
-            or not artifact.is_relative_to(run / "environment-rse-workbook")
-            or root / "recalculated" / "submission.xlsx" != artifact
-            or any(i != f"{invocation}-{j:04d}" for j, (i, *_) in enumerate(calls, 1))
-            or receipt["status"] != "completed" or receipt["verifier"] != event
-            or serialized["snapshot_id"] != self.initial or inputs["snapshot_id"] != self.initial
-            or event["snapshot_id"] != self.initial or event["judge_image"] != self.scorer.image
-            or inputs["environment"] != identity or any(event.get(k) != v for k, v in identity.items())
-            or raw["status"] != "finished" or inputs["editing"] or process["returncode"]
-            or signature(inputs) != result["input_sha256"] or process["inference_calls"] != len(calls)
-            or document["stop_reason"] != "completed" or final["finish_reason"] != "stop"
-            or raw["output"] != document["answer"] or document["answer"] != final["message"]["content"]
-            or raw["messages"][0].get("snapshot_id") != self.initial
-            or raw["messages"][1:] != [*document["messages"], *receipt["tools"], event]
-            or digest(submission) != event["submission_sha256"] or digest(artifact) != event["workbook_sha256"]
-        ):
-            raise ValueError("RSE rollout does not match its original workbook and provider receipts")
-        with TemporaryDirectory(prefix="trustrsi-rse-learning-regrade-") as tmp:
-            scored = recalc(submission, Path(tmp) / "grades", self.scorer.image)
-            passed, _ = self.scorer.compare(episode["golden"], scored, episode["instruction_type"],
-                                            episode["target"]["answer_position"])
-        if passed is not event["passed"]:
-            raise ValueError("The original RSE grade could not be reproduced")
-        fields = {key: value for key, value in raw.items() if key != "task"}
-        row = native_adapter.records.decode({**fields, "messages": raw["messages"][1:]}, task=task)
-        graded, = self.benchmark.grade((row,))
-        if graded.metrics != raw["metrics"]:
-            raise ValueError("The archived RSE score does not match its regraded task")
+        requests = settled(run, "chat", "https://api.deepseek.com/chat/completions")
+        row, tools, event, calls = verified_rse_rollout(
+            run, trace, invocation, self.benchmark, self.scorer, self.splits[phase],
+            self.initial, requests, task_id=task_id,
+        )
+        task = row.task
         if phase == "train":
-            output, self.observations = learning_view(row.output, receipt["tools"])
+            output, self.observations = learning_view(row.output, tools)
             row = replace(row, output=output)
         database = run / "accounting/cny-scope.sqlite3"
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:

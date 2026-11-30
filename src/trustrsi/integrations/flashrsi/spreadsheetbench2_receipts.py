@@ -444,7 +444,8 @@ def reconcile_spreadsheet_audit(run):
     profile = manifest["algorithm"]["name"], manifest["harness"]
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
             or profile not in {
-                ("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("gepa", "openclaw"), ("evoprompt", "hermes"),
+                ("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("gepa", "openclaw"),
+                ("evoprompt", "hermes"), ("evoprompt", "opencode"),
             }
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or state["status"] != "failed"

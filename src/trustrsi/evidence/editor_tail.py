@@ -523,6 +523,18 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             continue
         previous = prefix.tails.get(p.name)
         witness_path = p / "continued-turn.json"
+        verify_completed = getattr(previous, "verify_settled_completion", None)
+        if verify_completed is not None:
+            if calls.pop(p.name, ()) != ["success"]:
+                raise ValueError("The repaired worker needs one settled official response")
+            verify_completed(p, extension)
+            del prefix.tails[p.name]
+            inherited.add(p.name)
+            prefix.extra[p.name] = run
+            prefix.pending[p.name] = {
+                name: digest(p / name) for name in ("input.json", "result.json", "process.json")
+            }
+            continue
         if integration and (p / "continued-source-budget.json").exists():
             from .final_answer import SourceBudgetTail
 

@@ -20,6 +20,61 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
+def verified_rse_rollout(run, trace, invocation, benchmark, scorer, tasks, snapshot, requests, *, task_id=None):
+    """Regrade a recorded workbook and bind the score to its observed actor and artifact."""
+    serialized = _read(trace)
+    (raw,) = [row for row in serialized["trajectories"] if task_id is None or row["task"]["task_id"] == task_id]
+    event = raw["messages"][-1]
+    task = benchmark.tasks[raw["task"]["task_id"]]
+    _, episode, _, source_sha = scorer.tasks[task.task_id, task.metadata["task_checksum"]]
+    folder = run / "invocations" / invocation
+    inputs, process, result = (_read(folder / name) for name in ("input.json", "process.json", "result.json"))
+    document = result["document"]
+    native = document.get("native_result")
+    actor_finished = native["stop_reason"] == "completed" if native is not None else document["status"] == "finished"
+    actor_answer = native["answer"] if native is not None else document["output"]
+    actor_messages = (native if native is not None else document)["messages"]
+    artifact = Path(event["artifact"]).resolve()
+    root = artifact.parents[1]
+    receipt = _read(root / "execution.json")
+    submission = root / "submission.xlsx"
+    identity = {"task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
+                "input_workbook_sha256": source_sha}
+    calls = tuple(row for row in requests if row[0].startswith(invocation + "-"))
+    (final,) = calls[-1][2]["choices"]
+    if (
+        task not in tasks or raw["task"] != native_adapter.records.task_record(task)
+        or not artifact.is_relative_to(run / "environment-rse-workbook")
+        or root / "recalculated" / "submission.xlsx" != artifact
+        or any(i != f"{invocation}-{j:04d}" for j, (i, *_) in enumerate(calls, 1))
+        or receipt["status"] != "completed" or receipt["verifier"] != event
+        or serialized["snapshot_id"] != snapshot or inputs["snapshot_id"] != snapshot
+        or event["snapshot_id"] != snapshot or event["judge_image"] != scorer.image
+        or inputs["environment"] != identity or any(event.get(k) != v for k, v in identity.items())
+        or raw["status"] != "finished" or inputs.get("editing") or process["returncode"]
+        or process.get("wire_errors")
+        or signature(inputs) != result["input_sha256"] or process["inference_calls"] != len(calls)
+        or not actor_finished or final["finish_reason"] != "stop"
+        or raw["output"] != actor_answer or actor_answer != final["message"]["content"]
+        or raw["messages"][0].get("snapshot_id") != snapshot
+        or raw["messages"][1:] != [*actor_messages, *receipt["tools"], event]
+        or digest(submission) != event["submission_sha256"] or digest(artifact) != event["workbook_sha256"]
+    ):
+        raise ValueError("RSE rollout does not match its original workbook and provider receipts")
+    with TemporaryDirectory(prefix="trustrsi-rse-learning-regrade-") as tmp:
+        scored = recalc(submission, Path(tmp) / "grades", scorer.image)
+        passed, _ = scorer.compare(episode["golden"], scored, episode["instruction_type"],
+                                        episode["target"]["answer_position"])
+    if passed is not event["passed"]:
+        raise ValueError("The original RSE grade could not be reproduced")
+    fields = {key: value for key, value in raw.items() if key != "task"}
+    row = native_adapter.records.decode({**fields, "messages": raw["messages"][1:]}, task=task)
+    graded, = benchmark.grade((row,))
+    if graded.metrics != raw["metrics"]:
+        raise ValueError("The archived RSE score does not match its regraded task")
+    return graded, receipt["tools"], event, calls
+
+
 class RSEWorkbookSourcePrefix:
     """Reuse an authenticated first episode and let ACE reach its next workbook."""
 

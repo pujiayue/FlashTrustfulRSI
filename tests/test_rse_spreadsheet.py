@@ -5,6 +5,49 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
+
+
+class WorkbookFindingRetryTests(unittest.TestCase):
+    def test_only_missing_change_field_can_retry_with_no_tools(self):
+        from trustrsi.integrations.flashrsi.rse_editor import _MissingFindingField
+
+        finding = {'target': 'cells.md', 'task_ids': ['q1'], 'rationale': 'The formula was copied.'}
+        prompt = (
+            '[ModularRSI: analyze]\nModule: tool_use\n'
+            'Editable module files: ["cells.md"]\n'
+            'Contrastive task evidence: [{"task_id":"q1"}]'
+        )
+        name = 'worker-000007'
+        messages = [{'role': 'user', 'content': prompt}]
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            record = run / 'invocations' / name
+            record.mkdir(parents=True)
+            (record / 'input.json').write_text(json.dumps({'editing': False, 'prompt': prompt}))
+
+            def archived(item):
+                answer = json.dumps([item])
+                (record / 'result.json').write_text(json.dumps({'document': {'native_result': {
+                    'stop_reason': 'completed', 'answer': answer,
+                }}}))
+                return [(name + '-0001', {'messages': messages}, {'choices': [
+                    {'finish_reason': 'stop', 'message': {'content': answer}},
+                ]}, 1, 1, 'request-hash')]
+
+            retry = _MissingFindingField(run, name, archived(finding))
+            call = Mock(return_value={'reply': True})
+            transport = retry.bind(call, record)
+            body = {'messages': [*messages, {'role': 'user', 'content': 'Finish'}], 'tool_choice': 'none'}
+            with self.assertRaisesRegex(ValueError, 'changed the original evidence'):
+                transport('chat', {**body, 'tools': [{'name': 'write'}]})
+            call.assert_not_called()
+            self.assertEqual(transport('chat', body), {'reply': True})
+            actual = call.call_args.args[1]
+            self.assertEqual(actual['messages'][:1], messages)
+            self.assertIn('required change field', actual['messages'][-1]['content'])
+            with self.assertRaisesRegex(ValueError, 'missing only its change field'):
+                _MissingFindingField(run, name, archived({**finding, 'task_ids': ['unseen']}))
 
 NATIVE_AVAILABLE = find_spec('flashrsi') is not None
 if NATIVE_AVAILABLE:
