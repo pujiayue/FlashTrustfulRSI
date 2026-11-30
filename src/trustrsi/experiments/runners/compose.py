@@ -310,7 +310,8 @@ async def execute(args):
                     provider=responses_provider or wire, artifact_dir=directory/'invocations', upstream=upstream, role=role_slug,
                     prefix=replay, first_call=target_tail)
             else:
-                replay = prefix if role=='source' and environment_prefix is None else None
+                replay = (getattr(environment_prefix, 'miniagent_prefix', None) if environment_prefix else prefix
+                          ) if role == 'source' else None
                 audit_tail = (resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('swe_mini_audit_tail')) if resume_plan else None
                 if audit_tail and audit_tail.role == role:

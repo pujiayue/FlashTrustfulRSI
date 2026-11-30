@@ -88,6 +88,40 @@ class RSESpreadsheetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No recorded read-only"):
             learning_view("Submitted", [failed, edit, later])
 
+    def test_missing_delivery_reuses_matching_context_and_submits_through_the_named_tool(self):
+        from trustrsi.integrations.flashrsi.rse_delivery import _DeliveryTail
+
+        tools = [{"type": "function", "function": {"name": name}} for name in ("workbook_read", "workbook_submit")]
+        common = {"model": "deepseek-flash", "max_tokens": 64, "stream": False, "thinking": {"type": "disabled"}}
+        archived = {**common, "messages": [], "tools": tools, "tool_choice": "auto"}
+        messages = [{"role": "tool", "tool_call_id": "read", "content": "sealed observation"}]
+        clipped = {**common, "messages": messages, "tool_choice": "none"}
+        calls = [("first", archived, {"id": "original"}, 0, 0, "sealed"),
+                 ("deadline", clipped, {}, 0, 0, "old"), ("fallback", clipped, {}, 0, 0, "old")]
+        seen = []
+
+        def invoke(protocol, body, request_id):
+            seen.append((protocol, body, request_id))
+            return {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
+                {"function": {"name": "workbook_submit", "arguments": "{}"}},
+            ]}}]}
+
+        tail = _DeliveryTail({}, calls, 64)
+        out = self.root / "source-000001"
+        out.mkdir()
+        replay = tail.bind(invoke, out)
+        self.assertEqual(replay("chat", archived, "source-000001-0001"), {"id": "original"})
+        with self.assertRaisesRegex(ValueError, "changed the archived workbook context"):
+            replay("chat", archived, "source-000001-0002")
+        self.assertFalse(seen)
+        actual = {**archived, "messages": messages}
+        replay("chat", actual, "source-000001-0002")
+        (protocol, request, call), = seen
+        self.assertEqual((protocol, call), ("chat", "source-000001-0002"))
+        self.assertEqual(request["messages"][:-1], messages)
+        self.assertEqual(request["tools"], tools[1:])
+        self.assertEqual(request["tool_choice"]["function"]["name"], "workbook_submit")
+
     def test_feedback_variants_keep_case_identity_and_only_touch_the_learning_view(self):
         from trustrsi.protocols.studies.noise import ace_evidence_section, change_feedback_records
 

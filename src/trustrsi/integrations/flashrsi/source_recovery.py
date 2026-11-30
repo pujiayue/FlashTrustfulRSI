@@ -63,6 +63,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("rse_workbook_delivery_prefix") is True:
+        from .rse_delivery import RSEWorkbookDeliveryPrefix
+
+        return RSEWorkbookDeliveryPrefix(binding, recipe, image, upstream)
     if binding.get("spreadsheet_editor_prefix") is True:
         from .spreadsheetbench2_receipts import SpreadsheetEditorPrefix
 
