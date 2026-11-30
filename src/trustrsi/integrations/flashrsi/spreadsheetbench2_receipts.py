@@ -92,6 +92,13 @@ _PI_WORKDIR_LISTING = re.compile(
     r"(?m)^(d[rwx-]{9}\s+\d+\s+nobody\s+nogroup\s+\d+)\s+"
     r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+(\.{1,2})$"
 )
+_HERMES_PROFILE_CHECKOUT = re.compile(r"/tmp/checkout-[a-z0-9_]{8}(?=/profiles/<name>/)")
+_HERMES_SESSION_DATE = re.compile(
+    r"(?m)^(Conversation started: )[A-Z][a-z]+, [A-Z][a-z]+ \d{1,2}, \d{4}(?= \(UTC, UTC\+00:00\)$)"
+)
+_HERMES_RUNTIME_PATHS = re.compile(
+    r"(/tmp/flashrsi-hermes(?:-shell)?-)[a-z0-9_]{8}(?=/(?:work|scratch)\b)"
+)
 
 
 def _workbook_request_values(request, harness):
@@ -128,6 +135,10 @@ def _workbook_request_values(request, harness):
         elif isinstance(content, str) and role == "system" and harness == "pi":
             content = _PI_CHECKOUT.sub(r"\1<pi checkout>", content)
             content = _PI_CWD.sub(r"\1<pi workdir>", content)
+        elif isinstance(content, str) and role == "system" and harness == "hermes":
+            content = _HERMES_PROFILE_CHECKOUT.sub("<hermes checkout>", content)
+            content = _HERMES_SESSION_DATE.sub(r"\1<session date>", content)
+            content = _HERMES_RUNTIME_PATHS.sub(r"\1<run>", content)
         if pi_paths and role == "assistant":
             message = _relocate_arguments(message, pi_paths)
         messages.append({**message, "content": content} if "content" in message else message)
@@ -389,12 +400,13 @@ def reconcile_spreadsheet_audit(run):
     (audit,) = manifest["audits"]
     (config,) = manifest["environments"]
     state = _read(run / "status.json")
+    profile = manifest["algorithm"]["name"], manifest["harness"]
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
-            or manifest["harness"] not in {"opencode", "pi"} or manifest["algorithm"]["name"] != "gepa"
+            or profile not in {("gepa", "opencode"), ("gepa", "pi"), ("evoprompt", "hermes")}
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or state["status"] != "failed"
             or config["name"] != "spreadsheetbench2-native-runtime"):
-        raise ValueError("Expected a terminal native Spreadsheet GEPA development audit")
+        raise ValueError("Expected a supported native Spreadsheet development audit")
     name = audit["name"]
     (task,) = manifest["input_membership"][name]
     if task in {i for role in manifest["input_membership"]["source"].values() for i in role}:

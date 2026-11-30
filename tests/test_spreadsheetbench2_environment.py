@@ -7,10 +7,27 @@ import unittest
 from zipfile import ZipFile
 
 from trustrsi.integrations.flashrsi.spreadsheetbench2 import WorkbookTools
-from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import SpreadsheetAuditTail
+from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import SpreadsheetAuditTail, _workbook_request_values
 
 
 class SpreadsheetContinuationTests(unittest.TestCase):
+    def test_hermes_replay_preserves_task_and_localizes_runtime_metadata(self):
+        def request(root, other, date="Sunday, November 29, 2026", run="abcdefgh"):
+            return {"messages": [
+                {"role": "system", "content": (
+                    f"Use {root}/profiles/<name>/. Keep {other}.\n"
+                    f"Conversation started: {date} (UTC, UTC+00:00)\n"
+                    f"Working directory: /tmp/flashrsi-hermes-{run}/work\n"
+                    f"Scratch directory: /tmp/flashrsi-hermes-shell-{run}/scratch"
+                )},
+                {"role": "user", "content": "The same workbook task."},
+            ]}
+        one, two = "/tmp/checkout-abcd1234", "/tmp/checkout-efgh5678"
+        original = _workbook_request_values(request(one, "the rule"), "hermes")
+        next_day = request(two, "the rule", "Monday, November 30, 2026", "ijklmnop")
+        self.assertEqual(original, _workbook_request_values(next_day, "hermes"))
+        self.assertNotEqual(original, _workbook_request_values(request(two, "another rule"), "hermes"))
+
     def test_resume_only_after_matching_each_settled_request(self):
         with TemporaryDirectory() as root:
             directory = Path(root)
