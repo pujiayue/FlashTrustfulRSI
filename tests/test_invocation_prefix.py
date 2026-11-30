@@ -14,7 +14,7 @@ from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.worker_reply import _prefaced_json_review, _trailing_review_comma
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
-from trustrsi.integrations.flashrsi.openclaw_recovery import _last_tool_messages
+from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
@@ -57,6 +57,18 @@ class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_deadline_requires_a_single_tool_and_records_missing_output(self):
+        command = {"id": "call", "function": {"name": "exec", "arguments": '{"command":"example"}'}}
+        answer = {"choices": [{"finish_reason": "tool_calls",
+                               "message": {"content": None, "tool_calls": [command]}}]}
+        call, observation = _deadline_tool_messages(answer)
+        self.assertEqual(call["tool_calls"], [command])
+        self.assertEqual(observation["tool_call_id"], "call")
+        self.assertIn("No tool result was recorded", observation["content"])
+        answer["choices"][0]["message"]["tool_calls"].append(command)
+        with self.assertRaisesRegex(ValueError, "one recorded"):
+            _deadline_tool_messages(answer)
+
     def test_openclaw_rebuilds_only_matching_terminal_tool_observations(self):
         args = {"path": "example.txt"}
         call = {"id": "r1", "type": "function", "function": {"name": "read", "arguments": json.dumps(args)}}

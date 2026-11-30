@@ -28,18 +28,22 @@ def _require(condition, description):
 class LiveMathSourceJudges:
     """Replay the sealed host scores that precede a stopped source sample."""
 
-    def __init__(self, run):
+    def __init__(self, run, previous=None):
         from flashrsi.benchmarks.livemathbench._label import extract_judge_label
 
         directory = run / "environment-livemathbench"
         files = sorted(directory.glob("*.json"))
         records = [_read(path) for path in files]
-        expected_ids = ["livemath-000001-000", "livemath-000001-001", "livemath-000002-000"]
+        final_sequence = 5 if previous else 2
+        expected_ids = [f"livemath-{episode:06d}-{sample:03d}"
+                        for episode in range(1, final_sequence + 1)
+                        for sample in range(2 if episode < final_sequence else 1)]
         calls = [call for record in records for call in record["judge_calls"]]
-        receipts = tuple(settled(run, "judge", _CHAT))
+        self.local = tuple(settled(run, "judge", _CHAT))
+        receipts = (*previous.pending, *self.local) if previous else self.local
         _require(
-            [path.name for path in files] == ["000001.json", "000002.json"]
-            and [record["status"] for record in records] == ["completed", "failed"]
+            [path.name for path in files] == [f"{i:06d}.json" for i in range(1, final_sequence + 1)]
+            and [record["status"] for record in records] == ["completed"] * (final_sequence - 1) + ["failed"]
             and [row[0] for row in receipts] == [call["id"] for call in calls] == expected_ids,
             "Unexpected LiveMathBench source judge boundary",
         )

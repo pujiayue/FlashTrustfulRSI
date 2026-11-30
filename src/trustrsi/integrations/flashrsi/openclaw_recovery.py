@@ -62,6 +62,20 @@ def _last_tool_messages(document, answer, iteration):
     ]
 
 
+def _deadline_tool_messages(answer):
+    choice, = answer["choices"]
+    assistant = choice["message"]
+    calls = assistant.get("tool_calls") or ()
+    if (choice["finish_reason"] != "tool_calls" or len(calls) != 1
+            or calls[0]["function"]["name"] != "exec"):
+        raise ValueError("The deadline must follow one recorded OpenClaw tool request")
+    return [
+        {"role": "assistant", "content": assistant.get("content"), "tool_calls": calls},
+        {"role": "tool", "tool_call_id": calls[0]["id"],
+         "content": "No tool result was recorded. The containing sandbox reached its wall-clock deadline."},
+    ]
+
+
 class OpenClawTurnFinalizer:
     """Reuse the full source context and request only the missing final answer."""
 
@@ -75,14 +89,20 @@ class OpenClawTurnFinalizer:
         max_turns = _COMBINATIONS.get((source, old["algorithm"]["name"]))
         stop = _read(run / "status.json")
         previous_binding = old.get("first_source_call")
+        deadline = binding.get("observed_deadline_call")
         folders = sorted((run / "invocations").iterdir())
         if not folders:
             raise ValueError("The original OpenClaw run has no recorded invocation")
         self.invocation = folders[-1].name
         folder = folders[-1]
         prior_llm = old["worker"]["type"] == "llm"
+        allowed = {"directory", "manifest_sha256", "openclaw_turn_limit"}
+        limit_error = f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
+        if deadline is not None:
+            allowed.add("observed_deadline_call")
+            limit_error = "Container runtime deadline exceeded"
         if (
-            set(binding) != {"directory", "manifest_sha256", "openclaw_turn_limit"}
+            set(binding) != allowed
             or digest(manifest) != binding["manifest_sha256"]
             or max_turns is None or old["harness"] != "openclaw"
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
@@ -93,25 +113,42 @@ class OpenClawTurnFinalizer:
             or [p.name for p in folders] != [f"source-{i:06d}" for i in range(1, len(folders) + 1)]
             or (previous_binding is not None and (not prior_llm or not previous_binding.get("openclaw_turn_limit")))
             or stop["status"] != "failed"
-            or stop["error"] != f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
+            or stop["error"] != limit_error
             or any(old.get(key) != value for key, value in recipe.items() if key != "first_source_call")
         ):
-            raise ValueError("Expected the unchanged OpenClaw development recipe stopped at its first rollout")
-        self.inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
-        doc = result["document"]
+            raise ValueError("Expected the unchanged OpenClaw development recipe stopped at its recorded limit")
+        self.inputs = _read(folder / "input.json")
         receipts = tuple(settled(run, "chat", _CHAT))
         calls = [row for row in receipts if row[0].startswith(self.invocation + "-")]
         if (
-            signature(self.inputs) != result["input_sha256"]
-            or process["returncode"] or process["wire_errors"] or process["inference_calls"] != max_turns
-            or doc["status"] != "error" or doc["error_message"] != f"OpenClaw reached max_iterations={max_turns}"
-            or doc["messages"][-1].get("type") != "agent_end" or doc["messages"][-1].get("iterations") != max_turns
-            or [row[0] for row in calls] != [f"{self.invocation}-{i:04d}" for i in range(1, max_turns + 1)]
+            not calls
+            or [row[0] for row in calls] != [f"{self.invocation}-{i:04d}" for i in range(1, len(calls) + 1)]
             or any(row[2]["choices"][0]["finish_reason"] != "tool_calls" for row in calls)
         ):
-            raise ValueError("Expected all settled OpenClaw calls preceding the turn limit")
+            raise ValueError("Expected contiguous settled OpenClaw calls preceding the interruption")
         _, last, answer, *_ = calls[-1]
-        messages = [*last["messages"], *_last_tool_messages(doc, answer, max_turns - 1),
+        if deadline is None:
+            process, result = (_read(folder / file) for file in ("process.json", "result.json"))
+            doc = result["document"]
+            if (
+                signature(self.inputs) != result["input_sha256"] or len(calls) != max_turns
+                or process["returncode"] or process["wire_errors"] or process["inference_calls"] != max_turns
+                or doc["status"] != "error" or doc["error_message"] != f"OpenClaw reached max_iterations={max_turns}"
+                or doc["messages"][-1].get("type") != "agent_end" or doc["messages"][-1].get("iterations") != max_turns
+            ):
+                raise ValueError("Expected the sealed native OpenClaw turn-limit transcript")
+            tool_messages = _last_tool_messages(doc, answer, max_turns - 1)
+            termination = {"native_result_sha256": digest(folder / "result.json")}
+        else:
+            if (source != "livemathbench" or not previous_binding or deadline != calls[-1][0]
+                    or len(calls) >= max_turns or self.inputs.get("editing")
+                    or any((folder / path).exists() for path in ("process.json", "result.json"))):
+                raise ValueError("Expected the isolated LiveMathBench deadline without a recorded tool result")
+            tool_messages = _deadline_tool_messages(answer)
+            termination = {"deadline_status_sha256": digest(run / "status.json"),
+                           "deadline_input_sha256": digest(folder / "input.json"),
+                           "tool_result_observed": False}
+        messages = [*last["messages"], *tool_messages,
                     {"role": "user", "content": _PROMPTS[source]}]
         self.final = {**last, "messages": messages, "tool_choice": "none"}
         ledger = ledger_status(run / "provider-chat")
@@ -120,19 +157,9 @@ class OpenClawTurnFinalizer:
         self.input_tokens = ledger["accounted_input"]
         self.output_tokens = ledger["accounted_output"]
         self.first = calls[0][1]
-        self.seal = {"source": str(run), "native_result_sha256": digest(folder / "result.json"),
+        self.seal = {"source": str(run), **termination,
                      "archived_requests": [{"call_id": row[0], "sha256": row[5]} for row in calls]}
-        self.source_judges = None
-        if source == "livemathbench":
-            from .livemath_receipts import LiveMathSourceJudges
-
-            if old["environments"] != [{"name": "livemathbench-native-runtime"}] or previous_binding:
-                raise ValueError("Expected an original LiveMathBench source with a separate judge")
-            self.source_judges = LiveMathSourceJudges(run)
-            self.seal["archived_judges"] = [{"call_id": row[0], "sha256": row[5]}
-                                             for row in self.source_judges.pending]
-        self.spent = settled_spend(run, self.request_count + len(self.seal.get("archived_judges", ())))
-        self.first_missing = f"{self.invocation}-{max_turns + 1:04d}"
+        self.first_missing = f"{self.invocation}-{len(calls) + 1:04d}"
         self.used = False
         self.prior = None
         previous = None
@@ -143,6 +170,16 @@ class OpenClawTurnFinalizer:
             )
             if previous.invocation >= self.invocation:
                 raise ValueError("OpenClaw did not reach a later native source episode")
+        self.source_judges = None
+        if source == "livemathbench":
+            from .livemath_receipts import LiveMathSourceJudges
+
+            if old["environments"] != [{"name": "livemathbench-native-runtime"}] or bool(previous) != (deadline is not None):
+                raise ValueError("Expected an original LiveMathBench source with a separate judge")
+            self.source_judges = LiveMathSourceJudges(run, previous.source_judges if previous else None)
+            self.seal["archived_judges"] = [{"call_id": row[0], "sha256": row[5]} for row in self.source_judges.local]
+        self.spent = settled_spend(run, self.request_count + len(self.seal.get("archived_judges", ())))
+        if previous:
             self.request_count += previous.request_count
             self.spent += previous.spent
             self.input_tokens += previous.input_tokens
