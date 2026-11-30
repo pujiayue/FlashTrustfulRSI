@@ -209,6 +209,11 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .alfworld_source import ALFWorldSkillPathPrefix
 
         return ALFWorldSkillPathPrefix(binding, recipe, image, upstream)
+    if (recipe["source"]["name"] == "alfworld"
+            and binding.get("worker_reply_repair", {}).get("rule") == "missing_analysis_list_opening"):
+        from .alfworld_source import ALFWorldAnalysisPrefix
+
+        return ALFWorldAnalysisPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_source_prefix") is True:
         from .workbench_source import WorkBenchSourcePrefix
 

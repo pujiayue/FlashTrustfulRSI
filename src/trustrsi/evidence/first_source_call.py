@@ -86,6 +86,7 @@ class FirstSourceCall:
 
     hermes_math_limit = False
     pi_math_limit = False
+    sealed_math_tail = False
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
@@ -95,6 +96,16 @@ class FirstSourceCall:
         limit = recipe["target"].get("process_cpu_seconds")
         self.hermes_math_limit = binding.get("hermes_math_limit") is True
         self.pi_math_limit = binding.get("pi_math_limit") is True
+        self.sealed_math_tail = binding.get("sealed_math_tail") is True
+        math_turns = None
+        if self.sealed_math_tail:
+            math_turns = {("darwinx", "hermes"): 10, ("evo_harness", "openclaw"): 5}.get(
+                (old["algorithm"]["name"], old["harness"])
+            )
+            if (set(binding) != {"directory", "manifest_sha256", "sealed_math_tail"} or math_turns is None
+                    or old["source"]["name"] != "aime" or old["scope"] != "development_only"
+                    or old["formal_data_used"] or old.get("first_source_call")):
+                raise ValueError("Expected a sealed development AIME calculation")
         old_target = {k: v for k, v in recipe["target"].items() if k != "process_cpu_seconds"}
         if self.hermes_math_limit and (
             set(binding) != {"directory", "manifest_sha256", "hermes_math_limit"}
@@ -222,13 +233,15 @@ class FirstSourceCall:
                                  "provider_response_sha256": sha256(a.encode()).hexdigest()}))
         if not self.replies:
             raise ValueError("Missing settled tool requests for the interrupted invocation")
+        if self.sealed_math_tail:
+            self._verify_math_transcript(math_turns)
         if self.hermes_math_limit and (self.prior is not None or len(self.replies) != 12):
             raise ValueError("The interrupted Hermes calculation must preserve its 12 settled requests")
         if self.pi_math_limit and (self.prior is not None or len(self.replies) != 16):
             raise ValueError("The interrupted Pi calculation must preserve its 16 settled requests")
         self.request_count = len(rows)
         self.spent = settled_spend(self.source, self.request_count) if (
-            self.prior or self.hermes_math_limit or self.pi_math_limit
+            self.prior or self.hermes_math_limit or self.pi_math_limit or self.sealed_math_tail
         ) else 0
 
     @property
@@ -256,7 +269,7 @@ class FirstSourceCall:
             config["max_turns"] = 32
         if {**payload, "config": config} != self.input:
             raise ValueError("Source invocation differs from the original")
-        if self.hermes_math_limit or self.pi_math_limit:
+        if self.hermes_math_limit or self.pi_math_limit or self.sealed_math_tail:
             return self._bind_sealed_math_answer(out, invoke)
 
         def chat(protocol, body, request_id=None):
@@ -283,6 +296,29 @@ class FirstSourceCall:
 
         return chat
 
+    def _verify_math_transcript(self, expected_turns):
+        # Each next request must contain the previous calculation and its returned observation.
+        if self.prior is not None or len(self.replies) != expected_turns:
+            raise ValueError("The original arithmetic session has an unexpected request count")
+        tool_name = {"hermes": "terminal", "openclaw": "exec"}[self.harness]
+        for index, (_, request, response, _) in enumerate(self.replies):
+            (tool,) = response["choices"][0]["message"]["tool_calls"]
+            args = json.loads(tool["function"]["arguments"])
+            command = args.get("command")
+            if (tool["function"]["name"] != tool_name or not isinstance(command, str)
+                    or not re.match(
+                        r"^(?:(?:timeout (?:20|30) |cd /tmp && timeout 500 )?python3? +|cat *> */tmp/fast\.py +)",
+                        command,
+                    )
+                    or re.search(r"(?i)https?://|/etc/|/proc/|/sys/|/home/|/new_disk|subprocess|socket|bearer|api_key", command)):
+                raise ValueError("Expected only the sealed arithmetic tool request")
+            if index + 1 == len(self.replies):
+                continue
+            following = self.replies[index + 1][1]["messages"]
+            tool_result = [row for row in following if row.get("role") == "tool" and row.get("tool_call_id") == tool["id"]]
+            if (len(tool_result) != 1 or any(row not in following for row in request["messages"][1:])):
+                raise ValueError("The previous arithmetic observation is missing from the sealed next turn")
+
     def _bind_sealed_math_answer(self, out, invoke):
         first = self.replies[0][1]
         last = self.replies[-1][1]
@@ -292,11 +328,16 @@ class FirstSourceCall:
 
             expected = normalize_pi_request(first)
             normalize = normalize_pi_request
-        else:
+        elif self.harness == "hermes":
             expected = hermes_request(first)
 
             def normalize(request):
                 return hermes_request(_pin_hermes_start(request, first))
+        else:
+            expected = first
+
+            def normalize(request):
+                return request
 
         def finish(protocol, body, request_id=None):
             actual = {"stream": False, "thinking": {"type": "disabled"}, **body}

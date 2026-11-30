@@ -1,4 +1,4 @@
-"""Verify sealed ALFWorld games before correcting a SkillOpt candidate path."""
+"""Verify sealed ALFWorld games before continuing the native optimizer."""
 
 from collections import deque
 from contextlib import closing
@@ -29,19 +29,19 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-class ALFWorldSkillPathPrefix(InvocationPrefix):
+class _ALFWorldReplay(InvocationPrefix):
     auxiliary = ()
 
-    def __init__(self, binding, recipe, image, upstream):
+    def __init__(self, binding, recipe, image, upstream, *, algorithm, harness, correction):
         run = self.run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         m = _read(manifest)
         config, = m["environments"]
         if (digest(manifest) != binding["manifest_sha256"]
-                or (m["source"]["name"], m["algorithm"]["name"], m["harness"]) != ("alfworld", "skillopt", "pi")
+                or (m["source"]["name"], m["algorithm"]["name"], m["harness"]) != ("alfworld", algorithm, harness)
                 or config["name"] != "alfworld-native-runtime"
-                or set(binding) != {"directory", "manifest_sha256", "repair_skill_path"}):
-            raise ValueError("Expected a sealed ALFWorld SkillOpt path rejection on Pi")
+                or set(binding) != {"directory", "manifest_sha256", correction}):
+            raise ValueError("Expected an authorized correction to a sealed ALFWorld run")
         self.benchmark = create_benchmark(recipe["source"])
         splits = self.benchmark.load()
         self.tasks = {t.task_id: t for name in ("train", "dev") for t in splits[name]}
@@ -61,7 +61,7 @@ class ALFWorldSkillPathPrefix(InvocationPrefix):
     def confirm_paid_invocation(self, directory, process, count):
         invocations = {f"{directory.name}-{i:04d}" for i in range(1, count + 1)}
         if not invocations or not invocations <= self.calls or process["returncode"] or (
-                process["inference_calls"] != count or process["wire_errors"]):
+                process["inference_calls"] != count or process.get("wire_errors")):
             raise ValueError("Invalid official request order for ALFWorld source invocation")
         trace, row = self.archived.popleft()
         task = self.tasks[row["task"]["task_id"]]
@@ -135,6 +135,25 @@ class ALFWorldSkillPathPrefix(InvocationPrefix):
         if self.ready:
             raise ValueError("A sealed ALFWorld game was not consumed")
         super().verify_history(directory)
-        write_json(directory / "continued-alfworld-skill-path.json", {
+        write_json(directory / self.receipt_name, {
             "source": str(self.run), "source_episodes": self.proofs, "new_model_calls_in_replay": 0,
         })
+
+
+class ALFWorldSkillPathPrefix(_ALFWorldReplay):
+    receipt_name = "continued-alfworld-skill-path.json"
+
+    def __init__(self, binding, recipe, image, upstream):
+        super().__init__(binding, recipe, image, upstream, algorithm="skillopt", harness="pi",
+                         correction="repair_skill_path")
+
+
+class ALFWorldAnalysisPrefix(_ALFWorldReplay):
+    receipt_name = "continued-alfworld-analysis.json"
+    worker_reply_rule = "missing_analysis_list_opening"
+
+    def __init__(self, binding, recipe, image, upstream):
+        if binding["worker_reply_repair"] != {"invocation": "worker-000004", "rule": self.worker_reply_rule}:
+            raise ValueError("Expected the sealed ALFWorld analysis with a missing opening bracket")
+        super().__init__(binding, recipe, image, upstream, algorithm="modular_rsi", harness="openclaw",
+                         correction="worker_reply_repair")

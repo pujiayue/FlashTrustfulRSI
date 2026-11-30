@@ -15,6 +15,22 @@ from trustrsi.integrations.flashrsi.workers import (
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    def test_missing_list_opening_preserves_one_sealed_finding(self):
+        from trustrsi.evidence.worker_reply import _missing_list_opening
+
+        finding = {"target": "task_completion_detection", "task_ids": ["dev-1"],
+                   "rationale": 'Keep the observed value "]".', "change": "Return a final answer."}
+        raw = json.dumps(finding) + "]"
+        with self.assertRaises(json.JSONDecodeError) as caught:
+            json.loads(raw)
+        rejection = str(caught.exception)
+        self.assertEqual(_missing_list_opening(raw, rejection), "[" + raw)
+        self.assertEqual(json.loads(_missing_list_opening(raw, rejection)), [finding])
+        with self.assertRaisesRegex(ValueError, "closing list bracket"):
+            _missing_list_opening(raw + "[]", rejection)
+        with self.assertRaisesRegex(ValueError, "rejection"):
+            _missing_list_opening(raw, "different error")
+
     def test_sealed_analysis_envelope_uses_only_the_original_json(self):
         from trustrsi.evidence.worker_reply import _analysis_envelope
 

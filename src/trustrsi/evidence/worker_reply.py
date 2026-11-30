@@ -49,6 +49,8 @@ class SealedWorkerReply:
             normalized = "[]"
         elif rule == "modular_repeated_empty_analysis" and marker == "[ModularRSI: analyze]":
             normalized = _repeated_empty_analysis(raw, rejection)
+        elif rule == "missing_analysis_list_opening" and marker == "[ModularRSI: analyze]":
+            normalized = _missing_list_opening(raw, rejection)
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
@@ -80,6 +82,24 @@ class SealedWorkerReply:
             "model_calls_added": 0,
         }
         return result, witness
+
+
+def _missing_list_opening(raw, rejection):
+    from trustrsi.integrations.flashrsi.workers import _has_native_fields
+
+    text = raw.strip()
+    finding, end = json.JSONDecoder().raw_decode(text)
+    if type(finding) is not dict or text[end:].strip() != "]":
+        raise ValueError("Expected one complete finding followed by its closing list bracket")
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as error:
+        if error.msg != "Extra data" or str(error) != rejection:
+            raise ValueError("Worker rejection does not match the sealed analysis") from error
+    normalized = "[" + text
+    if not _has_native_fields(normalized, list):
+        raise ValueError("Recovered finding differs from the native analysis schema")
+    return normalized
 
 
 def _identical_repeat(raw, rejection):
