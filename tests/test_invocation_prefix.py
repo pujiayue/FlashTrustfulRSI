@@ -13,7 +13,8 @@ from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, reloca
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.worker_reply import (
-    _prefaced_json_review, _prefaced_workbook_analysis, _repeated_empty_analysis, _trailing_review_comma,
+    _prefaced_json_review, _prefaced_workbook_analysis, _repeated_empty_analysis, _terminal_json_review,
+    _trailing_review_comma,
 )
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
@@ -283,6 +284,19 @@ class InvocationPrefixTests(unittest.TestCase):
                         '{"accept": false, "reason": ""}'):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 _prefaced_json_review(prefix + payload, rejection)
+
+    def test_terminal_review_preserves_the_original_decision_and_refuses_alternatives(self):
+        prose = "The tentative [finding] mentions `memory()`.\n\n- The diff invokes an undefined function."
+        rejection = "Expecting value: line 1 column 1 (char 0)"
+        verdict = '{"accept": false, "reason": "The proposed edit cannot run."}'
+        self.assertEqual(_terminal_json_review(f"{prose}\n\n{verdict}", rejection), verdict)
+        for bad in (
+            f"{prose}\n\n{verdict}\n\n{verdict}",
+            f"{prose}\n\n{verdict}\nTrailing text.",
+            f"{prose}\n\n" + '{"accept": false, "accept": true, "reason": "Conflicting."}',
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _terminal_json_review(bad, rejection)
 
     def test_prefaced_workbook_analysis_preserves_the_original_finding(self):
         intro = "The workspace is empty, so I'll base the analysis on the supplied evidence only.\n\n"

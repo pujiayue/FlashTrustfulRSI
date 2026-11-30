@@ -55,6 +55,8 @@ class SealedWorkerReply:
             normalized = _prefaced_fenced_review(raw, rejection)
         elif rule == "prefaced_json_review" and marker == "[ModularRSI: review]":
             normalized = _prefaced_json_review(raw, rejection)
+        elif rule == "terminal_json_review" and marker == "[ModularRSI: review]":
+            normalized = _terminal_json_review(raw, rejection)
         elif rule == "prefaced_workbook_analysis" and marker == "[ModularRSI: analyze]":
             normalized = _prefaced_workbook_analysis(raw, rejection)
         elif rule == "trailing_review_comma" and marker == "[ModularRSI: review]":
@@ -172,6 +174,18 @@ def _prefaced_json_review(raw, rejection):
     if not match:
         raise ValueError("Expected one native review object after its prose preface")
     return _validated_review(match[1])
+
+
+def _terminal_json_review(raw, rejection):
+    _require_review_rejection(raw, rejection)
+    prose, separator, payload = raw.strip().rpartition("\n\n")
+    if (
+        not separator or not 0 < len(prose) <= 6000
+        or re.search(r"(?m)^[ \t]*(?:\{|\[|```)", prose)
+        or "\n" in payload
+    ):
+        raise ValueError("Expected one native review object as the final paragraph")
+    return _validated_review(payload)
 
 
 def _prefaced_workbook_analysis(raw, rejection):
