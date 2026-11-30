@@ -32,7 +32,8 @@ class _AlgebraResponseArchive(CodexResponseArchive):
     @staticmethod
     def _scratch_commands(root, workspace):
         return (f"find {workspace} -maxdepth 4 -type f | head -n 100",
-                f"git -C {root} status 2>&1; git -C {workspace} status 2>&1")
+                f"git -C {root} status 2>&1; git -C {workspace} status 2>&1",
+                f"pwd; ls -la; find {workspace} -maxdepth 3 -type f -name products.py -o -name .git 2>/dev/null | head -50")
 
     @staticmethod
     def _rebase_workdir(item, current, replacement):
@@ -41,9 +42,9 @@ class _AlgebraResponseArchive(CodexResponseArchive):
             args = json.loads(raw)
             parent = str(Path(current).parent)
             commands = _AlgebraResponseArchive._scratch_commands(current, parent)
-            if args.get("workdir") == current and args.get("cmd") in commands:
-                index = commands.index(args["cmd"])
-                if raw.count(current) == index + 1 and raw.count(parent) == index + 2:
+            command = args.get("cmd")
+            if args.get("workdir") == current and command in commands:
+                if raw.count(current) == command.count(current) + 1 and raw.count(parent) == command.count(parent) + 1:
                     target = "<native workspace>" if replacement == "<native task>" else str(Path(replacement).parent)
                     return {**item, "arguments": raw.replace(current, replacement).replace(parent, target, 1)}
         return CodexResponseArchive._rebase_workdir(item, current, replacement)
@@ -54,7 +55,10 @@ class _AlgebraResponseArchive(CodexResponseArchive):
         if root and call["name"] == "exec_command":
             command = json.loads(call["arguments"])["cmd"]
             if command in _AlgebraResponseArchive._scratch_commands("<native task>", "<native workspace>"):
-                return output.replace(str(Path(root).parent) + "/", "<native workspace>/")
+                output = output.replace(str(Path(root).parent) + "/", "<native workspace>/")
+                if command.startswith("pwd; ls -la; "):
+                    output = CodexResponseArchive._normalize_scratch_listing(output, root)
+                return output
             if command == "pwd; ls -la; find . -maxdepth 3 -path '*concrete/products.py' -o -name 'products.py' | head":
                 return CodexResponseArchive._normalize_scratch_listing(output, root)
             if command == ("python -m pip download --no-deps --disable-pip-version-check "
@@ -70,6 +74,20 @@ class SweCodexOutputContinuation(CodexSourceOutputContinuation):
     binding_name = "swe_codex_output_limit"
     truncated_call = 10
     archive_type = _AlgebraResponseArchive
+
+
+class AceAlgebraCodexOutputContinuation(SweCodexOutputContinuation):
+    benchmark = "swe_bench"
+    algorithm = "ace"
+    binding_name = "swe_ace_codex_output_limit"
+    truncated_call = 8
+
+    @staticmethod
+    def after_output_limit(body):
+        return {**body, "input": [*body["input"], {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": _FINAL_INSTRUCTION}],
+        }]}
 
 
 class _SwePrefix(InvocationPrefix):
