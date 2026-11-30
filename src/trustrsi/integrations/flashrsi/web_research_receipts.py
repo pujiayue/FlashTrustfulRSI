@@ -9,7 +9,7 @@ from trustrsi.evidence.provider_receipts import text_worker_transport
 from trustrsi.integrations.flashrsi import native_adapter
 
 from .runtime.role_relay import role_relay
-from .web_research import deep_grade, wide_grade
+from .web_research import WebResearchEnvironment
 
 
 def _read(path):
@@ -84,7 +84,7 @@ async def verify_web_episode(run, benchmark, tasks, judge, index, invocation, ar
         "Archived web research episode differs from its native target or retrieval result",
     )
     wide = benchmark.name == "widesearch"
-    grader = wide_grade if wide else deep_grade
+    grader = WebResearchEnvironment.graders[benchmark.name]
     with role_relay({"judge": judge}, f"{benchmark.name}-{index}") as (roles, used, errors):
         llm = {key: roles["judge"][key] for key in ("model_name", "api_key", "base_url")}
         checked, usage = await grader(
