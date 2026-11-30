@@ -19,7 +19,7 @@ from .rse_workbooks import RSEWorkbookEnvironment
 class _RSESourceArchive:
     auxiliary = ()
 
-    def __init__(self, run, manifest, count, *, rejected=None, label="contrast"):
+    def __init__(self, run, manifest, count, *, rejected=None, labels=("contrast",)):
         self.benchmark = create_benchmark(manifest["source"])
         config, = manifest["environments"]
         self.scorer = RSEWorkbookEnvironment(SimpleNamespace(
@@ -32,20 +32,26 @@ class _RSESourceArchive:
         self.counts = {}
         self.proof = []
         self.budget_boundary = None
-        self.label = label
+        self.labels = labels
         self.requests = self._append(run, count, rejected)
 
     def _append(self, run, count, rejected):
-        traces = sorted((run / "trust/native/trajectories").glob(f"*-{self.label}.json"))[len(self.proof):]
+        directory = run / "trust/native/trajectories"
+        traces = sorted(path for label in self.labels for path in directory.glob(f"*-{label}.json"))
+        episodes = []
+        for trace in traces:
+            document = _read(trace)
+            episodes.extend((trace, document["snapshot_id"], row["task"]["task_id"])
+                            for row in document["trajectories"])
+        episodes = episodes[len(self.proof):]
         invocations = sorted((run / "invocations").glob("source-*"))
         requests = tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions",
                                  witnessed_rejection=rejected))
-        if len(traces) != count or len(invocations) != count:
+        if len(episodes) != count or len(invocations) != count:
             raise ValueError("Missing sealed workbook source episodes")
-        for trace, invocation in zip(traces, invocations, strict=True):
-            snapshot = _read(trace)["snapshot_id"]
+        for (trace, snapshot, task_id), invocation in zip(episodes, invocations, strict=True):
             row, _, event, calls = verified_rse_rollout(
-                run, trace, invocation.name, self.benchmark, self.scorer, self.tasks, snapshot, requests,
+                run, trace, invocation.name, self.benchmark, self.scorer, self.tasks, snapshot, requests, task_id=task_id,
             )
             self.pending.append((snapshot, row))
             self.counts[invocation.name] = len(calls)
@@ -179,7 +185,7 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
         prefix_keys = {"directory", "manifest_sha256", "rse_editor_prefix"}
         extension = binding.get("extension")
         if (
-            old["source"]["name"] != "rse-spreadsheetbench-verified" or method not in ("modular_rsi", "adas")
+            old["source"]["name"] != "rse-spreadsheetbench-verified" or method not in ("modular_rsi", "adas", "arbor")
             or digest(manifest) != binding["manifest_sha256"]
             or old["scope"] != "development_only" or old["formal_data_used"]
         ):
@@ -206,12 +212,22 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
             if (binding["editor_rejection"] != proposer
                     or not _read(run / "invocations" / proposer / "input.json")["prompt"].startswith("[ADAS: propose]")):
                 raise ValueError("Expected the archived ADAS proposer")
-            self.archive = _RSESourceArchive(run, old, 1, rejected=f"{proposer}-0022", label="seed")
+            self.archive = _RSESourceArchive(run, old, 1, rejected=f"{proposer}-0022", labels=("seed",))
             super().__init__(base, recipe, image, upstream, archived_source=self.archive)
             tail = self.tails[proposer]
             if tail.edits or tail.remaining != 1:
                 raise ValueError("Expected an untouched ADAS checkout at its final turn")
             tail.finish_text_only()
+        elif (method, case) == ("arbor", "openclaw") and extension is None and set(base) == prefix_keys | {"editor_rejection"}:
+            executor = "worker-000004"
+            if (binding["editor_rejection"] != executor
+                    or not _read(run / "invocations" / executor / "input.json")["prompt"].startswith("[Arbor: execute]")):
+                raise ValueError("Expected the archived Arbor executor")
+            self.archive = _RSESourceArchive(
+                run, old, 3, rejected=f"{executor}-0015", labels=("baseline-train", "baseline-dev"),
+            )
+            super().__init__(base, recipe, image, upstream, archived_source=self.archive)
+            self._compact_interrupted_edit()
         elif ((method, case) == ("modular_rsi", "miniagent") and set(base) == prefix_keys | {"editor_rejection"}
                 and binding["editor_rejection"] == editor
                 and _read(run / "invocations" / editor / "input.json")["prompt"].startswith("[ModularRSI: edit]")):
