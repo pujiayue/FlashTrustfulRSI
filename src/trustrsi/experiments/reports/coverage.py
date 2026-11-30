@@ -143,7 +143,8 @@ def grid(inventory, attempts, extra_benchmarks=()):
             'benchmark_origin':'FlashRSI' if benchmark in native else 'TrustRSI plugin',
             'status':status,
             **({'source_incompatibility': source_contract} if source_contract else {}),
-            'source_attempts':[a['batch']+'/'+a['job_id'] for a in source if a['state']['status']!='not_started'],
+            'source_attempts':[str(Path(a['batch'])/'runs'/a['job_id'])
+                               for a in source if a['state']['status']!='not_started'],
             'transfer_only_completed':sum(a['state']['status']=='completed' and a.get('online_verified',False) for a in transfer),
             'coverage_limit':'Exact frozen development recipe only; not all components or whole benchmark'})
     return cells

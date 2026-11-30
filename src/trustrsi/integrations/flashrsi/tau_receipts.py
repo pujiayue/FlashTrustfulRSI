@@ -97,11 +97,15 @@ def reconcile_tau_audit(run):
                      and manifest['algorithm']['name'] == 'ace'
                      and manifest.get('invocation_prefix', {}).get('banking_rejected_codex_tool_tail') is True
                      and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
+    openclaw_banking = (benchmark == 'tau3_banking'
+                        and (manifest['algorithm']['name'], manifest['harness']) == ('ahe', 'openclaw')
+                        and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
+    banking_tail = hermes_retry or first_banking_arm or codex_banking or openclaw_banking
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
              or (manifest["harness"] == "opencode" and benchmark == "tau3_banking")
-             or hermes_retry or first_banking_arm or codex_banking)
+             or banking_tail)
         and manifest["model"] == "deepseek-flash"
         and not manifest["runs_formal_eval"]
         and audit["benchmark"]["name"] == benchmark
@@ -109,7 +113,7 @@ def reconcile_tau_audit(run):
         and _load(run / "status.json")["status"] == "failed",
         "Expected an interrupted native τ development audit",
     )
-    if hermes_retry or first_banking_arm or codex_banking:
+    if banking_tail:
         return _reconcile_banking_audit(run, manifest, audit['name'], environment)
     if manifest["harness"] != "miniagent":
         repeats = manifest.get("audit_schedule", {}).get("repeats", 1)

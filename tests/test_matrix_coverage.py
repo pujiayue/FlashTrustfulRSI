@@ -18,6 +18,7 @@ class CoverageTests(unittest.TestCase):
         cell, = [x for x in completed if x['algorithm'] == 'darwinx' and x['harness'] == 'pi'
                  and x['benchmark'] == 'evopath-finance-subset']
         self.assertEqual(cell['status'], 'source_recipe_completed')
+        self.assertEqual(cell['source_attempts'], ['wave/runs/darwinx-pi'])
 
     def test_corrected_preflight_remains_waiting_until_its_first_online_run(self):
         inventory = {'algorithms': ['ace'], 'benchmarks': ['widesearch'], 'harnesses': ['pi']}
