@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import tarfile
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -209,13 +210,31 @@ def verify_empty_jobbench_arm(source, manifest, audit, arm, executions):
     event = row.messages[-1]
     _require(
         row.status == "finished" and row.metrics["reward"] == 0
-        and event["type"] == "HarborVerifier" and event["submitted_files"] == event["judge_calls"] == 0
+        and event["type"] == "HarborVerifier" and event["submitted_files"] == 0
+        and type(event["judge_calls"]) is int and event["judge_calls"] >= 0
         and event["rewards"]["reward"] == 0,
         "Only a witnessed empty submission is eligible for a separate development probe",
     )
+    if event["judge_calls"]:
+        verdict = Path(event["verifier_directory"]).resolve()
+        archive = (verdict.parent / "submission.tar").resolve()
+        environment = source.resolve() / "environment-jobbench"
+        _require(
+            verdict.is_relative_to(environment) and archive.is_relative_to(environment)
+            and digest(archive) == event["submission_sha256"]
+            and _read(verdict / "verification.json")["status"] == "ok"
+            and _read(verdict / "reward.json") == event["rewards"],
+            "Judged empty JobBench submission differs from the sealed verdict",
+        )
+        with tarfile.open(archive) as submission:
+            _require(
+                all(member.isdir() or (member.isfile() and member.size == 0) for member in submission),
+                "Judged empty JobBench submission contains a nonempty file or unsupported member",
+            )
     return {
         "scope": "development_submission_probe", "original_evidence": str(witness),
         "original_sha256": arm["sha256"], "original_reward": 0, "original_submitted_files": 0,
+        "original_judge_calls": event["judge_calls"],
         "role": original.role, "repetition": original.repetition, "snapshot_id": original.snapshot_id,
     }
 

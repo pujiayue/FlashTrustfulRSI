@@ -66,6 +66,25 @@ class JobBenchRubricReplayTests(unittest.TestCase):
                 verify_empty_jobbench_arm(source, manifest, audit, arm, [execution])
             self.assertEqual(path.read_text(), "[]")
 
+            verdict = source / "environment-jobbench/session/judge"
+            verdict.mkdir(parents=True)
+            (verdict / "verification.json").write_text('{"status":"ok"}')
+            (verdict / "reward.json").write_text('{"reward":0}')
+            archive = verdict.parent / "submission.tar"
+            with tarfile.open(archive, "w") as submission:
+                submission.addfile(tarfile.TarInfo("empty.txt"))
+            event.update(submitted_files=0, judge_calls=21, verifier_directory=str(verdict),
+                         submission_sha256=digest(archive))
+            result = verify_empty_jobbench_arm(source, manifest, audit, arm, [execution])
+            self.assertEqual(result["original_judge_calls"], 21)
+            with tarfile.open(archive, "w") as submission:
+                file = tarfile.TarInfo("deliverable.txt")
+                file.size = 1
+                submission.addfile(file, io.BytesIO(b"a"))
+            event["submission_sha256"] = digest(archive)
+            with self.assertRaisesRegex(ValueError, "contains a nonempty file"):
+                verify_empty_jobbench_arm(source, manifest, audit, arm, [execution])
+
     def test_replay_matches_native_requests_before_using_replies(self):
         body = {"model": "deepseek-flash", "messages": [{"role": "user", "content": "Score this memo."}]}
         archived = {"stream": False, "thinking": {"type": "disabled"}, **body}
