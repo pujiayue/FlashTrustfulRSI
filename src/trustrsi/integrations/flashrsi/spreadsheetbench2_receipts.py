@@ -607,14 +607,16 @@ def _matching_calls(rows, invocation, count, *, carried=()):
     return calls
 
 
-def verify_workbook_observations(workbook, observations):
-    """Reproduce the recorded edits and responses on a scratch workbook."""
+def verify_workbook_observations(workbook, observations, *, legacy_operation_hint=False):
+    """Reproduce recorded tool responses and report whether a cell changed."""
     with TemporaryDirectory(prefix="trustrsi-sheet-observations-") as directory:
         tools = WorkbookTools(workbook, Path(directory) / "discarded.xlsx", {})
         for ordinal, row in enumerate(observations, 1):
             name, arguments = row["name"], row["arguments"]
             actual = tools.call({"name": name, "arguments": arguments})
             expected = row["result"]
+            if legacy_operation_hint and "remaining_read_or_edit_operations" not in expected:
+                actual.pop("remaining_read_or_edit_operations", None)
             if name == "workbook_read" and "cells" in actual and "cells" in expected:
                 actual, expected = (
                     {**result, "cells": {
@@ -624,6 +626,7 @@ def verify_workbook_observations(workbook, observations):
                 )
             if actual != expected:
                 raise ValueError(f"Workbook tool observation changed at call {ordinal}: {name}")
+        return tools.edited
 
 
 class SpreadsheetAuditTail:
