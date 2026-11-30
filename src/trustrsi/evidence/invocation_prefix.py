@@ -362,6 +362,8 @@ class InvocationPrefix:
             raise ValueError("Unconsumed source execution receipts")
         original = self.history / "trust/events.json"
         received = json.loads(original.read_bytes())
+        if getattr(self, "history_event_count", None) is not None:
+            received = received[:self.history_event_count]
         current = json.loads((trust / "events.json").read_bytes())
         if not received or current[: len(received)] != received:
             raise ValueError("Native history diverged from the recorded source events")

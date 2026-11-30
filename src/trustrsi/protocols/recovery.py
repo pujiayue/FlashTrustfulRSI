@@ -108,6 +108,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
+            discarded = index.get('discarded')
         if index.get('reconciler') == 'spreadsheet-codex-budget':
             from trustrsi.integrations.flashrsi.spreadsheet_codex_audit import reconcile_spreadsheet_codex_audit
 
@@ -172,7 +173,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
             discarded = index['discarded']
-        elif index.get('discarded'):
+        elif discarded is None and index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
             else:

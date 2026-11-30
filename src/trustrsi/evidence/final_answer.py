@@ -11,9 +11,9 @@ from trustrsi.provider import write_json
 
 
 class SourceBudgetTail:
-    """Rebuild the stateless source conversation and resume its first unbilled turn."""
+    """Restore settled source turns before the first unbilled request."""
 
-    def __init__(self, run, invocation, count):
+    def __init__(self, run, invocation, count, *, environment=None, live_invocation=None):
         from .editor_tail import _unbilled_native_request
         from .provider_receipts import settled
 
@@ -22,7 +22,7 @@ class SourceBudgetTail:
         replies = [(name, request, reply, checksum) for name, request, reply, _, _, checksum in
                    settled(run, "chat", "https://api.deepseek.com/chat/completions")
                    if name.startswith(invocation.name + "-")]
-        if (not replies or len(replies) != count or original["editing"] or original.get("environment") is not None
+        if (not replies or len(replies) != count or original["editing"] or original.get("environment") != environment
                 or [r[0] for r in replies] != [f"{invocation.name}-{i:04d}" for i in range(1, count + 1)]
                 or document["native_result"]["turns"] != count + 1):
             raise ValueError("Expected a stateless terminal MiniAgent source budget stop")
@@ -30,6 +30,7 @@ class SourceBudgetTail:
         choice, = response["choices"]
         self.request = _unbilled_native_request(document, request, choice)
         self.remaining = original["config"]["max_turns"]
+        self.live_invocation = live_invocation or invocation.name
         self.replies = replies
         self.index = 0
         self.resumed = False
@@ -44,12 +45,14 @@ class SourceBudgetTail:
                 return invoke(protocol, body, request_id=request_id)
             current = {"stream": False, "thinking": {"type": "disabled"}, **body}
             if self.index < len(self.replies):
-                identifier, expected, reply, _ = self.replies[self.index]
-                if protocol != "chat" or request_id != identifier or not self.matches_request(current, expected):
+                _, expected, reply, _ = self.replies[self.index]
+                live_id = f"{self.live_invocation}-{self.index + 1:04d}"
+                if protocol != "chat" or request_id != live_id or not self.matches_request(current, expected):
                     raise ValueError("Native source call differs from its sealed replay")
                 self.index += 1
                 return reply
-            if protocol != "chat" or not self.matches_request(current, self.request):
+            live_id = f"{self.live_invocation}-{len(self.replies) + 1:04d}"
+            if protocol != "chat" or request_id != live_id or not self.matches_request(current, self.request):
                 raise ValueError("Native source continuation changed the unbilled request")
             self.resumed = True
             write_json(out / "continued-source-budget.json", self.witness(request_id))

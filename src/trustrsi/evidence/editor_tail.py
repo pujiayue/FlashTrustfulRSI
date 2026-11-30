@@ -486,6 +486,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     for row in ledger["calls"]:
         calls.setdefault(row["call_id"].rsplit("-", 1)[0], []).append(row["state"])
     auxiliary = archived_source.extend(run, recipe, calls, extension) if archived_source is not None else ()
+    source_boundary = getattr(archived_source, "budget_boundary", None)
     background = extension.get('claude_background_notice')
     if background:
         from .claude_source import ClaudeBackgroundTail, source_messages
@@ -503,6 +504,10 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     original_names = set(prefix.pending)
     for p in sorted((run / "invocations").iterdir()):
         if archived_source is not None and p.name.startswith("source-"):
+            continue
+        if source_boundary is not None and p.name == source_boundary.unbilled_worker:
+            if p.name in calls or p.name in prefix.pending:
+                raise ValueError("The unbilled worker overlaps a paid invocation")
             continue
         if source_stop and p.name == extension.get("unbilled_worker"):
             result = p / "result.json"
@@ -711,7 +716,9 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     if (
         calls
         or inherited != original_names
-        or len(prefix.tails) != (0 if duplicate_reply or review or extension.get("incomplete_target") else 1)
+        or len(prefix.tails) != (
+            0 if duplicate_reply or review or extension.get("incomplete_target") or source_boundary else 1
+        )
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")
     if hasattr(prefix, 'usage'):

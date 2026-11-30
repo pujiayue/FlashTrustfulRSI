@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from trustrsi.core.results import EvidenceRef
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
+from trustrsi.evidence.provider_receipts import settled, verified_http_interruption, verified_invalid_chat_reply
 from trustrsi.provider import write_json
 from trustrsi.evidence.store import ArtifactStore
 
@@ -430,8 +430,9 @@ class SpreadsheetAuditTail:
 
 
 def reconcile_spreadsheet_audit(run):
-    """Return sealed completed arms and only the unsettled budget-stopped arm."""
+    """Return sealed completed arms and the next arm interrupted by a checked limit."""
     from trustrsi.core.types import AuditSchedule
+    from trustrsi.deepseek_debug import ledger_status
     from trustrsi.integrations.flashrsi import create_benchmark
     from trustrsi.protocols.frozen import execution_plan
 
@@ -445,7 +446,7 @@ def reconcile_spreadsheet_audit(run):
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
             or profile not in {
                 ("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("gepa", "openclaw"),
-                ("evoprompt", "hermes"), ("evoprompt", "opencode"),
+                ("evoprompt", "hermes"), ("evoprompt", "opencode"), ("opro", "hermes"),
             }
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or state["status"] != "failed"
@@ -466,8 +467,18 @@ def reconcile_spreadsheet_audit(run):
     completed = {p.stem for p in trust.glob(f"{name}-*.json")}
     if not 0 < len(completed) < len(roles) or completed != {r[-1] for r in roles[:len(completed)]}:
         raise ValueError("Spreadsheet audit arms must form a completed prefix")
-    all_calls = tuple(settled(run, "chat", _CHAT))
-    if len(all_calls) != manifest["budget"]["requests"]:
+    interruption = None
+    if profile == ("opro", "hermes"):
+        provider = run / "provider-chat"
+        (rejected,) = [call for call in ledger_status(provider)["calls"] if call["state"] != "success"]
+        interruption = verified_http_interruption(provider / "deepseek-debug.sqlite3", rejected["call_id"], _CHAT)
+        if interruption["http_status"] != 429:
+            raise ValueError("Only a settled concurrency rejection can resume this workbook")
+        all_calls = tuple(settled(run, "chat", _CHAT, witnessed_rejection=rejected["call_id"],
+                                 rejected_state="http_error"))
+    else:
+        all_calls = tuple(settled(run, "chat", _CHAT))
+    if interruption is None and len(all_calls) != manifest["budget"]["requests"]:
         raise ValueError("Original Spreadsheet run did not reach its request limit")
     benchmark = create_benchmark(audit["benchmark"])
     verifier = spreadsheet_witnesses(run, benchmark, config)
@@ -496,17 +507,20 @@ def reconcile_spreadsheet_audit(run):
     files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
     count = process["inference_calls"]
     tail = _matching_calls(all_calls, files[0].parent.name, count - 1)
+    if interruption is not None and rejected["call_id"] != f"{files[0].parent.name}-{count:04d}":
+        raise ValueError("The concurrency rejection does not belong to the next missing workbook arm")
     (failed_episode,) = (
         (p, row) for p in (run / "environment-spreadsheetbench2").glob("*.json")
         if (row := _read(p))["status"] == "failed" and row["task_id"] == task
     )
     failure_path, failure = failed_episode
-    if (doc["status"] != "error" or process["wire_errors"] != [{"error_type": "BudgetExceeded", "calls": count}]
+    error_type = "TransportError" if interruption is not None else "BudgetExceeded"
+    if (doc["status"] != "error" or process["wire_errors"] != [{"error_type": error_type, "calls": count}]
             or inputs["environment"]["task_id"] != task or failure["phase"] != "harness"
             or failure["submission"] is not None
             or failure["task_checksum"] != inputs["environment"]["task_checksum"]
             or failure["task_checksum"] != native_task.metadata["task_checksum"]):
-        raise ValueError("Only the unbilled request at the Spreadsheet budget boundary can resume")
+        raise ValueError("Spreadsheet continuation differs from the witnessed tool episode")
     verify_workbook_observations(Path(native_task.env) / "environment/input.xlsx", failure["tools"])
     tail = SpreadsheetAuditTail(manifest["harness"], files, stem, tail)
     return {
@@ -517,4 +531,6 @@ def reconcile_spreadsheet_audit(run):
             "role": stem, "invocation_sha256": digest(files[0]), "episode_sha256": digest(failure_path),
             "settled_requests": len(tail.replies),
         },
+        **({"discarded": {"provider": "provider-chat", "call_id": rejected["call_id"], "state": "http_error"},
+            "provider_interruption": interruption} if interruption is not None else {}),
     }, tail

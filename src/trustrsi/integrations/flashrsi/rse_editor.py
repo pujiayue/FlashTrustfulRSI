@@ -31,6 +31,7 @@ class _RSEContrastArchive:
         self.pending = deque()
         self.counts = {}
         self.proof = []
+        self.budget_boundary = None
         self.requests = self._append(run, count, rejected)
 
     def _append(self, run, count, rejected):
@@ -54,6 +55,15 @@ class _RSEContrastArchive:
 
     def extend(self, run, recipe, calls, extension):
         """Verify the source episodes before continuing with the next interrupted editor."""
+        if extension.get("unbilled_source_ceiling") is True:
+            from .rse_budget import WorkbookBudgetBoundary
+
+            if len(self.proof) != 6 or self.budget_boundary is not None:
+                raise ValueError("The workbook budget stop must follow the sealed editor chain")
+            self.budget_boundary = WorkbookBudgetBoundary(run, self.benchmark, self.scorer, self.tasks, calls)
+            self.pending.extend(self.budget_boundary.episodes)
+            self.proof.extend(self.budget_boundary.receipts)
+            return ()
         if len(self.proof) == 8 and extension["terminal_editor"] == "worker-000008":
             if any(name.startswith("source-") for name in calls):
                 raise ValueError("The intermediate finding retry unexpectedly ran a source task")
@@ -172,10 +182,22 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
             or old["scope"] != "development_only" or old["formal_data_used"]
         ):
             raise ValueError("Expected an interrupted native RSE workbook run")
-        if extension is not None and (set(extension) != {
+        source_ceiling = extension and extension.get("unbilled_source_ceiling") is True
+        if source_ceiling and (case != "miniagent" or set(extension) != {
+            "directory", "manifest_sha256", "preceding", "unbilled_source_ceiling",
+        }):
+            raise ValueError("Unknown workbook budget extension")
+        if not source_ceiling and extension is not None and (set(extension) != {
             "directory", "manifest_sha256", "terminal_editor", "editor_result_sha256", "withhold_full_file_write",
         } or extension["withhold_full_file_write"] is not True):
             raise ValueError("Unknown workbook editor extension")
+        if recipe["budget"] != old["budget"]:
+            budget = recipe["budget"]
+            added_requests = budget["requests"] - old["budget"]["requests"]
+            if (not extension or not 0 < added_requests <= 400
+                    or budget != {**old["budget"], "requests": budget["requests"]}):
+                raise ValueError("Only a bounded request extension is allowed for the sealed workbook editor")
+            recipe = {**recipe, "budget": old["budget"]}
         base = {key: value for key, value in binding.items() if key != "extension"}
         if (case == "miniagent" and set(base) == prefix_keys | {"editor_rejection"}
                 and binding["editor_rejection"] == editor
@@ -194,7 +216,11 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
             raise ValueError("Unsupported RSE workbook worker interruption")
         if extension:
             extend_prefix(self, extension, recipe, archived_source=self.archive)
-            self._compact_interrupted_edit()
+            if source_ceiling:
+                self.miniagent_prefix = self.archive.budget_boundary
+                self.history_event_count = self.miniagent_prefix.history_event_count
+            else:
+                self._compact_interrupted_edit()
         self.compact_new_edits = True
         if self.archive.counts:
             raise ValueError("Unconsumed paid workbook contrast invocations")
@@ -214,6 +240,8 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
     def verify_history(self, directory):
         if self.archive.pending:
             raise ValueError("Not all recorded workbook contrasts were consumed")
+        if boundary := self.archive.budget_boundary:
+            boundary.verify()
         super().verify_history(directory)
         write_json(directory / "continued-rse-editor.json", {
             "original": str(self.source), "source_episodes": self.archive.proof,

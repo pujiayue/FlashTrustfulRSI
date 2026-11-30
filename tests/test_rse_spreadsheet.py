@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
+from zipfile import ZipFile
 
 
 class WorkbookFindingRetryTests(unittest.TestCase):
@@ -48,6 +49,29 @@ class WorkbookFindingRetryTests(unittest.TestCase):
             self.assertIn('required change field', actual['messages'][-1]['content'])
             with self.assertRaisesRegex(ValueError, 'missing only its change field'):
                 _MissingFindingField(run, name, archived({**finding, 'task_ids': ['unseen']}))
+
+
+class WorkbookSubmissionReplayTests(unittest.TestCase):
+    def test_only_save_metadata_may_change_in_a_reconstructed_submission(self):
+        from trustrsi.integrations.flashrsi.rse_budget import same_workbook
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def workbook(name, modified, cell, author='original'):
+                path = root / name
+                with ZipFile(path, 'w') as archive:
+                    archive.writestr('docProps/core.xml',
+                                     '<core xmlns:dcterms="http://purl.org/dc/terms/">'
+                                     f'<dcterms:modified>{modified}</dcterms:modified><author>{author}</author></core>')
+                    archive.writestr('xl/worksheets/sheet1.xml', cell)
+                return path
+
+            original = workbook('original.xlsx', '2026-11-29', '<cell>4</cell>')
+            self.assertTrue(same_workbook(original, workbook('resaved.xlsx', '2026-11-30', '<cell>4</cell>')))
+            self.assertFalse(same_workbook(original, workbook('different.xlsx', '2026-11-30', '<cell>5</cell>')))
+            self.assertFalse(same_workbook(original, workbook('author.xlsx', '2026-11-30', '<cell>4</cell>', 'other')))
+
 
 NATIVE_AVAILABLE = find_spec('flashrsi') is not None
 if NATIVE_AVAILABLE:
