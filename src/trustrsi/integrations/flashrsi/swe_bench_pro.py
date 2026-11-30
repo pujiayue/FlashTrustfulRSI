@@ -116,6 +116,42 @@ def verify_javascript_rejection(container, verifier):
     return {"file": file, "line": int(line), "validator": "node --check", "sha256": sha256(evidence.read_bytes()).hexdigest()}
 
 
+def verify_python_rejection(container, verifier):
+    """Confirm a collection-time syntax error on a changed Python source file."""
+    log = verifier / "run-script-stdout.txt"
+    if not log.is_file():
+        return None
+    locations = set(re.findall(
+        r'(?m)^E[ \t]+File "/app/(lib/ansible/[A-Za-z0-9_./-]+\.py)", line ([1-9][0-9]*)\n'
+        r'(?:E[^\n]*\n){1,2}E[ \t]+(IndentationError|SyntaxError):',
+        log.read_text(errors="replace"),
+    ))
+    if not locations or any(".." in Path(file).parts for file, _, _ in locations):
+        return None
+    changed = docker("exec", "-w", "/app", container, "git", "diff", "--name-only", "-z", "HEAD").stdout.split(b"\0")
+    if any(file.encode() not in changed for file, _, _ in locations):
+        return None
+    receipts = []
+    for file, line, error in sorted(locations):
+        path = f"/app/{file}"
+        check = docker(
+            "exec", container, "python3", "-I", "-B", "-c",
+            "from pathlib import Path; import sys; p = Path(sys.argv[1]); compile(p.read_bytes(), str(p), 'exec')",
+            path, check=False, timeout=30,
+        )
+        if (check.returncode != 1 or f'File "{path}", line {line}\n'.encode() not in check.stderr
+                or not any(row.startswith(error.encode() + b":") for row in check.stderr.splitlines())):
+            return None
+        receipts.append(check.stdout + check.stderr)
+    evidence = verifier / "syntax-check.log"
+    evidence.write_bytes(b"\n".join(receipts))
+    return {
+        "locations": [{"file": file, "line": int(line), "error": error} for file, line, error in sorted(locations)],
+        "validator": "python3 compile",
+        "sha256": sha256(evidence.read_bytes()).hexdigest(),
+    }
+
+
 class SWEProEnvironment(LibraryPatchEnvironment):
     benchmark = "swe_bench_pro"
     cases = CASES
@@ -183,11 +219,11 @@ class SWEProEnvironment(LibraryPatchEnvironment):
             observations = json.loads(raw)
             reward = float((v / "reward.txt").read_text().strip())
             syntax_rejection = None
-            if (
-                case.name.startswith("instance_NodeBB__NodeBB-") and has_patch and observations["tests"] == []
-                and reward == 0 and response.returncode == 1
-            ):
-                syntax_rejection = verify_javascript_rejection(container, v)
+            if has_patch and observations["tests"] == [] and reward == 0 and response.returncode == 1:
+                if case.name.startswith("instance_NodeBB__NodeBB-"):
+                    syntax_rejection = verify_javascript_rejection(container, v)
+                elif case.name.startswith("instance_ansible__ansible-"):
+                    syntax_rejection = verify_python_rejection(container, v)
         (v / "native-tests.json").write_bytes(raw)
         counts = test_counts(
             json.loads((case / "tests/config.json").read_text()), observations,

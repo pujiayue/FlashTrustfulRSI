@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from trustrsi.experiments.reports.coverage import file_receipt
 from trustrsi.experiments.reports.replay import attach_passive_replays
@@ -101,6 +103,30 @@ class DeveloperArtifactTests(unittest.TestCase):
             },
         )
         self.assertEqual((counts["p2p_passed"], counts["f2p_observed"], counts["f2p_passed"]), (1, 1, 0))
+
+    def test_swepro_python_collection_failure_needs_a_matching_changed_file(self):
+        from trustrsi.integrations.flashrsi.swe_bench_pro import verify_python_rejection
+
+        with TemporaryDirectory() as temp:
+            verifier = Path(temp)
+            paths = ("lib/ansible/loader.py", "lib/ansible/plugin.py")
+            (verifier / "run-script-stdout.txt").write_text("".join(
+                f'E     File "/app/{file}", line {line}\nE       bad\nE   IndentationError: invalid indent\n'
+                for file, line in zip(paths, (5, 8), strict=True)
+            ))
+            with patch("trustrsi.integrations.flashrsi.swe_bench_pro.docker") as call:
+                call.return_value = SimpleNamespace(stdout=paths[0].encode() + b"\0")
+                self.assertIsNone(verify_python_rejection("isolated", verifier))
+                self.assertEqual(call.call_count, 1)
+                call.side_effect = [
+                    SimpleNamespace(stdout=b"\0".join(file.encode() for file in paths)),
+                    *(SimpleNamespace(returncode=1, stdout=b"", stderr=(
+                        f'  File "/app/{file}", line {line}\nIndentationError: invalid indent\n'
+                    ).encode()) for file, line in zip(paths, (5, 8), strict=True)),
+                ]
+                proof = verify_python_rejection("isolated", verifier)
+            self.assertEqual([row["line"] for row in proof["locations"]], [5, 8])
+            self.assertTrue((verifier / "syntax-check.log").is_file())
 
     def test_native_replay_cannot_overwrite_an_online_score(self):
         with TemporaryDirectory() as directory:
