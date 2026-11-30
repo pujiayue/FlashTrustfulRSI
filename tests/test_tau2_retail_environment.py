@@ -66,7 +66,7 @@ class BankingSimulatorReplayTests(unittest.TestCase):
         reply = {'choices': [{'message': {'content': 'hi'}}]}
         tail = SimpleNamespace(simulator_rows=deque([
             ('tau2-3-simulator-1', request, reply, 10, 2, 'archived-hash'),
-        ]), retried=False, proof={'simulator': []})
+        ]), closed=False, retried=False, proof={'simulator': []})
         provider = SimpleNamespace(budget=object(), invoke=Mock(return_value={'new': True}))
         simulator = BankingRejectedToolTail.simulator(tail, provider)
         with self.assertRaisesRegex(ValueError, 'differs from the sealed request'):
@@ -78,3 +78,7 @@ class BankingSimulatorReplayTests(unittest.TestCase):
         provider.invoke.assert_not_called()
         tail.retried = True
         self.assertEqual(simulator.invoke('chat', body, 'tau2-1-simulator-2'), {'new': True})
+        tail.closed = True
+        with self.assertRaisesRegex(ValueError, 'sealed Banking simulator transcript is exhausted'):
+            simulator.invoke('chat', body, 'tau2-1-simulator-3')
+        provider.invoke.assert_called_once()

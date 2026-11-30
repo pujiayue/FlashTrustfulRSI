@@ -19,26 +19,25 @@ _RETRY_NOTE = (
 )
 
 
-class BankingRejectedToolTail:
-    def __init__(self, source, failure, episode, first_turn, rejection):
-        self.task_id = failure['task_id']
-        self.task_checksum = failure['task_checksum']
-        self.snapshot = failure['snapshot_id']
+class _BankingEpisodeWindow:
+    def __init__(self, source, receipt, episode, first_turn, last, rejection):
+        self.task_id = receipt['task_id']
+        self.task_checksum = receipt['task_checksum']
+        self.snapshot = receipt['snapshot_id']
         self.turns = deque()
-        self.proof = {'target': [], 'simulator': [], 'replaced_request': rejection['call_id']}
-        invocation, _, count = rejection['call_id'].rpartition('-')
-        role_stem, _, ordinal = invocation.rpartition('-')
-        last = int(ordinal)
-        if count != '0001' or first_turn >= last or failure['role_calls'].get('judge', 0):
-            raise ValueError('Expected successful target turns before the first request of the rejected turn')
+        self.proof = {'target': [], 'simulator': []}
+        self.closed = receipt['status'] == 'completed'
+        self.receipt = receipt
+        if first_turn >= last or receipt['role_calls'].get('judge', 0):
+            raise ValueError('Expected recorded Banking target turns without judge inference')
         target = {}
-        for row in settled(source, 'chat', _CHAT, witnessed_rejection=rejection['call_id']):
+        for row in settled(source, 'chat', _CHAT, witnessed_rejection=rejection):
             role = row[0].rsplit('-', 1)[0]
             stem, _, position = role.rpartition('-')
-            if stem == role_stem and first_turn <= int(position) < last:
+            if stem == 'source' and first_turn <= int(position) < last:
                 target.setdefault(role, []).append(row)
         for number in range(first_turn, last):
-            role = f'{role_stem}-{number:06d}'
+            role = f'source-{number:06d}'
             files, process, document = snapshot_turn(source, role, self.snapshot)
             calls = target.pop(role)
             if (document['status'] != 'finished' or len(calls) != process['inference_calls']
@@ -51,14 +50,11 @@ class BankingRejectedToolTail:
                 'files': {str(file.relative_to(source)): digest(file) for file in files}})
         if target:
             raise ValueError('Unexpected retained Banking target turn')
-        failed_files, _, _ = snapshot_turn(source, invocation, self.snapshot,
-                                          expected_errors=({'error_type':'TransportError','calls':1},))
-        self.interrupted_prompt = self._prompt(failed_files)
         prefix = f'tau2-{episode}-simulator-'
         self.simulator_rows = deque(row for row in settled(source, 'simulator', _CHAT)
                                     if row[0].startswith(prefix))
         if (not self.simulator_rows or [row[0] for row in self.simulator_rows] !=
-                [f'{prefix}{i}' for i in range(1, failure['role_calls']['simulator']+1)]):
+                [f'{prefix}{i}' for i in range(1, receipt['role_calls']['simulator']+1)]):
             raise ValueError('Missing original simulator turns for the interrupted Banking episode')
         self.retried = False
         self.used = False
@@ -78,6 +74,8 @@ class BankingRejectedToolTail:
     def simulator(self, provider):
         def invoke(protocol, body, request_id):
             if not self.simulator_rows:
+                if self.closed:
+                    raise ValueError('The sealed Banking simulator transcript is exhausted')
                 if not self.retried:
                     raise ValueError('The Banking episode diverged before the rejected target turn')
                 return provider.invoke(protocol, body, request_id)
@@ -105,6 +103,8 @@ class BankingRejectedToolTail:
                 self.turns.popleft()
                 return native_adapter.records.decode(
                     {key: value for key, value in record.items() if key != 'task'}, task=None)
+            if self.closed:
+                raise ValueError('A completed Banking episode cannot issue another target request')
             if not self.retried:
                 if self.simulator_rows or prompt != self.interrupted_prompt:
                     raise ValueError('The Banking simulator did not reach the original rejected turn')
@@ -113,8 +113,39 @@ class BankingRejectedToolTail:
             return await agent.run(prompt)
 
         target = SimpleNamespace(name=agent.name, snapshot=agent.snapshot, run=run_turn)
-        result = await runtime(target, task, simulator_override=self.simulator)
-        if self.turns or self.simulator_rows or not self.retried:
+        options = {"simulator_override": self.simulator}
+        if self.closed:
+            def no_judge(*args, **kwargs):
+                raise ValueError('A sealed Banking episode cannot issue a new judge request')
+            options["judge_override"] = SimpleNamespace(invoke=no_judge, budget=SimpleNamespace(per_call_output=1))
+        result = await runtime(target, task, **options)
+        if self.turns or self.simulator_rows or (not self.closed and not self.retried):
             raise ValueError('The Banking continuation did not consume every settled observation')
+        if self.closed:
+            verdict = native_adapter.records.encode(result)["messages"][-1]
+            if result.status != "finished" or any(self.receipt.get(key) != value for key, value in verdict.items()):
+                raise ValueError('The reconstructed Banking verdict differs from its original receipt')
         self.used = True
         return result
+
+
+class BankingRejectedToolTail(_BankingEpisodeWindow):
+    def __init__(self, source, failure, episode, first_turn, rejection):
+        invocation, _, count = rejection['call_id'].rpartition('-')
+        role_stem, _, ordinal = invocation.rpartition('-')
+        if role_stem != 'source' or count != '0001':
+            raise ValueError('The rejected Banking tool must be the first request of its turn')
+        super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'])
+        files, _, _ = snapshot_turn(source, invocation, self.snapshot,
+                                   expected_errors=({'error_type': 'TransportError', 'calls': 1},))
+        self.interrupted_prompt = self._prompt(files)
+        self.proof['replaced_request'] = rejection['call_id']
+
+
+class BankingClosedEpisode(_BankingEpisodeWindow):
+    def __init__(self, source, receipt, episode, first_turn, last, rejected_call):
+        if (receipt['status'] != 'completed' or receipt['needs_judge'] or receipt['timeout']
+                or receipt['child_exit'] or receipt['inference_failures']):
+            raise ValueError('Expected a complete independently scored Banking episode')
+        super().__init__(source, receipt, episode, first_turn, last, rejected_call)
+        self.proof['expected_reward'] = receipt['reward']

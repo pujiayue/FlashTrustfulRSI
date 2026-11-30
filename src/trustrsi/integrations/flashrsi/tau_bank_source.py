@@ -46,7 +46,7 @@ class BankingSourcePrefix:
             and old["worker"]["type"] == "llm"
             and (old["algorithm"]["name"], old["harness"])
             in {
-                ("ace", "openclaw"), ("opro", "opencode"), ("gepa", "pi"),
+                ("ace", "openclaw"), ("opro", "opencode"), ("opro", "hermes"), ("gepa", "pi"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"),
             }
             and not (source / "trust/selection.json").exists()
@@ -85,8 +85,17 @@ class BankingSourcePrefix:
             "Expected complete Banking episodes followed by one native target rejection",
         )
         ledgers = {role: ledger_status(source / f"provider-{role}") for role in _ROLES}
-        repair_tail = binding.get('banking_rejected_tool_tail') is True
-        if repair_tail:
+        unindexed = binding.get("banking_recover_completed_episode") is True
+        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed
+        if unindexed:
+            _require(
+                set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", "banking_recover_completed_episode"}
+                and self.prior is None and (old["algorithm"]["name"], old["harness"]) == ("opro", "hermes")
+                and old["scope"] == "development_only" and old["formal_data_used"] is False
+                and len(complete) == 3 and not failure["inference_failures"],
+                "Expected the original OPRO Hermes candidate pair with one additional scored episode",
+            )
+        elif repair_tail:
             _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
                      and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
                      and not failure['inference_failures'],
@@ -100,14 +109,27 @@ class BankingSourcePrefix:
             rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
         self.episodes = deque(self.prior.episodes if self.prior else ())
         retained = self.prior.proof if self.prior else []
-        current = self._recover_episodes(old, complete, rejected, failure)
+        indexed = complete[:-1] if unindexed else complete
+        current = self._recover_episodes(old, indexed, rejected, failure, all_completed=complete)
         self.proof = [*retained, *current]
         self.tail = None
+        self.unindexed = None
+        first = 1 + sum(item['target_turns'] for item in current)
+        if unindexed:
+            from .tau_bank_tail import BankingClosedEpisode
+
+            path = complete[-1]
+            receipt = _read(path)
+            _require(first == 33 and identifier == "source-000059-0001"
+                     and receipt["snapshot_id"] == failure["snapshot_id"]
+                     and receipt["snapshot_id"] != current[0]["snapshot_id"],
+                     "Banking candidate episode boundaries do not match the original trace")
+            self.unindexed = BankingClosedEpisode(source, receipt, int(path.stem), first, 49, identifier)
+            first = 49
         if repair_tail:
             from .tau_bank_tail import BankingRejectedToolTail
 
-            self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem),
-                                                1 + sum(item['target_turns'] for item in current), rejected)
+            self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem), first, rejected)
         ledgers = list(ledgers.values())
         self.usage = {
             "requests": sum(len(ledger["calls"]) for ledger in ledgers),
@@ -186,7 +208,7 @@ class BankingSourcePrefix:
         verify_rejected_snapshot_turn(receipt, process, document, number)
         return receipt
 
-    def _recover_episodes(self, old, receipt_paths, rejected, failure):
+    def _recover_episodes(self, old, receipt_paths, rejected, failure, *, all_completed):
         source = self.source
         def provider_rows(role):
             witness = {"witnessed_rejection": rejected["call_id"], "rejected_state": rejected["state"]}
@@ -251,7 +273,7 @@ class BankingSourcePrefix:
         }
         proof = []
         turn_number = 0
-        all_episodes = [_read(path) for path in receipt_paths] + [failure]
+        all_episodes = [_read(path) for path in all_completed] + [failure]
         for role, records in roles.items():
             expected = {
                 f"tau2-{seq}-{role}-{index}"
@@ -263,7 +285,7 @@ class BankingSourcePrefix:
                 f"Banking {role} ledger differs",
             )
         for path, (trajectory_path, row), episode in zip(
-            receipt_paths, entries, all_episodes[:-1], strict=True
+            receipt_paths, entries, all_episodes[:len(receipt_paths)], strict=True
         ):
             witness = [path, trajectory_path]
             event = row["messages"][-1]
@@ -341,6 +363,8 @@ class BankingSourcePrefix:
     def bind(self, runtime):
         async def run(agent, task):
             if not self.episodes:
+                if self.unindexed is not None and not self.unindexed.used:
+                    return await self.unindexed.run(runtime, agent, task)
                 if self.tail is not None and not self.tail.used:
                     return await self.tail.run(runtime, agent, task)
                 return await runtime(agent, task)
@@ -356,7 +380,8 @@ class BankingSourcePrefix:
 
     def verify_history(self, directory):
         _require(
-            not self.episodes and not self.worker_rows and (self.tail is None or self.tail.used),
+            not self.episodes and not self.worker_rows and (self.tail is None or self.tail.used)
+            and (self.unindexed is None or self.unindexed.used),
             "Unused sealed Banking episodes or worker replies",
         )
         write_json(
@@ -369,6 +394,7 @@ class BankingSourcePrefix:
                 "source_lineage": self._source_lineage(),
                 "retained_worker_requests": len(self.worker_calls),
                 "new_model_calls_in_replay": 0,
+                **({"reconstructed_candidate_episode": self.unindexed.proof} if self.unindexed is not None else {}),
                 **({'partially_reused_episode': self.tail.proof} if self.tail is not None else {}),
             },
         )

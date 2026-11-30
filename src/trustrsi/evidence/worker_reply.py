@@ -47,6 +47,8 @@ class SealedWorkerReply:
             if raw.strip() != "[])" or rejection != "Extra data: line 1 column 3 (char 2)":
                 raise ValueError("Expected the archived empty analysis list with one trailing parenthesis")
             normalized = "[]"
+        elif rule == "modular_repeated_empty_analysis" and marker == "[ModularRSI: analyze]":
+            normalized = _repeated_empty_analysis(raw, rejection)
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
@@ -106,6 +108,13 @@ def _analysis_envelope(raw, rejection):
     if normalized == raw or not _has_native_fields(normalized, list):
         raise ValueError("Archived analysis has no unambiguous native JSON envelope")
     return normalized
+
+
+def _repeated_empty_analysis(raw, rejection):
+    expected = r"\[\]\n\nReasoning notes \(kept out of the JSON per format rules\): [^\r\n\[\]{}]{1,1000}\n\n\[\]"
+    if rejection != "Extra data: line 3 column 1 (char 4)" or not re.fullmatch(expected, raw.strip()):
+        raise ValueError("Expected two identical empty analysis lists around the original bounded note")
+    return "[]"
 
 
 def _unique_fields(pairs):

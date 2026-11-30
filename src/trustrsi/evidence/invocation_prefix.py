@@ -112,7 +112,8 @@ class InvocationPrefix:
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
                 or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
-                                          "prefaced_fenced_review", "trailing_review_comma", "rrsi_digest_suffix")
+                                          "prefaced_fenced_review", "trailing_review_comma", "rrsi_digest_suffix",
+                                          "modular_repeated_empty_analysis")
         ):
             raise ValueError("Unknown sealed worker output correction")
         office_review = correction and correction["rule"] == "trailing_review_comma"
@@ -130,6 +131,11 @@ class InvocationPrefix:
         archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
             old["source"]["name"], old["algorithm"]["name"], old["harness"]
         ) == ("evopath-finance-subset", "modular_rsi", "codex")
+        archived_mini_analysis = bool(
+            correction and correction["rule"] == "modular_repeated_empty_analysis"
+            and (old["source"]["name"], old["algorithm"]["name"], old["harness"]) == ("searchqa", "modular_rsi", "miniagent")
+        )
+        final_only = final_only and not archived_mini_analysis
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
                            and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
@@ -151,7 +157,7 @@ class InvocationPrefix:
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
             old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
         if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.failed_candidate
-                or self.archived_claude_source or archived_codex_analysis or bfcl_digest) and (
+                or self.archived_claude_source or archived_codex_analysis or archived_mini_analysis or bfcl_digest) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -262,6 +268,7 @@ class InvocationPrefix:
                 or final_only or (claude_review and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)
                 or (rule == "modular_analysis_envelope" and not archived_codex_analysis)
+                or (rule == "modular_repeated_empty_analysis" and not archived_mini_analysis)
             ):
                 raise ValueError("Only a witnessed terminal stateless worker reply may be corrected")
             from .worker_reply import SealedWorkerReply

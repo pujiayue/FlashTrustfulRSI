@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.worker_reply import _prefaced_json_review, _trailing_review_comma
+from trustrsi.evidence.worker_reply import _prefaced_json_review, _repeated_empty_analysis, _trailing_review_comma
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
 from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
@@ -58,6 +58,13 @@ class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_only_identical_empty_analyses_may_drop_the_sealed_note(self):
+        note = "Reasoning notes (kept out of the JSON per format rules): No change is supported."
+        rejection = "Extra data: line 3 column 1 (char 4)"
+        self.assertEqual(_repeated_empty_analysis(f"[]\n\n{note}\n\n[]", rejection), "[]")
+        with self.assertRaisesRegex(ValueError, "identical empty"):
+            _repeated_empty_analysis(f'[]\n\n{note}\n\n[{{"target":"other"}}]', rejection)
+
     def test_codex_archive_distinguishes_truncation_and_an_unbilled_request(self):
         endpoint = "https://api.deepseek.com/v1/responses"
         key = "source-000001-0001"

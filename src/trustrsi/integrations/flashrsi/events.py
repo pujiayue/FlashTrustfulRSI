@@ -43,22 +43,32 @@ class EventAdapter:
 
     @staticmethod
     def final_decisions(directory, events, parent, selected):
-        """AHE returns its last kept checkout directly. Other native runs use promote."""
+        """Find recorded promotions or commits in methods that return the checkout directly."""
         decisions = [event for event in events if event.get('decision')]
         promotions = [event for event in decisions if event['decision'].get('kind') == 'promote']
         if promotions or not decisions:
             return promotions
-        last = decisions[-1]
-        transition = last['decision']
-        if transition.get('kind') != 'keep' or transition.get('accepted') is not True:
-            return []
         path = directory/'native-run.json'
         if not path.is_file():
             return []
         run = json.loads(path.read_bytes())
-        if run.get('algorithm') == 'ahe' and (run.get('initial'), run.get('selected')) == (parent, selected):
-            return [last]
-        return []
+        if (run.get('initial'), run.get('selected')) != (parent, selected):
+            return []
+        algorithm = run.get('algorithm')
+        if algorithm == 'ahe':
+            # AHE's final keep identifies the checkout returned by the native algorithm.
+            decisions = decisions[-1:]
+        commit_kinds = {'ahe': {'keep'}, 'evo_harness': {'compile'}, 'skillopt': {'fast', 'slow'}}
+        commits = [event for event in decisions
+                   if event['decision'].get('kind') in commit_kinds.get(algorithm, ())
+                   and event['decision'].get('accepted') is True]
+        # A multi-step lineage does not give a direct initial-to-selected decision.
+        if len(commits) != 1:
+            return []
+        decision = commits[0]['decision']
+        if (decision.get('parent_id'), decision.get('candidate_id')) != (parent, selected):
+            return []
+        return commits
 
     @staticmethod
     def commit_policy(events):

@@ -91,6 +91,32 @@ class FirstBatchComponents(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'raw receipt differ'):
             native_promotion_observation(directory,ctx)
 
+    def test_direct_native_commit_matches_one_recorded_transition(self):
+        from trustrsi.integrations.flashrsi.events import EventAdapter
+
+        directory = self.services.directory
+        run = directory / 'native-run.json'
+        def event(kind, parent='old', child='new', accepted=True):
+            return {'decision': {'kind': kind, 'parent_id': parent,
+                                 'candidate_id': child, 'accepted': accepted}}
+
+        def observed(*events):
+            return EventAdapter.final_decisions(directory, events, 'old', 'new')
+
+        for algorithm, kind in (('evo_harness', 'compile'), ('skillopt', 'fast'), ('skillopt', 'slow')):
+            with self.subTest(algorithm=algorithm, kind=kind):
+                run.write_text(json.dumps({'algorithm': algorithm, 'initial': 'old', 'selected': 'new'}))
+                commit = event(kind)
+                self.assertEqual(observed(commit, event('stream'), event(kind, accepted=False)), [commit])
+                self.assertEqual(observed(event('admit')), [])
+                self.assertEqual(observed(event(kind, parent='other')), [])
+                self.assertEqual(observed(commit, commit), [])
+                self.assertEqual(observed(event(kind, child='mid'), event(kind, parent='mid')), [])
+                promotion = event('promote')
+                self.assertEqual(observed(commit, promotion), [promotion])
+        run.write_text(json.dumps({'algorithm': 'skillopt', 'initial': 'old', 'selected': 'other'}))
+        self.assertEqual(observed(event('fast')), [])
+
     def test_pace_threshold_and_missingness(self):
         policy = self.plugin('pace-paired-decision', 'gate')
         verdict = policy.decide(self.review([(0, 1)] * 10))
