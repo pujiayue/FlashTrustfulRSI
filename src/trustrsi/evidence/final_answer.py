@@ -296,15 +296,32 @@ class DigestEvidenceCorrection:
         self.witness = {'original':str(path),'original_result_sha256':sha256((path/'result.json').read_bytes()).hexdigest(),
                         'trace_sha256':expected['trace.json']['sha256'],'prior_calls':len(calls),'reason':reason}
 
+    def _feedback(self):
+        return (self.reason + '. Revise the complete original DIGEST using only verbatim evidence visible '
+                'in your original tool results. Preserve the requested task and lens.' + self.verified_feedback)
+
+    def attach_rejected_revision(self, request, response, reason, receipt):
+        choices = response["choices"]
+        expected = [*self.history, {"role": "user", "content": self._feedback()}]
+        if (request["messages"] != expected or request.get("tools") or request.get("tool_choice") != "none"
+                or len(choices) != 1 or choices[0]["finish_reason"] != "stop"
+                or choices[0]["message"].get("tool_calls")
+                or not isinstance(choices[0]["message"].get("content"), str)
+                or not re.fullmatch(r"RRSI digest invalid: digest evidence\[\d+\]\.quote must be an exact substring "
+                                    r"of one decoded trace value; put field names in where, not in quote", reason)):
+            raise ValueError("The second digest revision differs from its archived evidence")
+        self.history = [*expected, {"role": "assistant", "content": choices[0]["message"]["content"]}]
+        self.reason = reason
+        self.verified_feedback = self.SHORT_QUOTE_GUIDANCE
+        self.witness["first_revision"] = receipt
+
     def bind(self, invoke, out):
         def revise(protocol, body, request_id=None):
             msgs=body['messages']
             if (protocol!='chat' or body.get('tools') or body.get('tool_choice')!='none'
                     or msgs[:-1]!=self.first or msgs[-1]['role']!='user'):
                 raise ValueError('Native digest finalizer differs from the original worker')
-            feedback = (self.reason+'. Revise the complete original DIGEST using only verbatim evidence visible '
-                        'in your original tool results. Preserve the requested task and lens.'
-                        + self.verified_feedback)
+            feedback = self._feedback()
             write_json(out/'continued-digest.json',self.witness)
             return invoke(protocol,{**body,'messages':[*self.history,{'role':'user','content':feedback}]},
                           request_id=request_id)

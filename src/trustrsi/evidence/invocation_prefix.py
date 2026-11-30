@@ -147,9 +147,9 @@ class InvocationPrefix:
             and (old["source"]["name"], old["harness"]) in {
                 ("workbench", "codex"), ("rse-spreadsheetbench-verified", "codex"),
             })
-        officeqa_digest = bool(digest_repair and archived_source is not None
-            and (old["source"]["name"], old["harness"]) == ("officeqa_pro", "hermes"))
-        if digest_repair and (old['algorithm']['name']!='rrsi' or not (old['harness']=='pi' or archived_codex_digest or officeqa_digest)
+        archived_hermes_digest = bool(digest_repair and archived_source is not None
+            and (old["source"]["name"], old["harness"]) in {("officeqa_pro", "hermes"), ("spreadsheetbench2", "hermes")})
+        if digest_repair and (old['algorithm']['name']!='rrsi' or not (old['harness']=='pi' or archived_codex_digest or archived_hermes_digest)
                               or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
             raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')

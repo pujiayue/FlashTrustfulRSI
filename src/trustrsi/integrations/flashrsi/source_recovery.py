@@ -96,6 +96,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .spreadsheetbench2_receipts import SpreadsheetEditorPrefix
 
         return SpreadsheetEditorPrefix(binding, recipe, image, upstream)
+    if binding.get("spreadsheet_digest_prefix") is True:
+        from .spreadsheetbench2_receipts import SpreadsheetDigestPrefix
+
+        return SpreadsheetDigestPrefix(binding, recipe, image, upstream)
     if binding.get("rse_dimension_prefix") is True:
         from .rse_receipts import RSEWorkbookSourcePrefix
 

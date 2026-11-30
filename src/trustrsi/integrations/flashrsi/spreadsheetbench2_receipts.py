@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from trustrsi.core.results import EvidenceRef
-from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_http_interruption, verified_invalid_chat_reply
 from trustrsi.provider import write_json
@@ -222,35 +222,41 @@ def _sealed_workbook_reader(run, worker):
 class _SpreadsheetSourceArchive:
     auxiliary = ()
 
-    def __init__(self, run, recipe, filename, rejected, count):
+    def __init__(self, run, recipe, filenames, rejected, count):
         from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
         benchmark = create_benchmark(recipe["source"])
         environment, = recipe["environments"]
         verify = spreadsheet_witnesses(run, benchmark, environment, splits=("train", "dev"))
-        trace = run / "trust/native/trajectories" / filename
-        data = _read(trace)
+        cohorts = []
+        for filename in filenames:
+            trace = run / "trust/native/trajectories" / filename
+            data = _read(trace)
+            cohorts.extend((trace, data["snapshot_id"], row) for row in data["trajectories"])
         tasks = {task.task_id: task for task in (*benchmark.train, *benchmark.dev)}
         requests = tuple(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
-        if len(data["trajectories"]) != count:
+        if len(cohorts) != count:
             raise ValueError("Expected every graded native spreadsheet source execution")
         self.ready = deque()
         self.calls = {}
         self.proofs = []
-        for index, row in enumerate(data["trajectories"], 1):
-            files, inputs, process, document = _snapshot_invocation(run, "source", data["snapshot_id"], ordinal=index)
+        for index, (trace, snapshot, row) in enumerate(cohorts, 1):
+            files, inputs, process, document = _snapshot_invocation(run, "source", snapshot, ordinal=index)
             task = tasks[row["task"]["task_id"]]
-            native = document["native_result"]
+            native = document.get("native_result")
+            output = native["answer"] if native is not None else document["output"]
+            messages = native["messages"] if native is not None else document["messages"]
+            finished = native["stop_reason"] == "completed" if native is not None else document["status"] == "finished"
             evidence, suffix_length, _ = verify(row, inputs["snapshot_id"])
             invocation = files[0].parent.name
             calls = _matching_calls(requests, invocation, process["inference_calls"])
             final = calls[-1][2]["choices"][0]
             if (
-                process.get("wire_errors") or row["status"] != "finished" or native["stop_reason"] != "completed"
-                or document["edited_files"] is not None or native["answer"] != row["output"]
-                or row["messages"][1:-suffix_length] != native["messages"]
+                process.get("wire_errors") or row["status"] != "finished" or not finished
+                or document.get("edited_files") is not None or output != row["output"]
+                or row["messages"][1:-suffix_length] != messages
                 or row["task"] != native_adapter.records.task_record(task)
-                or final["finish_reason"] != "stop" or final["message"]["content"] != native["answer"]
+                or final["finish_reason"] != "stop" or final["message"]["content"] != output
             ):
                 raise ValueError("Spreadsheet seed does not match its settled native rollout")
             original = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
@@ -278,7 +284,23 @@ class _SpreadsheetSourceArchive:
         return run
 
 
-class SpreadsheetEditorPrefix(InvocationPrefix):
+class _SpreadsheetArchivedPrefix(InvocationPrefix):
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def _record_history(self, directory, filename, **details):
+        if self.archive.ready:
+            raise ValueError("The verified spreadsheet source trajectories were not consumed")
+        super().verify_history(directory)
+        write_json(directory / filename, {
+            "original": str(self.source), "source_episodes": self.archive.proofs, **details,
+        })
+
+
+class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
     """Keep independently regraded workbooks and resume the rejected native editor."""
 
     _CASES = {
@@ -304,7 +326,7 @@ class SpreadsheetEditorPrefix(InvocationPrefix):
             run / "invocations" / worker / "input.json"
         )["prompt"].startswith(marker):
             raise ValueError("Spreadsheet editor stage changed")
-        self.archive = _SpreadsheetSourceArchive(run, old, filename, f"{worker}-0017", count)
+        self.archive = _SpreadsheetSourceArchive(run, old, (filename,), f"{worker}-0017", count)
         if method == "ahe":
             self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_reader(run, worker)}
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
@@ -320,20 +342,69 @@ class SpreadsheetEditorPrefix(InvocationPrefix):
             raise ValueError("Expected the witnessed AHE tool-name rejection and sealed workbook reader edit")
         self.editor = tail.receipt
 
-    def worker_transport(self, provider):
-        return provider
+    def verify_history(self, directory):
+        self._record_history(directory, "continued-spreadsheet-editor.json", editor=self.editor)
 
-    def bind(self, runtime):
-        return self.archive.bind(runtime)
+
+class SpreadsheetDigestPrefix(_SpreadsheetArchivedPrefix):
+    """Reuse both training baselines before revising the rejected RRSI digest."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        stage = "worker-000004"
+        revision = binding.get("prior_revision")
+        base = {key: value for key, value in binding.items() if key != "prior_revision"}
+        if (
+            set(base) != {"directory", "manifest_sha256", "spreadsheet_digest_prefix", "digest_evidence_rejection"}
+            or digest(manifest) != binding["manifest_sha256"] or binding["digest_evidence_rejection"] != stage
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("spreadsheetbench2", "rrsi", "hermes")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+        ):
+            raise ValueError("Expected the archived native spreadsheet RRSI digest rejection")
+        self.archive = _SpreadsheetSourceArchive(
+            run, old, ("00001-baseline.json", "00002-baseline.json"), None, 4,
+        )
+        super().__init__(base, recipe, image, upstream, archived_source=self.archive)
+        if self.archive.calls:
+            raise ValueError("Missing settled spreadsheet source evidence")
+        tail = self.tails[stage]
+        if revision is not None:
+            self._restore_revision(tail, stage, base, revision, recipe, image, upstream)
+        self.witness = tail.witness
+
+    def _restore_revision(self, tail, stage, binding, reference, recipe, image, upstream):
+        from trustrsi.deepseek_debug import ledger_status
+
+        prior = Path(reference["directory"]).resolve()
+        manifest = prior / "manifest.json"
+        saved = _read(manifest)
+        state = _read(prior / "status.json")
+        files = prior / "invocations" / stage
+        result, process = (_read(files / name) for name in ("result.json", "process.json"))
+        (call, request, response, _, _, checksum), = tuple(settled(prior, "chat", _CHAT))
+        native = result["document"]["native_result"]
+        if (set(reference) != {"directory", "manifest_sha256"} or digest(manifest) != reference["manifest_sha256"]
+                or saved.get("invocation_prefix") != binding or saved["image"] != image or saved["upstream_commit"] != upstream
+                or any(saved.get(k) != v for k, v in recipe.items() if k != "invocation_prefix")
+                or (prior / "trust/selection.json").exists() or state["status"] != "failed"
+                or call != f"{stage}-0001" or process["returncode"] or process["inference_calls"] != 1
+                or _read(files / "continued-digest.json") != tail.witness
+                or native["stop_reason"] != "completed" or native["answer"] != response["choices"][0]["message"]["content"]):
+            raise ValueError("Expected the sealed first spreadsheet digest revision")
+        tail.attach_rejected_revision(request, response, state["error"], {
+            "run": str(prior), "call": call, "request_sha256": checksum, "result_sha256": digest(files / "result.json"),
+        })
+        ledger = ledger_status(prior / "provider-chat")
+        self.usage["requests"] += 1
+        self.usage["input_tokens"] += ledger["accounted_input"]
+        self.usage["output_tokens"] += ledger["accounted_output"]
+        self.spent += settled_spend(prior, 1)
 
     def verify_history(self, directory):
-        if self.archive.ready:
-            raise ValueError("The verified spreadsheet source trajectories were not consumed")
-        super().verify_history(directory)
-        proofs = self.archive.proofs
-        write_json(directory / "continued-spreadsheet-editor.json", {
-            "original": str(self.source), "source_episodes": proofs, "editor": self.editor,
-        })
+        self._record_history(directory, "continued-spreadsheet-digest.json", digest=self.witness)
 
 
 def _snapshot_invocation(run, stem, snapshot, *, ordinal=1):
