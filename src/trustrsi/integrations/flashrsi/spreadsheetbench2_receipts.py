@@ -304,8 +304,10 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
     """Keep independently regraded workbooks and resume the rejected native editor."""
 
     _CASES = {
-        "adas": ("worker-000001", "[ADAS: propose]", "00001-seed.json", 1),
-        "ahe": ("worker-000004", "[AHE: evolve]", "00001-baseline.json", 2),
+        ("adas", "miniagent"): ("worker-000001", "[ADAS: propose]", ("00001-seed.json",), 1, 17),
+        ("ahe", "miniagent"): ("worker-000004", "[AHE: evolve]", ("00001-baseline.json",), 2, 17),
+        ("arbor", "hermes"): ("worker-000007", "[Arbor: execute]",
+                             ("00001-baseline-train.json", "00002-baseline-dev.json"), 3, 19),
     }
 
     def __init__(self, binding, recipe, image, upstream):
@@ -313,29 +315,29 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         manifest = run / "manifest.json"
         old = _read(manifest)
         method = old["algorithm"]["name"]
-        case = self._CASES.get(method)
+        case = self._CASES.get((method, old["harness"]))
         if (
             set(binding) != {"directory", "manifest_sha256", "spreadsheet_editor_prefix", "editor_rejection"}
             or digest(manifest) != binding["manifest_sha256"] or case is None
-            or (old["source"]["name"], old["harness"]) != ("spreadsheetbench2", "miniagent")
+            or old["source"]["name"] != "spreadsheetbench2"
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
         ):
             raise ValueError("Expected a sealed native spreadsheet editor interruption")
-        worker, marker, filename, count = case
+        worker, marker, filenames, count, rejected = case
         if binding["editor_rejection"] != worker or not _read(
             run / "invocations" / worker / "input.json"
         )["prompt"].startswith(marker):
             raise ValueError("Spreadsheet editor stage changed")
-        self.archive = _SpreadsheetSourceArchive(run, old, (filename,), f"{worker}-0017", count)
+        self.archive = _SpreadsheetSourceArchive(run, old, filenames, f"{worker}-{rejected:04d}", count)
         if method == "ahe":
             self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_reader(run, worker)}
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
         tail, = self.tails.values()
-        if tail.remaining != 6 or self.archive.calls:
+        if tail.remaining != (4 if method == "arbor" else 6) or self.archive.calls:
             raise ValueError("Spreadsheet editor continuation did not bind all source requests and remaining turns")
-        if method == "adas":
+        if method in {"adas", "arbor"}:
             if tail.edits:
-                raise ValueError("Expected an untouched truncated ADAS checkout")
+                raise ValueError("Expected an untouched checkout at the truncated editor call")
             tail.withhold_full_file_writes()
         elif (tail.truncated or set(tail.edits) != {"tools/sheet_read.py"}
               or [row["function"]["name"] for row in tail.rejected_tools] != ["edit_file"]):

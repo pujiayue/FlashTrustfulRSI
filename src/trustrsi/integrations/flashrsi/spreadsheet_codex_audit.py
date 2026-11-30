@@ -5,10 +5,14 @@ from pathlib import Path
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled
 from trustrsi.integrations.flashrsi import create_benchmark
 
 from .runtime.codex_archive import CodexResponseArchive
-from .spreadsheetbench2_receipts import _FORMULA_ADDRESS, verify_workbook_observations
+from .runtime.responses import DeepSeekResponsesProvider, validate_response
+from .spreadsheetbench2_receipts import (
+    _FORMULA_ADDRESS, _matching_calls, _snapshot_invocation, spreadsheet_witnesses, verify_workbook_observations,
+)
 
 
 def _read(path):
@@ -91,17 +95,24 @@ def reconcile_spreadsheet_codex_audit(run):
     (environment,) = manifest["environments"]
     name = audit["name"]
     method = manifest["algorithm"]["name"]
-    output_truncated = method == "evo_harness"
-    failure_type, expected_count = ("TransportError", 15) if output_truncated else ("BudgetExceeded", 17)
+    profiles = {
+        "gepa": (False, 17, False),
+        "evo_harness": (True, 15, False),
+        "arbor": (True, 10, True),
+    }
+    if method not in profiles:
+        raise ValueError("Unsupported SpreadsheetBench2 Codex boundary")
+    output_truncated, expected_count, has_initial = profiles[method]
+    failure_type = "TransportError" if output_truncated else "BudgetExceeded"
+    completed = {f"{name}-initial"} if has_initial else set()
     if (
         (manifest["source"]["name"], manifest["harness"]) != ("spreadsheetbench2", "codex")
-        or method not in {"gepa", "evo_harness"}
         or audit["benchmark"]["name"] != "spreadsheetbench2"
         or environment["name"] != "spreadsheetbench2-native-runtime"
         or manifest["model"] != "deepseek-flash" or manifest["scope"] != "development_only"
         or manifest["formal_data_used"] or manifest["runs_formal_eval"] or manifest.get("resume_from")
         or state["status"] != "failed" or failure_type not in state["error"]
-        or any(trust.glob(f"{name}-*.json"))
+        or {p.stem for p in trust.glob(f"{name}-*.json")} != completed
     ):
         raise ValueError("Expected SpreadsheetBench2 native selection before its first complete audit")
     benchmark = create_benchmark(audit["benchmark"])
@@ -110,7 +121,7 @@ def reconcile_spreadsheet_codex_audit(run):
         task_id for rows in manifest["input_membership"]["source"].values() for task_id in rows
     }:
         raise ValueError("The SpreadsheetBench2 audit differs from the frozen developer split")
-    role = f"{name}-initial"
+    role = f"{name}-initial-rep2" if has_initial else f"{name}-initial"
     invocation = f"{role}-000001"
     directory = run / "invocations" / invocation
     files = tuple(directory / filename for filename in ("input.json", "process.json", "result.json"))
@@ -136,6 +147,28 @@ def reconcile_spreadsheet_codex_audit(run):
     tail = SpreadsheetCodexAuditTail(
         run, role, inputs, request, count, manifest["budget"]["per_call_output"], output_truncated=output_truncated,
     )
+    audits = {}
+    if has_initial:
+        stage = f"{name}-initial"
+        archive = trust / f"{stage}.json"
+        (row,) = _read(archive)
+        original_files, _, original_process, original = _snapshot_invocation(run, stage, initial)
+        grade = spreadsheet_witnesses(run, benchmark, environment)
+        added, suffix_length, _ = grade(row, initial)
+        original_calls = tuple(settled(run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=tail.first_missing))
+        calls = _matching_calls(original_calls, original_files[0].parent.name, original_process["inference_calls"])
+        for _, _, reply, *_ in calls:
+            validate_response(reply)
+        if (row["task"]["task_id"] != task.task_id or row["messages"][0]["snapshot_id"] != initial
+                or original_process["wire_errors"] or original["status"] != "finished"
+                or any(row[k] != original[k] for k in ("status", "output", "usage", "error_message"))
+                or row["messages"][1:-suffix_length] != original["messages"]):
+            raise ValueError("Saved Codex workbook audit differs from the actual initial execution")
+        entry = {"role": "initial", "repetition": 1, "snapshot_id": initial, "evidence": archive.name,
+                 "sha256": digest(archive), "reused": False,
+                 "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)}
+                               for f in (*original_files, *added)]}
+        audits[name] = {"task_ids": [task.task_id], "executions": [entry]}
     witnesses = (*files, failed_file) if request is None else (*files, failed_file, request)
     discarded = {"discarded": {"provider": "provider-responses", "call_id": tail.first_missing,
                                "state": "invalid_response"}} if output_truncated else {}
@@ -143,7 +176,7 @@ def reconcile_spreadsheet_codex_audit(run):
         "schema": "trustrsi.reconciled-executions.v1",
         "reconciler": "spreadsheet-codex-output" if output_truncated else "spreadsheet-codex-budget",
         "source": str(run),
-        "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0, "audits": {},
+        "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0, "audits": audits,
         "pending_witnesses": [{"file": str(path.relative_to(run)), "sha256": digest(path)}
                                for path in witnesses],
         **discarded,
