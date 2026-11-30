@@ -202,6 +202,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'browseplus-codex-output-stop':
+            from trustrsi.integrations.flashrsi.browseplus_codex_audit import reconcile_browseplus_codex_audit
+
+            expected, browseplus_tail = reconcile_browseplus_codex_audit(source, spec['budget'])
+            if index != expected:
+                raise ValueError('Unverified BrowseComp-Plus Codex audit receipt')
+            discarded = index['discarded']
         elif index.get('reconciler') == 'spreadsheet-claude-read-alias':
             from trustrsi.evidence.claude_receipts import reconcile_claude_audit
             from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import SpreadsheetClaudeReadTail
