@@ -72,16 +72,23 @@ class BankingSimulatorReplayTests(unittest.TestCase):
             inputs.write_text('{"prompt": "original"}')
 
             def rows(_, role, *_args, **_kwargs):
-                call = first + '-0001' if role == 'chat' else 'tau2-3-simulator-1'
+                call = 'tau2-3-simulator-1' if role == 'simulator' else first + '-0001'
                 return [(call, {}, {}, 1, 1, 'hash')]
 
-            with patch(module + '.settled', side_effect=rows), patch(
-                    module + '.snapshot_turn', return_value=((inputs,), {'inference_calls': 1},
-                                                              {'status': 'finished'})) as turn:
-                tail = BankingRejectedToolTail(source, failure, 3, 1, {'call_id': rejected + '-0001'})
-            self.assertEqual([call.args[1] for call in turn.call_args_list], [first, rejected])
-            self.assertEqual(tail.proof['target'][0]['invocation'], first)
-            self.assertEqual(tail.interrupted_prompt, 'original')
+            for transport, endpoint in (('chat', 'https://api.deepseek.com/chat/completions'),
+                                         ('responses', 'https://api.deepseek.com/v1/responses')):
+                with self.subTest(transport=transport), patch(
+                    module + '.settled', side_effect=rows
+                ) as ledger, patch(module + '.snapshot_turn', return_value=(
+                    (inputs,), {'inference_calls': 1}, {'status': 'finished'},
+                )) as turn:
+                    tail = BankingRejectedToolTail(source, failure, 3, 1, {'call_id': rejected + '-0001'},
+                                                    target_route=(transport, endpoint))
+                    self.assertEqual(ledger.call_args_list[0].args, (source, transport, endpoint))
+                    self.assertEqual(ledger.call_args_list[1].args[1], 'simulator')
+                    self.assertEqual([call.args[1] for call in turn.call_args_list], [first, rejected])
+                    self.assertEqual(tail.proof['target'][0]['invocation'], first)
+                    self.assertEqual(tail.interrupted_prompt, 'original')
 
     def test_simulator_reuses_matching_turn_and_waits_for_target_retry(self):
         body = {'model': 'deepseek-flash', 'messages': [{'role': 'user', 'content': 'hello'}]}

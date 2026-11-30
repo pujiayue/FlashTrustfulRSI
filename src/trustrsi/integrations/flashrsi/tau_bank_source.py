@@ -3,6 +3,7 @@
 from collections import deque
 from contextlib import closing
 from dataclasses import replace
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ from trustrsi.evidence.provider_receipts import settled, text_worker_transport, 
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
+from .runtime.responses import DeepSeekResponsesProvider, validate_response
 from .tau_receipts import snapshot_turn, verify_rejected_snapshot_turn
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -36,6 +38,24 @@ class BankingSourcePrefix:
         _require(source not in ancestors, "Cyclic Banking source continuation")
         manifest = source / "manifest.json"
         old = _read(manifest)
+        codex_repair = binding.get("banking_rejected_codex_tool_tail") is True
+        first_pi = binding.get("banking_rejected_first_tool_tail") is True
+        profile = old["algorithm"]["name"], old["harness"]
+        if codex_repair and (
+            set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_rejected_codex_tool_tail"}
+            or profile != ("ace", "codex") or old.get("invocation_prefix")
+            or old["scope"] != "development_only" or old["formal_data_used"]
+        ):
+            raise ValueError("Expected the sealed ACE Codex Banking tool rejection")
+        if first_pi and (
+            set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_rejected_first_tool_tail"}
+            or profile != ("adas", "pi") or old.get("invocation_prefix")
+            or old["scope"] != "development_only" or old["formal_data_used"]
+            or any(source.glob("invocations/worker-*"))
+        ):
+            raise ValueError("Expected the sealed first ADAS Pi Banking episode before any editor")
+        self.target_route = ("responses", DeepSeekResponsesProvider.endpoint) if codex_repair else ("chat", _CHAT)
+        self.replay_worker_invocations = not first_pi
         _require(
             digest(manifest) == binding["manifest_sha256"]
             and old["image"] == image
@@ -43,12 +63,11 @@ class BankingSourcePrefix:
             and old["model"] == "deepseek-flash"
             and old["runs_formal_eval"] is False
             and old["source"]["name"] == "tau3_banking"
-            and old["worker"]["type"] == "llm"
-            and (old["algorithm"]["name"], old["harness"])
-            in {
+            and old["worker"]["type"] == ("miniagent" if first_pi else "llm")
+            and (first_pi or codex_repair or profile in {
                 ("ace", "openclaw"), ("opro", "opencode"), ("opro", "hermes"), ("gepa", "pi"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"),
-            }
+            })
             and not (source / "trust/selection.json").exists()
             and _read(source / "status.json")["status"] == "failed",
             "Expected Banking source evolution interrupted before native selection",
@@ -76,7 +95,7 @@ class BankingSourcePrefix:
         *complete, interrupted = receipts
         failure = _read(interrupted)
         _require(
-            complete
+            (not complete if first_pi else bool(complete))
             and [p.name for p in receipts]
             == [f"{i:06d}.json" for i in range(1, len(receipts) + 1)]
             and failure["status"] == "failed"
@@ -84,9 +103,10 @@ class BankingSourcePrefix:
             and not failure["child_exit"],
             "Expected complete Banking episodes followed by one native target rejection",
         )
-        ledgers = {role: ledger_status(source / f"provider-{role}") for role in _ROLES}
+        target_role, _ = self.target_route
+        ledgers = {role: ledger_status(source / f"provider-{role}") for role in {*_ROLES, target_role}}
         unindexed = binding.get("banking_recover_completed_episode") is True
-        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed
+        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed or codex_repair or first_pi
         if unindexed:
             _require(
                 set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", "banking_recover_completed_episode"}
@@ -95,7 +115,7 @@ class BankingSourcePrefix:
                 and len(complete) == 3 and not failure["inference_failures"],
                 "Expected the original OPRO Hermes candidate pair with one additional scored episode",
             )
-        elif repair_tail:
+        elif repair_tail and not (codex_repair or first_pi):
             _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
                      and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
                      and not failure['inference_failures'],
@@ -104,7 +124,7 @@ class BankingSourcePrefix:
             _require(failure["native_error"] == "Tau Target turn failed (RuntimeError)",
                      "Expected the native target rejection in the first Banking run")
             identifier, state, *_ = self._rejection(failure)
-            rejected = {"role": "chat", "call_id": identifier, "state": state}
+            rejected = {"role": target_role, "call_id": identifier, "state": state}
         else:
             rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
         self.episodes = deque(self.prior.episodes if self.prior else ())
@@ -129,7 +149,8 @@ class BankingSourcePrefix:
         if repair_tail:
             from .tau_bank_tail import BankingRejectedToolTail
 
-            self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem), first, rejected)
+            self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem), first, rejected,
+                                                target_route=self.target_route)
         ledgers = list(ledgers.values())
         self.usage = {
             "requests": sum(len(ledger["calls"]) for ledger in ledgers),
@@ -184,7 +205,8 @@ class BankingSourcePrefix:
         return {"role": role, "call_id": identifier, "state": state, **interruption}
 
     def _rejection(self, failure):
-        path = self.source / "provider-chat/deepseek-debug.sqlite3"
+        target_role, endpoint = self.target_route
+        path = self.source / f"provider-{target_role}/deepseek-debug.sqlite3"
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             (receipt,) = db.execute(
                 "SELECT call_id,status,error,request,response,request_hash FROM calls WHERE status!='success'"
@@ -205,14 +227,32 @@ class BankingSourcePrefix:
         _require(
             invocation == last, "The original source continued after the rejection"
         )
-        verify_rejected_snapshot_turn(receipt, process, document, number)
+        if target_role == "chat":
+            verify_rejected_snapshot_turn(receipt, process, document, number)
+        else:
+            _, state, error, raw_request, raw_reply, checksum = receipt
+            request, reply = json.loads(raw_request), json.loads(raw_reply)
+            validate_response(reply)
+            declared = {item["name"] for tool in request["tools"] for item in tool.get("tools", [tool])}
+            proposed = {item["name"] for item in reply["output"]
+                        if item["type"] in {"function_call", "custom_tool_call"}}
+            _require(
+                state == "invalid_response" and number == process["inference_calls"] == 1
+                and error == "ValueError: Returned tool was not declared by native Codex"
+                and document["status"] == "error" and request["model"] == "deepseek-flash"
+                and sha256((endpoint + "\0" + raw_request).encode()).hexdigest() == checksum
+                and proposed - declared == {"grep"} and "exec_command" in declared
+                and not failure["inference_failures"],
+                "Expected the witnessed undeclared grep call in the native Codex episode",
+            )
         return receipt
 
     def _recover_episodes(self, old, receipt_paths, rejected, failure, *, all_completed):
         source = self.source
         def provider_rows(role):
             witness = {"witnessed_rejection": rejected["call_id"], "rejected_state": rejected["state"]}
-            return tuple(settled(source, role, _CHAT, **(witness if role == rejected["role"] else {})))
+            endpoint = self.target_route[1] if role == self.target_route[0] else _CHAT
+            return tuple(settled(source, role, endpoint, **(witness if role == rejected["role"] else {})))
 
         requests = provider_rows("chat")
         self.worker_rows = {
@@ -221,9 +261,11 @@ class BankingSourcePrefix:
             if call.startswith("text-worker-")
         }
         self.worker_calls = frozenset(self.worker_rows)
-        target = {call for call, *_ in requests if call.startswith("source-")}
+        target_requests = requests if self.target_route[0] == "chat" else provider_rows(self.target_route[0])
+        target = {call for call, *_ in target_requests if call.startswith("source-")}
         _require(
-            len(requests) == len(target) + len(self.worker_rows),
+            len(requests) + (len(target_requests) if self.target_route[0] != "chat" else 0)
+            == len(target) + len(self.worker_rows),
             "Unexpected Banking role requests",
         )
         roles = {role: provider_rows(role) for role in ("simulator", "judge")}

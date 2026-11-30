@@ -20,7 +20,8 @@ _RETRY_NOTE = (
 
 
 class _BankingEpisodeWindow:
-    def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source'):
+    def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source',
+                 target_route=('chat', _CHAT)):
         self.task_id = receipt['task_id']
         self.task_checksum = receipt['task_checksum']
         self.snapshot = receipt['snapshot_id']
@@ -31,7 +32,7 @@ class _BankingEpisodeWindow:
         if first_turn >= last or receipt['role_calls'].get('judge', 0):
             raise ValueError('Expected recorded Banking target turns without judge inference')
         target = {}
-        for row in settled(source, 'chat', _CHAT, witnessed_rejection=rejection):
+        for row in settled(source, *target_route, witnessed_rejection=rejection):
             role = row[0].rsplit('-', 1)[0]
             stem, _, position = role.rpartition('-')
             if stem == role_stem and first_turn <= int(position) < last:
@@ -130,12 +131,13 @@ class _BankingEpisodeWindow:
 
 
 class BankingRejectedToolTail(_BankingEpisodeWindow):
-    def __init__(self, source, failure, episode, first_turn, rejection):
+    def __init__(self, source, failure, episode, first_turn, rejection, *, target_route=('chat', _CHAT)):
         invocation, _, count = rejection['call_id'].rpartition('-')
         role_stem, _, ordinal = invocation.rpartition('-')
         if count != '0001':
             raise ValueError('The rejected Banking tool must be the first request of its turn')
-        super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'], role_stem=role_stem)
+        super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'],
+                         role_stem=role_stem, target_route=target_route)
         files, _, _ = snapshot_turn(source, invocation, self.snapshot,
                                    expected_errors=({'error_type': 'TransportError', 'calls': 1},))
         self.interrupted_prompt = self._prompt(files)
