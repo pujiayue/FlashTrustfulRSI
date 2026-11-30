@@ -88,6 +88,9 @@ class DeveloperArtifactTests(unittest.TestCase):
         config = {"fail_to_pass": '["new feature"]', "pass_to_pass": ["existing operation"]}
         with self.assertRaises(ValueError):
             test_counts(config, {"tests": []})
+        rejected = test_counts(config, {"tests": []}, compiler_rejected=True)
+        self.assertEqual((rejected["f2p_total"], rejected["p2p_total"]), (1, 1))
+        self.assertEqual((rejected["f2p_observed"], rejected["p2p_observed"]), (0, 0))
         counts = test_counts(
             config,
             {

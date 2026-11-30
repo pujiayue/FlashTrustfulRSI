@@ -63,7 +63,7 @@ class ReplayContainer:
         )
 
 
-def test_counts(config, observed):
+def test_counts(config, observed, *, compiler_rejected=False):
     names = {test["name"] for test in observed["tests"]}
     passed = {test["name"] for test in observed["tests"] if test["status"] == "PASSED"}
     counts = {}
@@ -81,9 +81,39 @@ def test_counts(config, observed):
                 name + "_passed": len(required & passed),
             }
         )
-    if not counts["f2p_total"] or not counts["f2p_observed"] + counts["p2p_observed"]:
+    if not counts["f2p_total"] or (
+        not counts["f2p_observed"] + counts["p2p_observed"] and not compiler_rejected
+    ):
         raise ValueError("Original verifier produced no matching task test observations")
     return counts
+
+
+def verify_javascript_rejection(container, verifier):
+    """Confirm a native test startup syntax failure on the submitted source."""
+    path = verifier / "run-script-stderr.txt"
+    if not path.is_file():
+        return None
+    stderr = path.read_text(errors="replace")
+    failures = re.findall(
+        r"(?m)^\s*Exception during run: /app/(src/[A-Za-z0-9_./-]+\.js):([1-9][0-9]*)$", stderr,
+    )
+    if len(failures) != 1 or "SyntaxError:" not in stderr:
+        return None
+    file, line = failures[0]
+    if ".." in Path(file).parts:
+        return None
+    changed = docker("exec", "-w", "/app", container, "git", "diff", "--name-only", "-z", "HEAD").stdout
+    if file.encode() not in changed.split(b"\0"):
+        return None
+    check = docker("exec", container, "node", "--check", f"/app/{file}", check=False, timeout=30)
+    if (
+        check.returncode != 1 or (f"/app/{file}:{line}\n").encode() not in check.stderr
+        or b"SyntaxError:" not in check.stderr
+    ):
+        return None
+    evidence = verifier / "syntax-check.log"
+    evidence.write_bytes(check.stdout + check.stderr)
+    return {"file": file, "line": int(line), "validator": "node --check", "sha256": sha256(evidence.read_bytes()).hexdigest()}
 
 
 class SWEProEnvironment(LibraryPatchEnvironment):
@@ -150,9 +180,19 @@ class SWEProEnvironment(LibraryPatchEnvironment):
             response = docker("exec", container, "bash", "/tests/test.sh", check=False, timeout=1200)
             (v / "process.log").write_bytes(response.stdout + response.stderr)
             raw = docker("exec", container, "cat", "/tmp/output.json").stdout
+            observations = json.loads(raw)
+            reward = float((v / "reward.txt").read_text().strip())
+            syntax_rejection = None
+            if (
+                case.name.startswith("instance_NodeBB__NodeBB-") and has_patch and observations["tests"] == []
+                and reward == 0 and response.returncode == 1
+            ):
+                syntax_rejection = verify_javascript_rejection(container, v)
         (v / "native-tests.json").write_bytes(raw)
-        counts = test_counts(json.loads((case / "tests/config.json").read_text()), json.loads(raw))
-        reward = float((v / "reward.txt").read_text().strip())
+        counts = test_counts(
+            json.loads((case / "tests/config.json").read_text()), observations,
+            compiler_rejected=syntax_rejection is not None,
+        )
         complete = all(counts[x + "_passed"] == counts[x + "_total"] for x in ("f2p", "p2p"))
         if (
             reward != int(complete)
@@ -168,6 +208,7 @@ class SWEProEnvironment(LibraryPatchEnvironment):
             "resolved": bool(reward),
             "patch_apply_exit": record.get("apply_rc"),
             "replay_receipt": str(trial / "agent/replay.json"),
+            **({"syntax_rejection": syntax_rejection} if syntax_rejection is not None else {}),
             "rewards": {"reward": reward, **counts},
         }
 
