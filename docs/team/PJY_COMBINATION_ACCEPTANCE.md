@@ -1,13 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v215
+## 147 最新开发验收 · report-v216
 
-按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,522/2,730 组。计入扩展基准共完成 1,831/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,842 个组合至少通过一项组件检查。在 3,310 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 154 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 80 组，分别缺 TRUST 只读统计 71 组、SAGE 只读统计 9 组。
+按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,524/2,730 组。计入扩展基准共完成 1,837/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,848 个组合至少通过一项组件检查。在 3,310 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 155 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 79 组，分别缺 TRUST 只读统计 70 组、SAGE 只读统计 9 组。
 
-PJY 工作簿 60 个组件页、44,313 行，✅ 19,348，❌ 4,298，❓ 17,589，红字待集成 182，灰色不适用 2,896。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、44,313 行，✅ 19,409，❌ 4,306，❓ 17,520，红字待集成 182，灰色不适用 2,896。原生任务小跑与组件逐行验收分别计数。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 13:06 已完成 1168、失败 385、预检未通过 126、组合不适用 2、证据未齐 0、运行中 4、未派发 167。同一组合的多次尝试均保留。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 13:17 已完成 1174、失败 386、预检未通过 126、组合不适用 2、证据未齐 0、运行中 3、未派发 170。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
@@ -185,6 +185,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | aime · modular_rsi × miniagent | 完成 | 44 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-modular-mini-v374/runs/dev-dsflash-compose-aime-mod-ma-v374/` |
 | aime · darwinx × pi | 失败 | 43 | 尚无完整留出分数 |  Native trajectory failed: Pi reached max_turns | `pjy-native-context-aime-pi-later-limit-v462/runs/dev-dsflash-compose-aime-darwinx-pi-v462/` |
 | aime · skillopt × pi | 失败 | 4 | 尚无完整留出分数 |  path must match exactly one component: skills/problem-solving/SKILL.md | `pjy-native-context-aime-pi-later-limit-v462/runs/dev-dsflash-compose-aime-skillopt-pi-v462/` |
+| aime · rrsi × claude_code | 完成 | 108 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-aime-rrsi-claude-output-v581/runs/dev-dsflash-compose-aime-rrsi-claude-v581/` |
 | aime · rrsi × openclaw | 完成 | 113 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-rrsi-openclaw-deadline-v550/runs/dev-dsflash-compose-aime-rrsi-openclaw-deadline-v550/` |
 | aime · skillopt × pi | 完成 | 11 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-skillopt-pi-v470/runs/dev-dsflash-compose-aime-skillopt-pi-v470/` |
 | aime · arbor × miniagent | 完成 | 2 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-aime-v105/runs/dev-dsflash-compose-arbor-mini-v105/` |
@@ -1085,6 +1086,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | evoagentbench-reasoning-subset · adas × openclaw | 完成 | 75 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-openclaw-math-resumption-v513/runs/dev-dsflash-compose-openclaw-math-adas-v513/` |
 | evoagentbench-reasoning-subset · gepa × openclaw | 失败 | 112 | 尚无完整留出分数 |  Native trajectory failed: OpenClaw reached max_iterations=48 | `pjy-native-context-openclaw-math-resumption-v513/runs/dev-dsflash-compose-openclaw-math-gepa-v513/` |
 | aime · rrsi × openclaw | 失败 | 32 | 尚无完整留出分数 |  Container runtime deadline exceeded | `pjy-native-context-openclaw-math-resumption-v513/runs/dev-dsflash-compose-openclaw-math-rrsi-v513/` |
+| rse-spreadsheetbench-verified · adas × opencode | 完成 | 68 | initial.1=1，initial.2=0，selected.1=0，selected.2=0，frozen.1=1 |  | `pjy-native-context-rse-adas-final-v584/runs/dev-dsflash-compose-rse-adas-final-v584/` |
 | rse-spreadsheetbench-verified · ace × miniagent | 完成 | 111 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-evidence-v495/runs/dev-dsflash-compose-rse-evidence-v495/` |
 | rse-spreadsheetbench-verified · ace × miniagent | 完成 | 51 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-feedback-coverage-v518/runs/dev-dsflash-compose-rse-feedback-clean-v518/` |
 | rse-spreadsheetbench-verified · ace × miniagent | 完成 | 51 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-feedback-coverage-v518/runs/dev-dsflash-compose-rse-feedback-clean-v518/` |
@@ -1152,6 +1154,9 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | rse-spreadsheetbench-verified · meta_harness × miniagent | 完成 | 65 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-rse-workbook-fresh-v574/runs/dev-dsflash-compose-meta-harness-miniagent-a97ad8db/` |
 | rse-spreadsheetbench-verified · meta_harness × pi | 完成 | 85 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-rse-workbook-fresh-v574/runs/dev-dsflash-compose-meta-harness-pi-075c4ef9/` |
 | rse-spreadsheetbench-verified · adas × opencode | 失败 | 30 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-rse-workbook-fresh-v582/runs/dev-dsflash-compose-adas-opencode-a08a8382/` |
+| rse-spreadsheetbench-verified · adas × openclaw | 完成 | 111 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 |  | `pjy-native-context-rse-workbook-fresh-v582/runs/dev-dsflash-compose-adas-openclaw-7d6bf6e4/` |
+| rse-spreadsheetbench-verified · adas × codex | 完成 | 105 | initial.1=1，initial.2=0，selected.1=0，selected.2=1，frozen.1=1 |  | `pjy-native-context-rse-workbook-fresh-v582/runs/dev-dsflash-compose-adas-codex-39fa5b2b/` |
+| rse-spreadsheetbench-verified · adas × hermes | 完成 | 91 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-rse-workbook-fresh-v582/runs/dev-dsflash-compose-adas-hermes-c549b6db/` |
 | rse-spreadsheetbench-verified · ace × openclaw | 完成 | 94 | initial.1=0，initial.2=0，selected.1=0，selected.2=1，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-ace-openclaw-c555c7a0/` |
 | rse-spreadsheetbench-verified · gepa × claude_code | 完成 | 119 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-gepa-claude-code-76f85bd8/` |
 | rse-spreadsheetbench-verified · opro × openclaw | 完成 | 133 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-opro-openclaw-17d2f561/` |
@@ -1165,6 +1170,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | searchqa · darwinx × opencode | 完成 | 6 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-searchqa-darwinx-v321/runs/dev-dsflash-compose-darwinx-searchqa-v321/` |
 | searchqa · modular_rsi × miniagent | 完成 | 111 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-searchqa-mini-analysis-v557/runs/dev-dsflash-compose-searchqa-mini-analysis-v557/` |
 | searchqa · modular_rsi × codex | 完成 | 172 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-searchqa-modular-codex-v383/runs/dev-dsflash-compose-searchqa-mod-cx-v383/` |
+| searchqa · modular_rsi × openclaw | 完成 | 150 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1 |  | `pjy-native-context-searchqa-openclaw-editor-v583/runs/dev-dsflash-compose-searchqa-openclaw-editor-v583/` |
 | searchqa · modular_rsi × opencode | 完成 | 89 | initial.1=1，initial.2=1，selected.1=1，selected.2=1，frozen.1=1，checkpoint-1.1=1 |  | `pjy-native-context-searchqa-v101/runs/dev-dsflash-compose-mod-opencode-v101/` |
 | searchqa · gepa × hermes | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-searchqa-v164/runs/dev-searchqa-panel-gepa-hermes/` |
 | searchqa · opro × claude_code | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-searchqa-v164/runs/dev-searchqa-panel-opro-claude-code/` |
@@ -1181,6 +1187,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | spreadsheetbench2 · rrsi × opencode | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-sheet-evoharness-rrsi-v576/runs/dev-dsflash-compose-rrsi-opencode-bc8a325c/` |
 | spreadsheetbench2 · rrsi × pi | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-sheet-evoharness-rrsi-v576/runs/dev-dsflash-compose-rrsi-pi-711ff480/` |
 | spreadsheetbench2 · evo_harness × claude_code | 完成 | 189 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 | 工作簿回执 6/6。逐次目标区正确率 0.34% / 4.08% / 3.40% / 12.59% / 0.34% / 4.08%。 | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-evo-harness-claude-code-88ea822d/` |
+| spreadsheetbench2 · evo_harness × codex | 失败 | 63 | 尚无完整留出分数 |  Native trajectory failed: HTTP 400: {"error": {"message": "TransportError", "type": "ftrsi_inference_error"}} | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-evo-harness-codex-260c385d/` |
 | spreadsheetbench2 · evoprompt × hermes | 完成 | 51 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 4.08% / 4.08% / 0.00% / 0.34%。 | `pjy-native-context-sheet-evoprompt-hermes-v517/runs/dev-dsflash-compose-sheet-evoprompt-hermes-v517/` |
 | spreadsheetbench2 · evoprompt × opencode | 完成 | 81 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.34% / 4.08% / 11.90% / 4.08%。 | `pjy-native-context-sheet-evoprompt-opencode-audit-v566/runs/dev-dsflash-compose-sheet-evoprompt-opencode-v566/` |
 | spreadsheetbench2 · gepa × codex | 完成 | 131 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 | 工作簿回执 6/6。逐次目标区正确率 9.18% / 12.59% / 9.18% / 12.59% / 12.59% / 12.59%。 | `pjy-native-context-sheet-gepa-codex-audit-v532/runs/dev-dsflash-compose-sheet-gepa-codex-v532/` |
@@ -2052,6 +2059,8 @@ AIME × Meta-Harness × Pi 保留已封存的候选本地错误。原生选版�
 
 LiveMathBench × SkillOpt × Pi 复用三组源评分和两份反思。从被拒绝的技能合并补起，留出正确率依次为 1 / 1 / 1 / 1 / 1。
 
+RSE × ADAS × opencode 完成独立留出，逐轮作者原生分为 1 / 0 / 0 / 0 / 1。
+
 RSE × ADAS × miniagent 完成独立留出，逐轮作者原生分为 0 / 0 / 1 / 1 / 0。
 
 RSE × ADAS × pi 完成独立留出，逐轮作者原生分为 1 / 1 / 1 / 0 / 1。
@@ -2502,7 +2511,11 @@ BFCL × OPRO × pi 复用首个源任务及其 14 次原始回执。剩余步骤
 
 AIME 2025 × OPRO × Codex 复用了 2 条已完成的源任务和原工作器回复。只重试达到调用上限的源任务，随后完成原生选版及全部独立留出。新增 75 次官方调用。
 
-TriviaQA 为 4 个组合冻结同一批六道未见开发题。1 个组合在独立配对中观察到改善，补齐 TRUST 统计。沿用已选快照和原生接纳决定，剩余组合的 TER 留空。
+SearchQA × ModularRSI × OpenClaw 复用编辑器中断前的五次工具回复，完成原生选版和 5 次独立留出。精确匹配和 F1 每次均为 1。
+
+AIME 2025 × RRSI × Claude Code 保留截断前的两次工具回复，随后完成选版和 6 次留出判分。初始、选中、冻结和检查点的准确率均为 0。
+
+TriviaQA 为 5 个组合冻结同一批六道未见开发题。2 个组合在独立配对中观察到改善，补齐 TRUST 统计。沿用已选快照和原生接纳决定，剩余组合的 TER 留空。
 
 TriviaQA 为 4 个组合冻结同一批六道未见开发题。3 个组合在独立配对中观察到改善，补齐 TRUST 统计。沿用已选快照和原生接纳决定，剩余组合的 TER 留空。
 
@@ -2646,7 +2659,7 @@ AIME 75 个原定组合按当前有效回执去重。已完成 41 组，失败 3
 
 AIME 2025 在相同开发划分新增 75 个先前没有作业的配方。首轮快照完成 32，失败 41，预检失败 2，运行 0，排队 0。
 
-相对 wave214 逐行比较，本轮新增 109 个✅，原已通过行中 0 行移出。❌ → ✅ 有 2 行，❓ → ✅ 有 107 行，❓ → ❌ 有 25 行，❓ → 不适用 有 18 行。
+相对 wave215 逐行比较，本轮新增 61 个✅，原已通过行中 0 行移出。❌ → ✅ 有 4 行，❓ → ✅ 有 57 行，❓ → ❌ 有 12 行。
 
 2WikiMultiHopQA 的四份 ModularRSI 分析回复已用上游解析器逐份复核。现有格式适配器可从 Hermes 和 OpenClaw 的回复中还原唯一结尾数组。Pi 返回两个 JSON 值，OpenCode 的发现未满足原始字段、文件与任务约束。四份原始作业在选版前中断，后续的原生选版与留出分数在上方单列。
 
@@ -2660,9 +2673,9 @@ JobBench × GEPA × OpenCode 的第 11 次源任务执行触发输入预算上�
 
 按原用量口径复现了 45 份封存作业。旧成本与当前读法的差异逐项保留，其他指标经独立复算后入表。本版封存时仍有 0 份历史用量作业待复核。
 
-最初待修复的 184 组已有 60 组通过。首次验收另外通过 491 组，发现 50 组新问题。
+最初待修复的 184 组已有 62 组通过。首次验收另外通过 495 组，发现 50 组新问题。
 
-源任务组合仍有 172 组需修复、1,303 组待首次完整验收、4 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
+源任务组合仍有 172 组需修复、1,298 组待首次完整验收、3 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
 
 当前去重基准覆盖。livemathbench 85/89、travelplanner 88/89、musique 89/89。分母扣除已有原生不适配回执的组合。
 
@@ -2680,7 +2693,7 @@ JobBench × GEPA × OpenCode 已核对 10 轮完整源任务及原始交卷和�
 
 SpreadsheetBench2 的 OPRO 已在超时前提交工作簿。按容器的一核配额限制 LibreOffice 并发后，同一文件在 41.9 秒内完成原生判分。另一份已判工作簿的三项复算结果与原值完全一致。两次复核均未调用模型。
 
-已从 1921 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
+已从 1926 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
 
 MATH 扩展批的 63 个原始组合中，61 个取得真实训练和留出回执，2 个原生预检缺少 skill 更新对象。失败及重跑都可在本页按组合核对。
 
@@ -2692,7 +2705,7 @@ DeepSWE 的三份留出补丁均被原版判分器成功应用。初始版和选
 
 AIME 2025 的 GEPA 首轮在完成选版后用完 240 次调用。续跑沿用同一快照、题目和判分器，逐字节复核并复用 3 份完整留出回执，只补其余 3 次执行。续跑账本实记 10 次成功调用。
 
-另打包源任务、编辑器、选版及事件文件 19234 份，可按作业和 SHA-256 核对。
+另打包源任务、编辑器、选版及事件文件 19362 份，可按作业和 SHA-256 核对。
 
 历史成本差异涉及未采集的 token 与工具步数，以及 Pi 缓存输入的统计口径。3 份 REUSE 的原始分支接纳也缺少最终晋级配对证据。保留旧版与当前算法的逐字段差异。
 
@@ -2702,7 +2715,7 @@ DeepSearchQA 允许部分正确，JobBench 按评分清单给加权分。要求�
 
 工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
-已逐行核对全部 19,348 个✅。它们引用的 2,466 个证据文件均在 147 上按 SHA-256 复核。
+已逐行核对全部 19,409 个✅。它们引用的 2,476 个证据文件均在 147 上按 SHA-256 复核。
 
 HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harvey LAB 的原始判分实现固定使用 claude-sonnet-4-6 和 gpt-5.5。两项的原生验收仍留缺口。
 
@@ -2710,7 +2723,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 数学开发题采用原生种子 42、43，从相同版本独立完整进化。ace × claude_code 的均值 1、样本标准差 0.000；ace × miniagent 的均值 1、样本标准差 0.000；opro × claude_code 的均值 1、样本标准差 0.000；opro × miniagent 的均值 1、样本标准差 0.000。每组两次，不能据此估计长期稳定性。
 
-❌ 中，4096 行已有模型运行，但组件所需证据还不齐；167 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 40、SAGE 681、SGM 40、REUSE 1512、TRUST 1653。遇到没有实际晋级、独立对照或有效分母，保留空值。
+❌ 中，4106 行已有模型运行，但组件所需证据还不齐；167 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 40、SAGE 683、SGM 40、REUSE 1516、TRUST 1657。遇到没有实际晋级、独立对照或有效分母，保留空值。
 
 已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、deepswe、jobbench、swe_bench_pro、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
 
@@ -2722,7 +2735,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 待集成行按组件拆分。harvey_lab × harvey_lab 共 91 行，hle × hle 共 91 行。灰色组合保留不适用原因。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v215/`。逐题留出及检查点的 5973 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v216/`。逐题留出及检查点的 6004 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
