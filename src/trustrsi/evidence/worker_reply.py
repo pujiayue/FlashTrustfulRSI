@@ -55,6 +55,8 @@ class SealedWorkerReply:
             normalized = _prefaced_fenced_review(raw, rejection)
         elif rule == "prefaced_json_review" and marker == "[ModularRSI: review]":
             normalized = _prefaced_json_review(raw, rejection)
+        elif rule == "prefaced_workbook_analysis" and marker == "[ModularRSI: analyze]":
+            normalized = _prefaced_workbook_analysis(raw, rejection)
         elif rule == "trailing_review_comma" and marker == "[ModularRSI: review]":
             normalized = _trailing_review_comma(raw, rejection)
         elif rule == "rrsi_digest_suffix" and marker == "[RRSI: digest]":
@@ -170,6 +172,18 @@ def _prefaced_json_review(raw, rejection):
     if not match:
         raise ValueError("Expected one native review object after its prose preface")
     return _validated_review(match[1])
+
+
+def _prefaced_workbook_analysis(raw, rejection):
+    from trustrsi.integrations.flashrsi.workers import _has_native_fields
+
+    lead, separator, payload = raw.strip().partition("\n\n")
+    if (lead != "The workspace is empty, so I'll base the analysis on the supplied evidence only."
+            or not separator or rejection != "Expecting value: line 1 column 1 (char 0)"
+            or not _has_native_fields(payload, list)):
+        raise ValueError("Expected the sealed workbook analysis after its prose preface")
+    json.loads(payload, object_pairs_hook=_unique_fields)
+    return payload
 
 
 def _trailing_review_comma(raw, rejection):

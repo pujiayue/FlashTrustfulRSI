@@ -190,6 +190,18 @@ def normalize_native_messages(body):
     return {**body,'system':system,'messages':messages}
 
 
+def native_inference_payload(body, per_call_output):
+    """Apply the host-side Messages contract before matching or sending a request."""
+    body = normalize_native_messages(body)
+    if body.get('model') != MODEL:
+        raise ValueError('The native harness must request deepseek-flash explicitly')
+    streaming = body.get('stream', False)
+    if type(streaming) is not bool:
+        raise ValueError('Invalid stream flag')
+    return {**body, 'stream': False, 'thinking': {'type': 'disabled'},
+            'max_tokens': min(body.get('max_tokens', 4096), per_call_output)}, streaming
+
+
 class AnthropicSocket:
     """Private inference-only socket. Authentication stays in the host process."""
 
@@ -234,14 +246,7 @@ class AnthropicSocket:
                     body = json.loads(self.rfile.read(size))
                     received['body'] = body
                     write_json(trace, received)
-                    body = normalize_native_messages(body)
-                    if body.get('model')!=MODEL:
-                        raise ValueError('The native harness must request deepseek-flash explicitly')
-                    streaming = body.get('stream',False)
-                    if type(streaming) is not bool:
-                        raise ValueError('Invalid stream flag')
-                    body.update(stream=False,thinking={'type':'disabled'},
-                                max_tokens=min(body.get('max_tokens',4096),owner.provider.budget.per_call_output))
+                    body, streaming = native_inference_payload(body, owner.provider.budget.per_call_output)
                     reply = owner.provider.invoke('anthropic',body,request_id=f'{owner.prefix}-{owner.calls:04d}')
                     data = stream_message(reply) if streaming else json.dumps(reply).encode()
                     content_type = 'text/event-stream' if streaming else 'application/json'

@@ -190,6 +190,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 raise ValueError('Unverified Claude workbook read receipt')
             spreadsheet_claude_tail = SpreadsheetClaudeReadTail(source, manifest, expected)
             discarded = expected['discarded']
+        elif index.get('reconciler') == 'spreadsheet-claude-budget':
+            from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import reconcile_workbook_claude_budget
+
+            expected, spreadsheet_claude_tail = reconcile_workbook_claude_budget(source)
+            if index != expected:
+                raise ValueError('Unverified Claude workbook request boundary')
         elif discarded is None and index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile

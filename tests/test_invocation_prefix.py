@@ -12,7 +12,9 @@ from unittest.mock import AsyncMock, patch
 from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.worker_reply import _prefaced_json_review, _repeated_empty_analysis, _trailing_review_comma
+from trustrsi.evidence.worker_reply import (
+    _prefaced_json_review, _prefaced_workbook_analysis, _repeated_empty_analysis, _trailing_review_comma,
+)
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
 from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
@@ -180,6 +182,15 @@ class InvocationPrefixTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 _prefaced_json_review(prefix + payload, rejection)
 
+    def test_prefaced_workbook_analysis_preserves_the_original_finding(self):
+        intro = "The workspace is empty, so I'll base the analysis on the supplied evidence only.\n\n"
+        error = "Expecting value: line 1 column 1 (char 0)"
+        finding = '[{"target":"agent.py","task_ids":["worksheet"],"rationale":"Evidence","change":"Keep one step"}]'
+        self.assertEqual(_prefaced_workbook_analysis(intro + finding, error), finding)
+        for payload in (finding + "\n[]", '{"accept":false}', '[{"target":"agent.py"}]'):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                _prefaced_workbook_analysis(intro + payload, error)
+
     def test_meta_history_rebases_only_disposable_paths(self):
         with TemporaryDirectory() as temporary:
             parent = Path(temporary).resolve()
@@ -208,6 +219,16 @@ class InvocationPrefixTests(unittest.TestCase):
             self.assertEqual({relocate(key, aliases): value for key, value in old['edit_inputs'].items()},
                              new['edit_inputs'])
             self.assertEqual(len(hashes), 2)
+
+            old_root, old = prepare('original', 'answer')
+            new_root, new = prepare('continuation', 'answer')
+            record = 'trust/native/trajectories/00001-baseline.json'
+            (new_root / record).write_bytes((old_root / record).read_bytes())
+            new_key = 'history-continuation/trajectories/00001-baseline.json'
+            new['edit_inputs'][new_key]['sha256'] = digest(new_root / record)
+            _, hashes = rebase_single_snapshot_history(old, new, snapshot, old_root, new_root)
+            self.assertEqual(hashes[new_key], (digest(old_root / record), digest(new_root / record)))
+
             old_root, old = prepare('original', 'answer')
             new_root, new = prepare('continuation', 'different answer')
             with self.assertRaisesRegex(ValueError, 'changed beyond'):

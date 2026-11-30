@@ -8,6 +8,7 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
 from trustrsi.integrations.flashrsi import create_benchmark
 
+from .codex_source_recovery import CodexSourceOutputContinuation
 from .runtime.codex_archive import CodexResponseArchive
 from .runtime.responses import DeepSeekResponsesProvider, validate_response
 from .spreadsheetbench2_receipts import (
@@ -181,3 +182,35 @@ def reconcile_spreadsheet_codex_audit(run):
                                for path in witnesses],
         **discarded,
     }, tail
+
+
+class SpreadsheetCodexSourceContinuation(CodexSourceOutputContinuation):
+    """Rebuild the original read-only tool history of the first source workbook."""
+
+    benchmark = "spreadsheetbench2"
+    algorithm = "adas"
+    environment = "spreadsheetbench2-native-runtime"
+    binding_name = "spreadsheet_codex_output_limit"
+    archive_type = _WorkbookResponseArchive
+    truncated_call = 12
+    after_output_limit = staticmethod(SpreadsheetCodexAuditTail._resume_tool_turn)
+
+    def verify_original_input(self, manifest):
+        identity = self.inputs["environment"]
+        membership = create_benchmark(manifest["source"]).load()
+        task, = (row for split in ("train", "dev") for row in membership[split]
+                 if row.task_id == identity["task_id"])
+        declared = manifest["input_membership"]["source"]
+        (record,) = (self.source / "environment-spreadsheetbench2").glob("*.json")
+        previous = _read(record)
+        if (
+            self.inputs.get("editing") or task.task_id not in {*declared["train"], *declared["dev"]}
+            or identity["task_checksum"] != task.metadata["task_checksum"]
+            or previous["task_id"] != task.task_id or previous["task_checksum"] != identity["task_checksum"]
+            or previous["status"] != "failed" or previous["phase"] != "harness" or previous["submission"] is not None
+            or not previous["tools"]
+            or any(row["name"] not in {"workbook_read", "workbook_sheets", "workbook_scan_errors"}
+                   for row in previous["tools"])
+        ):
+            raise ValueError("Expected the sealed, read-only source workbook interruption")
+        verify_workbook_observations(Path(task.env) / "environment/input.xlsx", previous["tools"])

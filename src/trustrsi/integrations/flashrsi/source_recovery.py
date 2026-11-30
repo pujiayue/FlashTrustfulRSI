@@ -15,6 +15,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .gdpval_codex_source import GDPValCodexOutputContinuation
 
         return GDPValCodexOutputContinuation(binding, recipe, image, upstream)
+    if binding.get("spreadsheet_codex_output_limit") is True:
+        from .spreadsheet_codex_audit import SpreadsheetCodexSourceContinuation
+
+        return SpreadsheetCodexSourceContinuation(binding, recipe, image, upstream)
     if binding.get("openclaw_turn_limit") is True:
         from .openclaw_recovery import OpenClawTurnFinalizer
 

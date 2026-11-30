@@ -73,6 +73,8 @@ class EditorTailTests(unittest.TestCase):
         tail.edits = {key:checksum}
         tail.files = {key:{'mode':0o644,'data':b64encode(partial).decode()}}
         tail.aliases = {}
+        tail.history_hashes = {}
+        tail.normalized_history = ()
         with tempfile.TemporaryDirectory() as temp:
             file = Path(temp)/key
             file.write_bytes(b'original')
@@ -86,6 +88,21 @@ class EditorTailTests(unittest.TestCase):
         self.assertNotEqual(more['edited_files'],tail.files)
         with self.assertRaisesRegex(ValueError,'checkpoint'):
             tail.verify_export({'edited_files':{key:{'mode':0o644,'unchanged_sha256':'f'*64}}})
+
+    def test_relocated_history_requires_the_verified_checksum_after_continuation(self):
+        tail = EditorTail.__new__(EditorTail)
+        old = "history-old/index.json"
+        new = "history-new/index.json"
+        tail.aliases = {"history-old": "history-new"}
+        tail.normalized_history = (old,)
+        tail.history_hashes = {new: ("original", "relocated")}
+        tail.files = {old: {"unchanged_sha256": "original", "mode": 0o644}}
+        tail.edits = {}
+        entry = {"unchanged_sha256": "relocated", "mode": 0o644}
+        tail.verify_export({"edited_files": {new: entry}})
+        for invalid in ({"unchanged_sha256": "original", "mode": 0o644}, {**entry, "mode": 0o664}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "changed native history"):
+                tail.verify_export({"edited_files": {new: invalid}})
 
     def test_real_transcript_is_restored_once_per_request_with_tools_bound(self):
         tail = EditorTail.__new__(EditorTail)

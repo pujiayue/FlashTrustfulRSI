@@ -1,4 +1,4 @@
-"""Recover a sealed Claude Code workbook audit after a misspelled read-tool name."""
+"""Recover a sealed Claude Code workbook audit at an evidenced interruption."""
 
 from contextlib import closing
 from copy import deepcopy
@@ -6,15 +6,19 @@ import json
 from pathlib import Path
 import sqlite3
 from threading import Event
+from types import SimpleNamespace
 
-from trustrsi.deepseek_anthropic import MESSAGES_URL, validate_message
+from trustrsi.deepseek_anthropic import MESSAGES_URL, native_inference_payload, validate_message
+from trustrsi.deepseek_debug import ledger_status
+from trustrsi.evidence.claude_receipts import reconcile_claude_audit
 from trustrsi.evidence.claude_source import _ReplayClaudeSource, _TruncatedSourceTurn
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
+from trustrsi.integrations.flashrsi import create_benchmark
 from trustrsi.provider import write_json
 
-from .spreadsheetbench2_receipts import _FORMULA_ADDRESS
+from .spreadsheetbench2_receipts import _FORMULA_ADDRESS, verify_workbook_observations
 
 
 def _read(path):
@@ -42,8 +46,7 @@ def _restore_read_name(request, response):
     return {**response, "content": [{**block, "name": _DECLARED}]}
 
 
-class SpreadsheetClaudeReadTail(_ReplayClaudeSource):
-    """Replay settled tools and repair only the verified alias of a read-only call."""
+class _SpreadsheetClaudeAuditTail(_ReplayClaudeSource):
 
     @staticmethod
     def canonical(request):
@@ -72,6 +75,22 @@ class SpreadsheetClaudeReadTail(_ReplayClaudeSource):
                         }
                         block["text"] = json.dumps(value, ensure_ascii=False)
         return body
+
+    def take(self, output, payload):
+        current = payload["config"]
+        if (self.resumed or output.name != self.invocation
+                or Path(current["source_dir"]).resolve() != (output.parents[1] / "seed").resolve()
+                or {**payload, "config": {**current, "source_dir": self.inputs["config"]["source_dir"]}} != self.inputs):
+            raise ValueError("Resumed Claude workbook invocation changed the original task or snapshot")
+
+    def verify(self, destination):
+        if not self.resumed or len(self.restored) != len(self.expected):
+            raise ValueError("Claude Code did not consume its sealed workbook tool prefix")
+        write_json(destination / "continued-spreadsheet-claude-audit.json", {**self.receipt, "reused": self.restored})
+
+
+class SpreadsheetClaudeReadTail(_SpreadsheetClaudeAuditTail):
+    """Replay settled tools and repair only the verified alias of a read-only call."""
 
     def __init__(self, run, manifest, index):
         self.role = f"{manifest['audits'][0]['name']}-initial-rep2"
@@ -115,14 +134,74 @@ class SpreadsheetClaudeReadTail(_ReplayClaudeSource):
         self.resumed = False
         self.ready = Event()
 
-    def take(self, output, payload):
-        current = payload["config"]
-        if (self.resumed or output.name != self.invocation
-                or Path(current["source_dir"]).resolve() != (output.parents[1] / "seed").resolve()
-                or {**payload, "config": {**current, "source_dir": self.inputs["config"]["source_dir"]}} != self.inputs):
-            raise ValueError("Resumed Claude workbook invocation changed the original task or snapshot")
+class SpreadsheetClaudeBudgetTail(_SpreadsheetClaudeAuditTail):
+    """Reuse completed workbook reads and continue the first unbilled turn."""
 
-    def verify(self, destination):
-        if not self.resumed or len(self.restored) != 18:
-            raise ValueError("Claude Code did not consume its sealed workbook tool prefix")
-        write_json(destination / "continued-spreadsheet-claude-audit.json", {**self.receipt, "reused": self.restored})
+    def __init__(self, run, manifest):
+        audit, = manifest["audits"]
+        self.role = f"{audit['name']}-selected"
+        self.invocation = f"{self.role}-000001"
+        path = run / "invocations" / self.invocation
+        self.inputs, process, result = (_read(path / f) for f in ("input.json", "process.json", "result.json"))
+        count = process["inference_calls"]
+        request = run / "provider-messages" / f"{self.invocation}-native-{count:04d}.json"
+        stopped = _read(request)
+        ledger = ledger_status(run / "provider-messages")
+        task, = create_benchmark(audit["benchmark"]).load()["test"]
+        task_hash = task.metadata["task_checksum"]
+        failed_file, = (file for file in (run / "environment-spreadsheetbench2").glob("*.json")
+                        if (row := _read(file))["status"] == "failed" and row["task_id"] == task.task_id)
+        failed = _read(failed_file)
+        if (
+            (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+            != ("spreadsheetbench2", "modular_rsi", "claude_code")
+            or manifest["scope"] != "development_only" or manifest["formal_data_used"]
+            or manifest["runs_formal_eval"] or manifest.get("resume_from")
+            or process["returncode"] or result["document"]["status"] != "error"
+            or signature(self.inputs) != result["input_sha256"] or self.inputs["editing"]
+            or self.inputs["environment"]["task_checksum"] != task_hash or failed["task_checksum"] != task_hash
+            or self.inputs["environment"]["task_id"] != task.task_id
+            or self.inputs["snapshot_id"] != _read(run / "trust/selection.json")["snapshots"]["selected"]["id"]
+            or failed["submission"] is not None or failed["phase"] != "harness"
+            or stopped["error_type"] != "BudgetExceeded"
+            or stopped["error"] != "Insufficient remaining budget for this request reservation"
+            or len(ledger["calls"]) != manifest["budget"]["requests"] or count != 18
+        ):
+            raise ValueError("Expected the sealed selected-workbook audit at its request ceiling")
+        verify_workbook_observations(Path(task.env) / "environment/input.xlsx", failed["tools"])
+        rows = [row for row in settled(run, "messages", MESSAGES_URL) if row[0].startswith(self.invocation + "-")]
+        if [row[0] for row in rows] != [f"{self.invocation}-{i:04d}" for i in range(1, count)]:
+            raise ValueError("Missing ordinal in the paid workbook turns")
+        for _, _, reply, *_ in rows:
+            validate_message(reply)
+        self.expected = [(call, self.canonical(body), reply, checksum) for call, body, reply, _, _, checksum in rows]
+        body, _ = native_inference_payload(stopped["body"], manifest["budget"]["per_call_output"])
+        self.boundary = self.canonical(body)
+        self.receipt = {"original": str(run), "unbilled_call": f"{self.invocation}-{count:04d}",
+                        "unbilled_native_sha256": digest(request)}
+        self.witnesses = [path / name for name in ("input.json", "process.json", "result.json")]
+        self.witnesses.extend((request, failed_file))
+        self.tails = {self.invocation: self}
+        self.restored = []
+        self.resumed = False
+        self.ready = Event()
+
+    def transport(self, provider, output):
+        def resume(protocol, body, request_id):
+            if not self.resumed and self.canonical(body) != self.boundary:
+                raise ValueError("The unbilled workbook request changed in the isolated replay")
+            return provider.invoke(protocol, body, request_id=request_id)
+
+        return super().transport(SimpleNamespace(budget=provider.budget, db=provider.db, invoke=resume), output)
+
+
+def reconcile_workbook_claude_budget(run):
+    """Seal the two original grades and the witnessed selected-workbook interruption."""
+    index = reconcile_claude_audit(run)
+    (audit,) = index["audits"].values()
+    if {(x["role"], x["repetition"]) for x in audit["executions"]} != {("initial", 1), ("initial", 2)}:
+        raise ValueError("Expected the two original initial workbook grades")
+    tail = SpreadsheetClaudeBudgetTail(run, _read(run / "manifest.json"))
+    return {**index, "reconciler": "spreadsheet-claude-budget",
+            "pending_witnesses": [{"file": str(file.relative_to(run)), "sha256": digest(file)}
+                                  for file in tail.witnesses]}, tail

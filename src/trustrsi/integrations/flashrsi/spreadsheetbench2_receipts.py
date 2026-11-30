@@ -17,6 +17,7 @@ from trustrsi.evidence.provider_receipts import settled, verified_http_interrupt
 from trustrsi.provider import write_json
 from trustrsi.evidence.store import ArtifactStore
 
+from .runtime.responses import DeepSeekResponsesProvider, validate_response
 from .runtime.pi_replay import PI_CHECKOUT as _PI_CHECKOUT, PI_CWD as _PI_CWD
 from .runtime.pi_replay import pi_sandbox_paths as _pi_sandbox_paths
 from .runtime.pi_replay import relocate_arguments as _relocate_arguments, replace_paths as _replace_paths
@@ -189,31 +190,46 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-def _sealed_workbook_reader(run, worker):
-    filename = "tools/sheet_read.py"
+def _source_final_text(reply, protocol):
+    if protocol == "chat":
+        final, = reply["choices"]
+        return final["message"]["content"] if final["finish_reason"] == "stop" else None
+    validate_response(reply)
+    entries = [entry for entry in reply["output"] if entry["type"] != "reasoning"]
+    if not entries:
+        # The isolated workbook verifier, checked separately, is the submission evidence.
+        return ""
+    (message,) = entries
+    (content,) = message["content"]
+    if (message["type"], message.get("role"), content["type"]) != ("message", "assistant", "output_text"):
+        raise ValueError("Expected the original final Codex workbook text")
+    return content["text"]
+
+
+def _sealed_workbook_addition(run, worker, filename, *, write_turn, rejected_turn):
     original = run / "invocations" / worker
     inputs = _read(original / "input.json")["edit_inputs"]
     exported = _read(original / "result.json")["document"]["edited_files"]
-    rejected = f"{worker}-0017"
+    rejected = f"{worker}-{rejected_turn:04d}"
     receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
     if receipt is None:
         raise ValueError("Missing the original workbook editor rejection")
     _, request, _ = receipt
     previous, = (reply for name, _, reply, *_ in settled(run, "chat", _CHAT, witnessed_rejection=rejected)
-                 if name == f"{worker}-0016")
+                 if name == f"{worker}-{write_turn:04d}")
     choice, = previous["choices"]
     written, = choice["message"]["tool_calls"]
-    assistant, observation = request["messages"][-2:]
     function = written["function"]
     args = json.loads(function["arguments"])
     data = base64.b64decode(exported[filename]["data"], validate=True)
+    messages = request["messages"]
+    before, = (i for i, row in enumerate(messages) if row.get("tool_calls") == [written])
     if (
         set(exported) - set(inputs) != {filename} or set(inputs) - set(exported)
         or choice["finish_reason"] != "tool_calls" or function["name"] != "write_file"
         or set(args) != {"path", "content"} or args["path"] != filename or not 0 < len(data) <= 32768
         or not isinstance(args["content"], str) or args["content"].encode() != data
-        or assistant["tool_calls"] != [written]
-        or observation != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {filename}"}
+        or messages[before + 1] != {"role": "tool", "tool_call_id": written["id"], "content": f"Wrote {filename}"}
     ):
         raise ValueError("Workbook reader addition does not match its real authorized write")
     return {filename: sha256(data).hexdigest()}
@@ -234,7 +250,9 @@ class _SpreadsheetSourceArchive:
             data = _read(trace)
             cohorts.extend((trace, data["snapshot_id"], row) for row in data["trajectories"])
         tasks = {task.task_id: task for task in (*benchmark.train, *benchmark.dev)}
-        requests = tuple(settled(run, "chat", _CHAT, witnessed_rejection=rejected))
+        protocol = "responses" if recipe["harness"] == "codex" else "chat"
+        endpoint = _CHAT if protocol == "chat" else DeepSeekResponsesProvider.endpoint
+        requests = tuple(settled(run, protocol, endpoint, witnessed_rejection=rejected))
         if len(cohorts) != count:
             raise ValueError("Expected every graded native spreadsheet source execution")
         self.ready = deque()
@@ -250,13 +268,12 @@ class _SpreadsheetSourceArchive:
             evidence, suffix_length, _ = verify(row, inputs["snapshot_id"])
             invocation = files[0].parent.name
             calls = _matching_calls(requests, invocation, process["inference_calls"])
-            final = calls[-1][2]["choices"][0]
             if (
                 process.get("wire_errors") or row["status"] != "finished" or not finished
                 or document.get("edited_files") is not None or output != row["output"]
                 or row["messages"][1:-suffix_length] != messages
                 or row["task"] != native_adapter.records.task_record(task)
-                or final["finish_reason"] != "stop" or final["message"]["content"] != output
+                or _source_final_text(calls[-1][2], protocol) != output
             ):
                 raise ValueError("Spreadsheet seed does not match its settled native rollout")
             original = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
@@ -308,6 +325,8 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         ("ahe", "miniagent"): ("worker-000004", "[AHE: evolve]", ("00001-baseline.json",), 2, 17),
         ("arbor", "hermes"): ("worker-000007", "[Arbor: execute]",
                              ("00001-baseline-train.json", "00002-baseline-dev.json"), 3, 19),
+        ("meta_harness", "miniagent"): ("worker-000001", "[Meta-Harness: propose]", ("00001-baseline.json",), 1, 22),
+        ("meta_harness", "opencode"): ("worker-000001", "[Meta-Harness: propose]", ("00001-baseline.json",), 1, 16),
     }
 
     def __init__(self, binding, recipe, image, upstream):
@@ -324,18 +343,34 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         ):
             raise ValueError("Expected a sealed native spreadsheet editor interruption")
         worker, marker, filenames, count, rejected = case
-        if binding["editor_rejection"] != worker or not _read(
-            run / "invocations" / worker / "input.json"
-        )["prompt"].startswith(marker):
+        editor_input = _read(run / "invocations" / worker / "input.json")
+        if binding["editor_rejection"] != worker or not editor_input["prompt"].startswith(marker):
             raise ValueError("Spreadsheet editor stage changed")
         self.archive = _SpreadsheetSourceArchive(run, old, filenames, f"{worker}-{rejected:04d}", count)
         if method == "ahe":
-            self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_reader(run, worker)}
+            self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_addition(
+                run, worker, "tools/sheet_read.py", write_turn=16, rejected_turn=rejected)}
+        elif method == "meta_harness":
+            (root,) = set(re.findall(r"`(history-[a-z0-9_]+)/index\.json`", editor_input["prompt"]))
+            self.archive.editor_checkpoint_history = tuple(path for path in editor_input["edit_inputs"]
+                                                            if path.startswith(root + "/"))
+            if old["harness"] == "miniagent":
+                self.archive.editor_checkpoint_additions = {worker: _sealed_workbook_addition(
+                    run, worker, "runtime/task_guidance.py", write_turn=20, rejected_turn=rejected)}
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
         tail, = self.tails.values()
-        if tail.remaining != (4 if method == "arbor" else 6) or self.archive.calls:
+        if tail.remaining != old["worker"]["max_turns"] - (rejected - 1) or self.archive.calls:
             raise ValueError("Spreadsheet editor continuation did not bind all source requests and remaining turns")
-        if method in {"adas", "arbor"}:
+        if method == "meta_harness":
+            tail.meta_history_parent = _read(run / "trust/native/trajectories" / filenames[0])["snapshot_id"]
+        if (method, old["harness"]) == ("meta_harness", "miniagent"):
+            if set(tail.edits) != {"runtime/editor.py", "runtime/task_guidance.py"}:
+                raise ValueError("Expected the two witnessed edits at the native final turn")
+            tail.finish_text_only()
+        elif method == "meta_harness":
+            if tail.edits or [row["function"]["name"] for row in tail.rejected_tools] != ["edit"]:
+                raise ValueError("Expected the undeclared edit on an unchanged workbook editor checkout")
+        elif method in {"adas", "arbor"}:
             if tail.edits:
                 raise ValueError("Expected an untouched checkout at the truncated editor call")
             tail.withhold_full_file_writes()
@@ -361,8 +396,8 @@ class SpreadsheetDigestPrefix(_SpreadsheetArchivedPrefix):
         if (
             set(base) != {"directory", "manifest_sha256", "spreadsheet_digest_prefix", "digest_evidence_rejection"}
             or digest(manifest) != binding["manifest_sha256"] or binding["digest_evidence_rejection"] != stage
-            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
-            != ("spreadsheetbench2", "rrsi", "hermes")
+            or (old["source"]["name"], old["algorithm"]["name"]) != ("spreadsheetbench2", "rrsi")
+            or old["harness"] not in {"hermes", "codex"} or revision is not None and old["harness"] != "hermes"
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
         ):
             raise ValueError("Expected the archived native spreadsheet RRSI digest rejection")

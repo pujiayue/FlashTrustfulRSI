@@ -78,11 +78,21 @@ class _RSESourceArchive:
             if any(name.startswith("source-") for name in calls):
                 raise ValueError("The intermediate finding retry unexpectedly ran a source task")
             return ()
+        if len(self.proof) == 14 and extension.get("keep_narrowed_tools") is True:
+            if any(name.startswith("source-") for name in calls):
+                raise ValueError("The editor retry unexpectedly repeated a workbook source task")
+            return ()
         editor = "worker-000005"
-        if (len(self.proof) != 2 or extension.get("terminal_editor") != editor
-                or extension.get("withhold_full_file_write") is not True):
-            raise ValueError("Expected the second settled workbook editor interruption")
-        self._append(run, 4, f"{editor}-0012")
+        terminal = extension.get("terminal_editor")
+        bounded_edit = extension.get("withhold_full_file_write") is True
+        if len(self.proof) == 4 and bounded_edit and terminal == "worker-000007":
+            self._append(run, 2, f"{terminal}-0019")
+        elif len(self.proof) == 2 and terminal == "worker-000004" and extension.get("normalize_prefaced_analysis") is True:
+            self._append(run, 2, None)
+        elif len(self.proof) == 2 and terminal == editor and bounded_edit:
+            self._append(run, 4, f"{editor}-0012")
+        else:
+            raise ValueError("Expected the sealed workbook continuation")
         for invocation, count in self.counts.items():
             if calls.pop(invocation, None) != ["success"] * count:
                 raise ValueError("Intermediate workbook rollout requests do not match its evidence")
@@ -212,11 +222,30 @@ class RSEWorkbookEditorPrefix(_RSEWorkbookArchivedPrefix):
         ):
             raise ValueError("Expected an interrupted native RSE workbook run")
         source_ceiling = extension and extension.get("unbilled_source_ceiling") is True
+        prefaced_analysis = extension and extension.get("normalize_prefaced_analysis") is True
+        second_edit = extension and (method, case) == ("modular_rsi", "openclaw") and set(extension) == {
+            "directory", "manifest_sha256", "terminal_editor", "editor_result_sha256",
+            "withhold_full_file_write", "preceding",
+        } and extension["terminal_editor"] == "worker-000007" and extension["withhold_full_file_write"] is True
+        narrowed_retry = extension and (method, case) == ("modular_rsi", "pi") and set(extension) == {
+            "directory", "manifest_sha256", "terminal_editor", "editor_result_sha256", "continued_turn_sha256",
+            "keep_narrowed_tools",
+        } and extension["terminal_editor"] == "worker-000011" and extension["keep_narrowed_tools"] is True
+        if second_edit and (not isinstance(extension["preceding"], dict)
+                            or extension["preceding"].get("normalize_prefaced_analysis") is not True):
+            raise ValueError("The workbook edit must follow its sealed analysis continuation")
         if source_ceiling and ((method, case) != ("modular_rsi", "miniagent") or set(extension) != {
             "directory", "manifest_sha256", "preceding", "unbilled_source_ceiling",
         }):
             raise ValueError("Unknown workbook budget extension")
-        if not source_ceiling and extension is not None and (set(extension) != {
+        if prefaced_analysis and (
+            (method, case) != ("modular_rsi", "openclaw") or set(extension) != {
+                "directory", "manifest_sha256", "terminal_editor", "editor_result_sha256",
+                "normalize_prefaced_analysis",
+            } or extension["terminal_editor"] != "worker-000004"
+        ):
+            raise ValueError("Unknown archived workbook analysis extension")
+        if not (source_ceiling or prefaced_analysis or second_edit or narrowed_retry) and extension is not None and (set(extension) != {
             "directory", "manifest_sha256", "terminal_editor", "editor_result_sha256", "withhold_full_file_write",
         } or extension["withhold_full_file_write"] is not True):
             raise ValueError("Unknown workbook editor extension")
@@ -256,6 +285,31 @@ class RSEWorkbookEditorPrefix(_RSEWorkbookArchivedPrefix):
             self.archive = _RSESourceArchive(run, old, 2, rejected=f"{editor}-0011")
             super().__init__(base, recipe, image, upstream, archived_source=self.archive)
             self._compact_interrupted_edit()
+        elif (method == "modular_rsi" and case in {"openclaw", "hermes", "pi"}
+              and (extension is None or prefaced_analysis or second_edit or narrowed_retry)
+              and set(base) == prefix_keys | {"editor_rejection"}):
+            stage, count, last_turn = {
+                "openclaw": ("worker-000002", 2, 7),
+                "hermes": ("worker-000007", 8, 10),
+                "pi": ("worker-000011", 14, 16),
+            }[case]
+            if (base["editor_rejection"] != stage
+                    or not _read(run / "invocations" / stage / "input.json")["prompt"].startswith("[ModularRSI: edit]")):
+                raise ValueError("Expected the interrupted ModularRSI checkout")
+            self.archive = _RSESourceArchive(run, old, count, rejected=f"{stage}-{last_turn:04d}")
+            super().__init__(base, recipe, image, upstream, archived_source=self.archive)
+            tail = self.tails[stage]
+            if case != "hermes":
+                self._compact_interrupted_edit()
+            elif (not tail.truncated or tail.edits
+                  or [row["function"]["name"] for row in tail.rejected_tools] != ["shell"]
+                  or len(tail.rejected_tools[0]["function"]["arguments"]) <= 32768):
+                raise ValueError("Expected the original large-shell output truncation")
+        elif ((method, case) == ("modular_rsi", "codex") and extension is None
+              and set(base) == prefix_keys | {"worker_reply_repair"}
+              and base["worker_reply_repair"] == {"invocation": "worker-000001", "rule": "identical_json_repeat"}):
+            self.archive = _RSESourceArchive(run, old, 2, response_protocol="responses")
+            super().__init__(base, recipe, image, upstream, archived_source=self.archive)
         elif ((method, case) == ("modular_rsi", "opencode") and set(base) == prefix_keys | {"finding_retry"}
               and binding["finding_retry"] == finding
               and _read(run / "status.json")["error"] == "finding must cite an editable file and supplied tasks"):
@@ -270,7 +324,7 @@ class RSEWorkbookEditorPrefix(_RSEWorkbookArchivedPrefix):
             if source_ceiling:
                 self.miniagent_prefix = self.archive.budget_boundary
                 self.history_event_count = self.miniagent_prefix.history_event_count
-            else:
+            elif not (prefaced_analysis or narrowed_retry):
                 self._compact_interrupted_edit()
         self.compact_new_edits = True
         if self.archive.counts:

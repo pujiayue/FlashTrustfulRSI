@@ -59,21 +59,23 @@ def rebase_single_snapshot_history(old, new, snapshot, source, target):
     new_root, new_checkout, new_index, new_hash = layout(new)
     record = "trajectories/00001-baseline.json"
 
-    def baseline(payload, run, history):
+    def baseline(payload, run, history, *, archived_checksum=None):
         file = run / "trust/native" / record
         key = f"{history}/{record}"
         checksum = digest(file)
         document = json.loads(file.read_bytes())
         row, = document["trajectories"]
         config = row["messages"][0]["config"]
+        seed = Path(config["source_dir"]).resolve()
+        archived_reuse = checksum == archived_checksum and seed == source / "seed"
         if (payload["edit_inputs"][key]["sha256"] != checksum or document["snapshot_id"] != snapshot
-                or Path(config["source_dir"]).resolve() != run / "seed"):
+                or (seed != run / "seed" and not archived_reuse)):
             raise ValueError("Meta-Harness baseline does not match the original execution")
         del config["source_dir"]
         return key, checksum, document
 
     old_baseline, original, before = baseline(old, source, old_root)
-    new_baseline, observed, after = baseline(new, target, new_root)
+    new_baseline, observed, after = baseline(new, target, new_root, archived_checksum=original)
     if before != after:
         raise ValueError("Meta-Harness baseline changed beyond its disposable source directory")
     old["edit_inputs"][old_index]["sha256"] = new_hash
@@ -103,7 +105,7 @@ def compact_edit_transport(invoke):
 class EditorTail:
     def __init__(self, run, name, original, document, calls, *, sealed_checkout=False,
                  allow_truncated=False, allowed_additions=None, budget_stop=False,
-                 allow_placeholder_redaction=False):
+                 allow_placeholder_redaction=False, normalized_history=()):
         db = run / "provider-chat/deepseek-debug.sqlite3"
         with closing(
             sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -139,8 +141,16 @@ class EditorTail:
                 self.edits[key] = additions[key]
                 continue
             unchanged = row.get('unchanged_sha256')
-            if row['mode'] != inputs[key]['mode'] or (unchanged is not None and unchanged != inputs[key]['sha256']):
+            same_hash = unchanged == inputs[key]['sha256']
+            normalized_mode = (
+                sealed_checkout and key in normalized_history and same_hash
+                and (inputs[key]['mode'], row['mode']) == (0o664, 0o644)
+            )
+            if (row['mode'] != inputs[key]['mode'] and not normalized_mode
+                    or unchanged is not None and not same_hash):
                 raise ValueError('Editor checkpoint differs from source permissions or input')
+            if key in normalized_history and not same_hash:
+                raise ValueError('Editor changed the read-only native history')
             if unchanged is None:
                 if not sealed_checkout or not inputs[key]['mode'] & 0o200:
                     raise ValueError('Changed editor file requires a sealed writable checkpoint')
@@ -148,6 +158,7 @@ class EditorTail:
         self.first = json.loads(rows[0][2])
         self.request = json.loads(last[2])
         self.native_tools = self.request.get("tools", ())
+        self.compact_editor_tools = original.get("compact_editor_tools") is True
         choice = json.loads(last[3])["choices"][0]
         self.budget_stop = budget_stop
         if budget_stop:
@@ -185,11 +196,14 @@ class EditorTail:
             "remaining_native_turns": self.remaining,
         }
         self.aliases = {}
+        self.history_hashes = {}
+        self.normalized_history = normalized_history
         self.withheld_tools = ()
         if budget_stop:
             self.receipt["interruption"] = "unbilled_request_budget"
 
-    def attach_previous_attempt(self, previous, witness, *, restore_bounded_file_write=False):
+    def attach_previous_attempt(self, previous, witness, *, restore_bounded_file_write=False,
+                                keep_narrowed_tools=False):
         """Bind a second continuation to the original prompt and bounded editor turn budget."""
         previous.aliases = witness["reference_aliases"]
         if witness != {**previous.receipt, "reference_aliases": previous.aliases}:
@@ -203,8 +217,23 @@ class EditorTail:
         )
         expected, original = previous._contexts(feedback_override=legacy_feedback)
         inherited = self.request["messages"][:len(first_request)]
-        if first_request != expected or inherited != expected or not (self.truncated or restore_bounded_file_write):
+        if first_request != expected or inherited != expected or not (
+            self.truncated or restore_bounded_file_write or keep_narrowed_tools
+        ):
             raise ValueError("Intermediate editor history did not extend its sealed prefix")
+        if keep_narrowed_tools:
+            if (self.truncated or previous.withheld_tools != ("write_file",) or self.edits
+                    or [row["function"]["name"] for row in self.rejected_tools] != ["write_file"]
+                    or {tool["function"]["name"] for tool in self.native_tools}
+                    != {tool["function"]["name"] for tool in previous.native_tools} - {"write_file"}):
+                raise ValueError("Expected only the withheld writer to be rejected without a checkpoint change")
+            self.withheld_tools = previous.withheld_tools
+            self.receipt["withheld_tools"] = list(self.withheld_tools)
+            self.final_prompt = (
+                "The previous write_file action was rejected and did not run. Use the declared shell tool for "
+                "one small change to the assigned editable file. Keep any helper commands temporary and do "
+                "not replace a complete source file. Finish once the change has been verified."
+            )
         if restore_bounded_file_write:
             (rejected,) = self.rejected_tools
             function = rejected["function"]
@@ -231,9 +260,9 @@ class EditorTail:
         )
 
     def withhold_full_file_writes(self):
-        if not self.truncated or not self.long_write or not {"shell", "write_file"} <= {
-            tool["function"]["name"] for tool in self.native_tools
-        }:
+        tools = {tool["function"]["name"] for tool in self.native_tools}
+        if (not self.truncated or not self.long_write or "shell" not in tools
+                or ("write_file" not in tools and not self.compact_editor_tools)):
             raise ValueError("Narrowing the editor schema requires its witnessed long-file truncation")
         self.withheld_tools = ("write_file",)
         self.receipt["withheld_tools"] = list(self.withheld_tools)
@@ -251,12 +280,24 @@ class EditorTail:
     def restore(self, checkout):
         if self.edits:
             from trustrsi.legacy.native_container import apply_export
-            apply_export(checkout,{relocate(k,self.aliases):v for k,v in self.files.items()})
+            files = {relocate(k, self.aliases): v for k, v in self.files.items()}
+            for path, (old_hash, new_hash) in self.history_hashes.items():
+                if files[path].get("unchanged_sha256") != old_hash:
+                    raise ValueError("The editor changed the archived native history")
+                files[path] = {**files[path], "unchanged_sha256": new_hash}
+            apply_export(checkout, files)
 
     def verify_export(self, document):
+        exported = document['edited_files']
+        for name in self.normalized_history:
+            path = relocate(name, self.aliases)
+            row = self.files[name]
+            checksum = self.history_hashes.get(path, (None, row['unchanged_sha256']))[1]
+            if exported.get(path) != {'unchanged_sha256': checksum, 'mode': row['mode']}:
+                raise ValueError("The resumed editor changed native history")
         for name, checksum in self.edits.items():
             key = relocate(name,self.aliases)
-            row = document['edited_files'].get(key)
+            row = exported.get(key)
             if row and 'unchanged_sha256' in row:
                 if row['unchanged_sha256'] != checksum:
                     raise ValueError('Resumed editor changed its initial checkpoint')
@@ -585,6 +626,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             tail.attach_previous_attempt(
                 previous, json.loads(witness_path.read_bytes()),
                 restore_bounded_file_write=extension.get("restore_bounded_file_write") is True,
+                keep_narrowed_tools=extension.get("keep_narrowed_tools") is True,
             )
             if extension.get("withhold_full_file_write") is True:
                 tail.withhold_full_file_writes()
@@ -706,8 +748,12 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             or identical_json_repeat(answer["answer"], schema) == answer["answer"]
         ):
             raise ValueError("Expected a sealed duplicate of the same native JSON payload")
-    review = extension.get("normalize_prefaced_review") is True
-    if review:
+    normalization = (
+        "prefaced_json_review" if extension.get("normalize_prefaced_review") is True
+        else "prefaced_workbook_analysis" if extension.get("normalize_prefaced_analysis") is True
+        else None
+    )
+    if normalization:
         from .worker_reply import SealedWorkerReply
 
         terminal = extension["terminal_editor"]
@@ -721,13 +767,13 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
                 or json.loads((path / "input.json").read_bytes())["editing"]
                 or extension["editor_result_sha256"] != digest(result_path)
                 or state.get("error_type") != "JSONDecodeError"):
-            raise ValueError("Expected the sealed terminal ModularRSI review")
-        prefix.worker_reply = SealedWorkerReply.load(run, terminal, "prefaced_json_review", state["error"])
+            raise ValueError("Expected the sealed terminal ModularRSI reply")
+        prefix.worker_reply = SealedWorkerReply.load(run, terminal, normalization, state["error"])
     if (
         calls
         or inherited != original_names
         or len(prefix.tails) != (
-            0 if duplicate_reply or review or extension.get("incomplete_target") or source_boundary else 1
+            0 if duplicate_reply or normalization or extension.get("incomplete_target") or source_boundary else 1
         )
     ):
         raise ValueError("Incomplete chain of original and intermediate receipts")

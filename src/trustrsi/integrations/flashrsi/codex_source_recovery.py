@@ -23,6 +23,7 @@ class CodexSourceOutputContinuation:
     archive_type = CodexResponseArchive
     auxiliary_ledgers = ("chat",)
     supports_text_retry = False
+    after_output_limit = None
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
@@ -60,11 +61,12 @@ class CodexSourceOutputContinuation:
         if (
             signature(self.inputs) != result["input_sha256"] or process["returncode"]
             or count != (8 if self.text_only else self.truncated_call)
-            or result["document"]["status"] != "error" or self.inputs.get("environment") is not None
+            or result["document"]["status"] != "error"
             or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]
             or any(ledger_status(self.source / f"provider-{role}")["calls"] for role in self.auxiliary_ledgers)
         ):
             raise ValueError("Original Codex output limit is not the terminal target interruption")
+        self.verify_original_input(old)
         self.rejected = f"{self.invocation}-{count:04d}"
         previous = None
         if self.text_only:
@@ -110,6 +112,10 @@ class CodexSourceOutputContinuation:
     def prepare_bundle(self, bundle):
         self.archive.pin_clock(bundle)
 
+    def verify_original_input(self, manifest):
+        if self.inputs.get("environment") is not None:
+            raise ValueError("An unexpected stateful environment was present in the original source")
+
     def bind(self, output, payload, invoke):
         actual = payload["config"]
         original = self.inputs["config"]
@@ -121,5 +127,6 @@ class CodexSourceOutputContinuation:
             raise ValueError("Codex resumed native source task or configuration changed")
 
         return self.archive.bind_transport(
-            output, invoke, source=self.source, resume_request=self._final_text if self.text_only else None,
+            output, invoke, source=self.source,
+            resume_request=self._final_text if self.text_only else self.after_output_limit,
         )

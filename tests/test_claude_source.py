@@ -67,9 +67,9 @@ class ClaudeSourceReplayTests(unittest.TestCase):
             }
 
         old = request('abc', 'one', '00e1bee2-44fa-48f4-a9d0-79209fed3110')
-        new = request('xyz', 'two', 'bd6b1921-cdc1-4379-bc46-f9301bc8462b')
+        new = request('xyz', 'two_2', 'bd6b1921-cdc1-4379-bc46-f9301bc8462b')
         self.assertEqual(canonical_request(old), canonical_request(new))
-        self.assertIn('checkout-two', new['messages'][2]['content'][1]['text'])
+        self.assertIn('checkout-two_2', new['messages'][2]['content'][1]['text'])
         new['messages'][0]['content'][0]['text'] = 'A different task'
         self.assertNotEqual(canonical_request(old), canonical_request(new))
         new['messages'][0]['content'][0]['text'] = 'The original task'

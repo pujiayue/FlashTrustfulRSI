@@ -128,6 +128,10 @@ class InvocationPrefix:
             correction["rule"] == "identical_json_repeat"
             or (correction["rule"] == "modular_analysis_envelope" and old["source"]["name"] == "searchqa")
         ))
+        archived_workbook_analysis = bool(
+            archived_source is not None and archived_codex_analysis
+            and old["source"]["name"] == "rse-spreadsheetbench-verified"
+        )
         archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
             old["source"]["name"], old["algorithm"]["name"], old["harness"]
         ) == ("evopath-finance-subset", "modular_rsi", "codex")
@@ -145,7 +149,7 @@ class InvocationPrefix:
         digest_repair = binding.get('digest_evidence_rejection')
         archived_codex_digest = bool(digest_repair and archived_source is not None
             and (old["source"]["name"], old["harness"]) in {
-                ("workbench", "codex"), ("rse-spreadsheetbench-verified", "codex"),
+                ("workbench", "codex"), ("rse-spreadsheetbench-verified", "codex"), ("spreadsheetbench2", "codex"),
             })
         archived_hermes_digest = bool(digest_repair and archived_source is not None
             and (old["source"]["name"], old["harness"]) in {("officeqa_pro", "hermes"), ("spreadsheetbench2", "hermes")})
@@ -267,7 +271,7 @@ class InvocationPrefix:
             expected_algorithm = "rrsi" if rrsi_digest else "modular_rsi"
             if (
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
-                or (archived_source is not None and not office_review)
+                or (archived_source is not None and not (office_review or archived_workbook_analysis))
                 or (binding.get("extension") and not (
                     (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
                     or binding["extension"].get("unbilled_editor_budget_stop") is True))
@@ -301,7 +305,8 @@ class InvocationPrefix:
                                                 json.loads((last/'result.json').read_bytes())['document'], states,
                                                 sealed_checkout=archived_source is not None,
                                                 allow_truncated=archived_source is not None,
-                                                allowed_additions=getattr(archived_source, 'editor_checkpoint_additions', {}).get(editor_repair))
+                                                allowed_additions=getattr(archived_source, 'editor_checkpoint_additions', {}).get(editor_repair),
+                                                normalized_history=getattr(archived_source, 'editor_checkpoint_history', ()))
         elif digest_repair:
             from .final_answer import DigestEvidenceCorrection
             if digest_repair != f"worker-{grouped['worker']:06d}":
@@ -428,13 +433,15 @@ class InvocationPrefix:
         }
         aliases = {}
         history_hashes = {}
+        tail = self.tails.get(output.name)
         if payload.get("editing") and source_input["prompt"] != payload["prompt"]:
             failure = getattr(self, "failed_candidate", None)
-            if failure and failure.meta_history_parent:
+            history_parent = failure.meta_history_parent if failure else getattr(tail, "meta_history_parent", None)
+            if history_parent:
                 from .editor_tail import rebase_single_snapshot_history
 
                 aliases, history_hashes = rebase_single_snapshot_history(
-                    source_input, payload, failure.meta_history_parent, origin, output.parents[1].resolve())
+                    source_input, payload, history_parent, origin, output.parents[1].resolve())
             else:
                 aliases = reference_aliases(source_input["prompt"], payload["prompt"])
             source_input["prompt"] = relocate(source_input["prompt"], aliases)
@@ -449,10 +456,12 @@ class InvocationPrefix:
             )
             raise ValueError(f"Original {output.name} inputs differ in {fields}")
         document = result["document"]
-        if output.name in self.tails:
+        if tail is not None:
             if len(self.pending) != 1:
                 raise ValueError("Unexpected execution after the interrupted editor")
-            self.tails[output.name].aliases = aliases
+            tail.aliases = aliases
+            if history_hashes:
+                tail.history_hashes = history_hashes
             self.restored_turns.add(output.name)
             del self.pending[output.name]
             return None

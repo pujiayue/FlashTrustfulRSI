@@ -75,7 +75,7 @@ def canonical_request(request):
                 block['text'] = normalize(block['text'])
             if skill_result:
                 block['text'] = re.sub(
-                    r'\A(Base directory for this skill: )/tmp/checkout-[a-z0-9]+(/skills/[\w-]+)\n',
+                    r'\A(Base directory for this skill: )/tmp/checkout-[a-z0-9_]+(/skills/[\w-]+)\n',
                     r'\1<native skill checkout>\2\n', block['text'])
     return body
 
