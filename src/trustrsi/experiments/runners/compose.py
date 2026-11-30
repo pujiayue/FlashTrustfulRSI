@@ -296,6 +296,7 @@ async def execute(args):
                     prefix=replay, source_gate=source_gate)
             elif spec['harness'] in SNAPSHOT_HARNESSES:
                 audit_tail = (resume_plan.get('spreadsheet_audit_tail') or
+                              resume_plan.get('bfcl_opencode_audit_tail') or
                               resume_plan.get('jobbench_audit_tail') or
                               resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('officeqa_audit_tail') or

@@ -20,6 +20,15 @@ class BFCLReceiptTests(unittest.TestCase):
                 tool = {"function": {"name": "exec", "arguments": json.dumps({"command": shell})}}
                 self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed"), count)
                 self.assertEqual(_redacted_schema_rejections(tool, "unrelated output"), 0)
+        tool = {"function": {"name": "bash", "arguments": json.dumps({"command": command + " 2>&1"})}}
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed"), 0)
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 1)
+        relative = command.replace("/workspace/environment/tool.py", "tool.py")
+        scoped = "cd /workspace/environment && " + relative + " && " + relative
+        tool["function"]["arguments"] = json.dumps({"command": scoped, "description": "Native BFCL calls"})
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 1)
+        tool["function"]["arguments"] = json.dumps({"command": scoped.replace("bfcl_call", "bfcl_current", 1)})
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 0)
 
     @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'Native FlashRSI is required')
     def test_verified_argument_quote_requires_the_original_tool_and_value(self):
@@ -83,3 +92,22 @@ class BFCLReceiptTests(unittest.TestCase):
                     _verify_rejected_tools(errors, calls)
         with self.assertRaisesRegex(ValueError, "no following request"):
             _verify_rejected_tools(errors, calls[:1])
+
+    def test_budget_tail_reconstructs_only_settled_tool_observations(self):
+        from trustrsi.integrations.flashrsi.bfcl_source_budget import _after_tools
+
+        call = {"id": "call-1", "index": 0, "type": "function",
+                "function": {"name": "bash", "arguments": "{\"command\":\"ls\"}"}}
+        reply = {"choices": [{"finish_reason": "tool_calls", "message": {
+            "role": "assistant", "content": None, "tool_calls": [call],
+        }}]}
+        outputs = {"call-1": {"ok": True, "tool": "bash", "output": "environment"}}
+        request = {"messages": [{"role": "user", "content": "Check the environment"}]}
+        resumed = _after_tools(request, reply, outputs)
+        self.assertEqual(resumed["messages"][-1], {
+            "role": "tool", "tool_call_id": "call-1", "content": "environment",
+        })
+        self.assertEqual(resumed["messages"][-2]["tool_calls"], [
+            {key: value for key, value in call.items() if key != "index"},
+        ])
+        self.assertEqual(outputs, {})

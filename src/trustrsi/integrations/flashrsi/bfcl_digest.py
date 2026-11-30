@@ -5,16 +5,21 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from types import SimpleNamespace
 
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
 from trustrsi.evidence.worker_reply import SealedWorkerReply, _unique_fields
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.metrics.t1.efficiency import USAGE_FIELDS, usage_value
 from trustrsi.provider import write_json
 
 from .bfcl_balance import BFCLBalanceFirstCall
-from .bfcl_receipts import _CHAT, _read, _require, _verify_rejected_tools, replay_simulator
+from .bfcl_receipts import (
+    _CHAT, _CONTINUED_USER_TURN, _FIRST_USER_TURN, _original_prompt, _read, _require,
+    _verify_rejected_tools, replay_simulator,
+)
 from .workers import validate_rrsi_digest
 
 
@@ -49,7 +54,7 @@ class _BFCLSourceEpisodes:
     auxiliary = ()
 
     def __init__(self, source, manifest, initial_origin=None, *, trace_labels=("baseline",),
-                 rejection=None, rejected_state="invalid_response"):
+                 rejection=None, rejected_state="invalid_response", trace_offset=0):
         self.source = source
         self.origin = initial_origin
         self.snapshot = native_adapter.snapshots.load_verified(source/'trust/initial.json').id
@@ -59,7 +64,7 @@ class _BFCLSourceEpisodes:
         self.config, = manifest['environments']
         directory = source/'trust/native/trajectories'
         paths = sorted(path for label in trace_labels for path in directory.glob(f'*-{label}.json'))
-        self.rows = [(path, row) for path in paths for row in _read(path)['trajectories']]
+        self.rows = [(path, row) for path in paths for row in _read(path)['trajectories']][trace_offset:]
         self.ready = deque()
         self.proofs = []
         self.inference = tuple(settled(source, 'chat', _CHAT,
@@ -68,16 +73,14 @@ class _BFCLSourceEpisodes:
             initial_origin.source, 'chat', _CHAT,
             witnessed_rejection='source-000001-0003', rejected_state='http_error',
         ))
-        self.openclaw_redaction = manifest["harness"] == "openclaw"
+        self.redacted_shell = {"openclaw": "exec", "opencode": "bash"}.get(manifest["harness"])
 
-    def confirm_paid_invocation(self, path, process, billed):
-        position = len(self.proofs)
-        file, row = self.rows[position]
+    def _checked_invocation(self, path, process, billed, *, original_episode=False):
         files = [path/name for name in ('input.json', 'process.json', 'result.json')]
         inputs, _, result = map(_read, files)
         calls = [item for item in self.inference if item[0].startswith(path.name+'-')]
         _require(billed == len(calls) > 0, "BFCL native source and provider ledgers disagree")
-        if position == 0 and self.origin_calls:
+        if original_episode and self.origin_calls:
             for call, _, _, _, _, checksum in self.origin_calls:
                 anchor = _read(path/(call+'-archived.json'))
                 _require(anchor['reused_model_reply'] is True and anchor['request_sha256'] == checksum
@@ -88,31 +91,66 @@ class _BFCLSourceEpisodes:
         _require(process['returncode'] == 0 and billed > 0
                  and len(calls) == process['inference_calls']
                  and [call[0] for call in calls] == [f'{path.name}-{i:04d}' for i in range(1, len(calls)+1)]
-                 and signature(inputs) == result['input_sha256'] and document['status'] == row['status'] == 'finished',
+                 and signature(inputs) == result['input_sha256'] and document['status'] == 'finished',
                  'The BFCL source process or official request sequence changed')
-        _verify_rejected_tools(process['wire_errors'], calls, openclaw_redaction=self.openclaw_redaction)
+        _verify_rejected_tools(process['wire_errors'], calls, redacted_shell=self.redacted_shell)
+        return inputs, document, files
+
+    def confirm_paid_invocation(self, path, process, billed):
+        self._confirm_episode(((path, process, billed),))
+
+    def _confirm_episode(self, entries):
+        position = len(self.proofs)
+        _require(position < len(self.rows), 'Missing sealed BFCL trajectory for the retained invocations')
+        file, row = self.rows[position]
+        checked = [self._checked_invocation(path, process, billed, original_episode=position == index == 0)
+                   for index, (path, process, billed) in enumerate(entries)]
         episode = self.source/'environment-bfcl'/f'{position+1:06d}.json'
         archive = _read(episode)
         event = archive['event']
         task = self.tasks[event['task_id']]
-        _require(archive['status'] == 'completed' and not archive['handoffs']
+        turns = tuple((inputs, document['output']) for inputs, document, _ in checked)
+        documents = [document for _, document, _ in checked]
+        messages = [message for document in documents
+                    for message in (row['messages'][0], *document['messages'])
+                    if message.get('type') != 'BFCLVerifier']
+        usage = documents[-1]['usage']
+        if len(documents) > 1:
+            runs = [SimpleNamespace(usage=document['usage'], messages=document['messages'])
+                    for document in documents]
+            usage = {}
+            for field in USAGE_FIELDS:
+                values = [usage_value(run, field) for run in runs]
+                if None not in values:
+                    usage[field] = sum(values)
+        _require(archive['status'] == 'completed' and row['status'] == 'finished'
+                 and len(documents)-1 <= len(archive['handoffs']) <= len(documents)
                  and event['task_checksum'] == task.metadata['task_checksum']
                  and row['task'] == native_adapter.records.task_record(task)
-                 and event['snapshot_id'] == inputs['snapshot_id'] == self.snapshot
-                 and row['output'] == document['output'] and row['usage'] == document['usage']
-                 and row['messages'] == [row['messages'][0], *document['messages'], *archive['tools'], event],
+                 and event['snapshot_id'] == self.snapshot
+                 and all(inputs['snapshot_id'] == self.snapshot and inputs['environment'] == archive['runtime']
+                         for inputs, _ in turns)
+                 and row['output'] == documents[-1]['output'] and row['usage'] == usage
+                 and row['messages'] == [*messages, *archive['handoffs'], *archive['tools'], event],
                  'BFCL trajectory is not bound to its native environment and snapshot')
-        replay_simulator(self.benchmark, task, self.config, archive, inputs)
+        replay_simulator(self.benchmark, task, self.config, archive, turns[0][0], turns=turns)
         trajectory = native_adapter.records.decode({k: v for k, v in row.items() if k != 'task'}, task=task)
         graded, = self.benchmark.grade((trajectory,))
         _require(graded.metrics == row['metrics'], 'The archived BFCL score did not reproduce')
         self.ready.append((task, graded))
-        self.proofs.append({'task_id': task.task_id, 'scores': row['metrics'], 'invocation': path.name,
-                            'files': {str(f.relative_to(self.source)): digest(f) for f in (*files, file, episode)}})
+        paths = [path for _, _, files in checked for path in files]
+        proof = {'task_id': task.task_id, 'scores': row['metrics'], 'invocation': entries[0][0].name,
+                 'files': {str(path.relative_to(self.source)): digest(path) for path in (*paths, file, episode)}}
+        if len(entries) > 1:
+            proof['invocations'] = [path.name for path, _, _ in entries]
+        self.proofs.append(proof)
 
     def bind(self, runtime):
         async def run(agent, task):
             if not self.ready:
+                boundary = getattr(self, "budget_boundary", None)
+                if boundary is not None and not boundary.used and task.task_id != boundary.task_id:
+                    raise ValueError("BFCL continuation changed the interrupted simulator task")
                 return await runtime(agent, task)
             expected, trajectory = self.ready.popleft()
             _require(expected == task and agent.snapshot.id == self.snapshot,
@@ -120,6 +158,65 @@ class _BFCLSourceEpisodes:
             return trajectory
 
         return run
+
+    def extend(self, run, _recipe, calls, extension):
+        """Regrade the new BFCL conversations before restoring the interrupted editor."""
+        manifest = _read(run / "manifest.json")
+        _require((manifest['algorithm']['name'], manifest['harness'], manifest['source']['name'])
+                 == ("modular_rsi", "opencode", "bfcl"), "Unexpected BFCL continuation profile")
+        sources = sorted((run / "invocations").glob("source-*"))
+        rejection = None
+        if extension.get("bfcl_source_budget") is True:
+            from .bfcl_source_budget import BFCLBudgetTail
+
+            _require(set(extension) == {"directory", "manifest_sha256", "preceding", "bfcl_source_budget",
+                                        "terminal_source", "source_result_sha256", "episode_sha256"},
+                     "Unexpected BFCL source budget settings")
+            partial = sources.pop()
+            episode = max((run / "environment-bfcl").glob("*.json"))
+            states = calls.pop(partial.name, ())
+            _require(set(states) == {"success"} and partial.name == extension["terminal_source"]
+                     and digest(partial / "result.json") == extension["source_result_sha256"]
+                     and digest(episode) == extension["episode_sha256"],
+                     "The BFCL source prefix must have only sealed settled replies")
+            self.budget_boundary = BFCLBudgetTail(run, partial, episode, manifest, invocation="source-000001")
+            _require(len(states) == len(self.budget_boundary.replies), "The BFCL source provider counts differ")
+        else:
+            terminal = max(p.name for p in (run / "invocations").glob("worker-*"))
+            editor = run / "invocations" / terminal
+            _require(set(extension) - {"preceding"} == {"directory", "manifest_sha256", "terminal_editor",
+                                                       "editor_result_sha256", "withhold_full_file_write"}
+                     and extension['withhold_full_file_write'] is True and extension['terminal_editor'] == terminal
+                     and _original_prompt(_read(editor / "input.json")).startswith("[ModularRSI: edit]")
+                     and digest(editor / "result.json") == extension['editor_result_sha256'],
+                     "Expected a sealed BFCL editor and unchanged original tasks")
+            rejected = _read(editor / "process.json")['inference_calls']
+            rejection = f"{terminal}-{rejected:04d}"
+        contrasts = sorted((run / "trust/native/trajectories").glob("*-contrast.json"))
+        original = [(path.name, digest(path)) for path, _ in self.rows]
+        _require([(path.name, digest(path)) for path in contrasts[:len(original)]] == original,
+                 "The inherited BFCL source grades changed")
+        continued = type(self)(run, manifest, trace_labels=("contrast",), trace_offset=len(original),
+                               rejection=rejection)
+        _require(continued.snapshot == self.snapshot and sources and continued.rows,
+                 "BFCL continuation changed the source snapshot or omitted a grade")
+        episodes = []
+        for source in sources:
+            states = calls.pop(source.name, ())
+            _require(set(states) == {"success"}, "BFCL readback must use settled source calls")
+            prompt = _original_prompt(_read(source / "input.json"))
+            if prompt.startswith(_FIRST_USER_TURN):
+                episodes.append([])
+            else:
+                _require(episodes and prompt.startswith(_CONTINUED_USER_TURN), "Unexpected BFCL source turn")
+            episodes[-1].append((source, _read(source / "process.json"), len(states)))
+        _require(len(episodes) == len(continued.rows), "Each BFCL source conversation needs its original grade")
+        for entries in episodes:
+            continued._confirm_episode(entries)
+        self.rows.extend(continued.rows)
+        self.ready.extend(continued.ready)
+        self.proofs.extend({**proof, "source": str(run)} for proof in continued.proofs)
+        return ()
 
     def digest_reply(self, terminal, error):
         path = self.source/'invocations'/terminal

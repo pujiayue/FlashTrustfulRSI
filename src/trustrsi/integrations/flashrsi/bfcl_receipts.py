@@ -17,6 +17,9 @@ from trustrsi.provider import write_json
 from .bfcl import BFCLEnvironment, BFCLTools
 
 _CHAT = "https://api.deepseek.com/chat/completions"
+_FIRST_USER_TURN = "First user turn:\n"
+_CONTINUED_USER_TURN = "Continue the same simulated conversation. Prior turns and tool results:\n"
+_NEW_USER_TURN = "\nNew user turn:\n"
 
 
 def _read(path):
@@ -41,24 +44,32 @@ def _observed_tool_rejections(content):
     )
 
 
-def _redacted_schema_rejections(tool, response):
-    if (response != "Error: tool execution failed" or tool["function"]["name"] != "exec"):
+def _redacted_schema_rejections(tool, response, *, shell="exec"):
+    if response != "Error: tool execution failed" or tool["function"]["name"] != shell:
         return 0
     payload = json.loads(tool["function"]["arguments"])
+    if shell == "bash" and isinstance(payload.get("description"), str):
+        payload.pop("description")
     if set(payload) != {"command"} or not isinstance(payload["command"], str):
         return 0
     lexer = shlex.shlex(payload["command"], posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     tokens = list(lexer)
+    if shell == "bash" and tokens[-3:] == ["2", ">&", "1"]:
+        tokens = tokens[:-3]
     if tokens[:3] == ["cd", "/workspace", "&&"]:
         tokens = tokens[3:]
         path = "environment/tool.py"
+    elif shell == "bash" and tokens[:3] == ["cd", "/workspace/environment", "&&"]:
+        tokens = tokens[3:]
+        path = "tool.py"
     else:
         path = "/workspace/environment/tool.py"
     command = ["python", path, "bfcl_call"]
+    short_circuit = shell == "bash" and tokens[4:5] == ["&&"] and len(tokens) == 9
     if len(tokens) == 4:
         calls = (tokens,)
-    elif tokens[4:5] == [";"] and len(tokens) == 9:
+    elif short_circuit or (tokens[4:5] == [";"] and len(tokens) == 9):
         calls = (tokens[:4], tokens[5:])
     elif tokens[4:8] == [";", "echo", "---", ";"] and len(tokens) == 12:
         calls = (tokens[:4], tokens[8:])
@@ -68,13 +79,16 @@ def _redacted_schema_rejections(tool, response):
         if call[:3] != command:
             return 0
         args = json.loads(call[3])
-        if (not isinstance(args, dict) or set(args) != {"name", "arguments"}
-                or not isinstance(args["name"], str) or not isinstance(args["arguments"], dict)):
+        if not isinstance(args, dict):
             return 0
-    return len(calls)
+        field = "parameters" if shell == "bash" and "parameters" in args else "arguments"
+        if (set(args) != {"name", field}
+                or not isinstance(args["name"], str) or not isinstance(args[field], dict)):
+            return 0
+    return 1 if short_circuit else len(calls)
 
 
-def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
+def _verify_rejected_tools(errors, calls, *, redacted_shell=None):
     """A recoverable ValueError must be the next model's tool observation."""
     for turn in {error["calls"] for error in errors}:
         _require(0 < turn < len(calls), "BFCL tool rejection has no following request")
@@ -84,8 +98,8 @@ def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
         outputs = [msg for msg in calls[turn][1]["messages"]
                    if msg.get("role") == "tool" and msg.get("tool_call_id") in tools]
         observed = sum(_observed_tool_rejections(msg.get("content", "")) for msg in outputs)
-        if openclaw_redaction:
-            observed += sum(_redacted_schema_rejections(tools[msg["tool_call_id"]], msg.get("content"))
+        if redacted_shell:
+            observed += sum(_redacted_schema_rejections(tools[msg["tool_call_id"]], msg.get("content"), shell=redacted_shell)
                             for msg in outputs)
         _require(
             observed == len(errors_on_turn)
@@ -94,8 +108,48 @@ def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
         )
 
 
-def replay_simulator(benchmark, task, config, archive, inputs):
-    """Independently regrade the archived single-agent tool operations."""
+def _original_prompt(inputs):
+    return inputs.get("original_prompt", inputs["prompt"])
+
+
+def _replay_conversation(simulator, tools, archive, turns):
+    initial = simulator.initial["messages"]
+    prompt = _FIRST_USER_TURN + json.dumps(initial, ensure_ascii=False)
+    history = [{"initial": initial}]
+    records = archive["tools"]
+    cursor = 0
+    handoffs = []
+    for position, (inputs, output) in enumerate(turns):
+        _require(_original_prompt(inputs) == prompt, "BFCL replay changed the user turn or prior transcript")
+        if position + 1 < len(turns):
+            next_prompt = _original_prompt(turns[position + 1][0])
+            _require(next_prompt.startswith(_CONTINUED_USER_TURN), "Missing BFCL continuation prompt")
+            transcript, separator, _ = next_prompt.removeprefix(_CONTINUED_USER_TURN).rpartition(_NEW_USER_TURN)
+            _require(separator, "Missing BFCL continuation user turn")
+            end = cursor + len(json.loads(transcript)[-1]["actions"])
+            _require(end <= len(records), "BFCL transcript references unrecorded actions")
+        else:
+            end = len(records)
+        for item in records[cursor:end]:
+            _require(tools.call(item["request"]) == item["response"], "BFCL tool replay differed")
+        if position < len(archive["handoffs"]):
+            state = simulator.request({"operation": "current"})
+            _require(output.strip() and state.get("event") == "user_turn", "Unexpected BFCL controller handoff")
+            next_turn = simulator.request({"operation": "finish_turn"})
+            handoffs.append({"type": "BFCLControllerHandoff", "reason": "native_target_finalized_turn",
+                             "state": next_turn.get("event")})
+            if position + 1 < len(turns):
+                _require(next_turn.get("event") == "user_turn", "BFCL simulator has no next user turn")
+                history.append({"actions": tools.records[cursor:end], "assistant_final": output})
+                prompt = (_CONTINUED_USER_TURN + json.dumps(history, ensure_ascii=False)
+                          + _NEW_USER_TURN + json.dumps(next_turn["messages"], ensure_ascii=False))
+                history.append({"next_user_turn": next_turn["messages"]})
+        cursor = end
+    _require(handoffs == archive["handoffs"], "BFCL controller replay differed")
+
+
+def replay_simulator(benchmark, task, config, archive, inputs, *, turns=()):
+    """Independently regrade the archived tool operations and controller handoffs."""
     with TemporaryDirectory(prefix="trustrsi-bfcl-replay-") as temporary:
         work = Path(temporary)
         runtime = BFCLEnvironment(SimpleNamespace(
@@ -105,11 +159,8 @@ def replay_simulator(benchmark, task, config, archive, inputs):
                  "BFCL simulator implementation or bounds differ")
         simulator = runtime._start(task, work)
         try:
-            prompt = "First user turn:\n" + json.dumps(simulator.initial["messages"], ensure_ascii=False)
-            _require(prompt == inputs.get("original_prompt", inputs["prompt"]), "BFCL first turn changed")
             tools = BFCLTools(simulator, runtime.identity)
-            for item in archive["tools"]:
-                _require(tools.call(item["request"]) == item["response"], "BFCL tool replay differed")
+            _replay_conversation(simulator, tools, archive, turns or ((inputs, ""),))
             _require(tools.records == archive["tools"]
                      and simulator.request({"operation": "grade"}) == archive["native"],
                      "BFCL official grade did not reproduce")
