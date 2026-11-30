@@ -41,6 +41,7 @@ class BankingSourcePrefix:
         codex_repair = binding.get("banking_rejected_codex_tool_tail") is True
         first_pi = binding.get("banking_rejected_first_tool_tail") is True
         profile = old["algorithm"]["name"], old["harness"]
+        gepa_openclaw = profile == ("gepa", "openclaw")
         if codex_repair and (
             set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_rejected_codex_tool_tail"}
             or profile != ("ace", "codex") or old.get("invocation_prefix")
@@ -64,7 +65,7 @@ class BankingSourcePrefix:
             and old["runs_formal_eval"] is False
             and old["source"]["name"] == "tau3_banking"
             and old["worker"]["type"] == ("miniagent" if first_pi else "llm")
-            and (first_pi or codex_repair or profile in {
+            and (first_pi or codex_repair or gepa_openclaw or profile in {
                 ("ace", "openclaw"), ("opro", "opencode"), ("opro", "hermes"), ("gepa", "pi"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"),
             })
@@ -79,8 +80,8 @@ class BankingSourcePrefix:
         if previous := old.get("invocation_prefix"):
             _require(
                 previous.get("banking_source_prefix") is True
-                and old["algorithm"]["name"] == "evoprompt",
-                "Expected a previous sealed Banking EvoPrompt continuation",
+                and (old["algorithm"]["name"] == "evoprompt" or gepa_openclaw),
+                "Expected a previous sealed Banking continuation",
             )
             parent = Path(previous["directory"]).resolve()
             parent_recipe = _read(parent / "manifest.json")
@@ -115,6 +116,14 @@ class BankingSourcePrefix:
                 and len(complete) == 3 and not failure["inference_failures"],
                 "Expected the original OPRO Hermes candidate pair with one additional scored episode",
             )
+        elif gepa_openclaw:
+            _require(
+                set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", "banking_rejected_tool_tail"}
+                and repair_tail and len(complete) == (6 if self.prior is None else 2)
+                and old["scope"] == "development_only" and not old["formal_data_used"]
+                and not failure["inference_failures"],
+                "Expected the sealed GEPA Banking episodes preceding the rejected OpenClaw tool",
+            )
         elif repair_tail and not (codex_repair or first_pi):
             _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
                      and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
@@ -123,7 +132,15 @@ class BankingSourcePrefix:
         if self.prior is None or repair_tail:
             _require(failure["native_error"] == "Tau Target turn failed (RuntimeError)",
                      "Expected the native target rejection in the first Banking run")
-            identifier, state, *_ = self._rejection(failure)
+            receipt = self._rejection(failure)
+            identifier, state, *_ = receipt
+            if gepa_openclaw:
+                reply = json.loads(receipt[4])
+                tools = [call["function"]["name"] for call in reply["choices"][0]["message"]["tool_calls"]]
+                original = ("source-000111-0001", ["grep"])
+                continuation = ("source-000031-0001", ["unlock_discoverable_agent_tool"])
+                _require((identifier, tools) == (original if self.prior is None else continuation),
+                         "Expected the original undeclared GEPA Banking tool")
             rejected = {"role": target_role, "call_id": identifier, "state": state}
         else:
             rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
@@ -134,7 +151,7 @@ class BankingSourcePrefix:
         self.proof = [*retained, *current]
         self.tail = None
         self.unindexed = None
-        first = 1 + sum(item['target_turns'] for item in current)
+        first = 1 + sum(item.get('native_target_turns', item['target_turns']) for item in current)
         if unindexed:
             from .tau_bank_tail import BankingClosedEpisode
 
@@ -316,12 +333,27 @@ class BankingSourcePrefix:
         proof = []
         turn_number = 0
         all_episodes = [_read(path) for path in all_completed] + [failure]
+        inherited_simulator = ()
+        inherited_target = ()
+        if self.prior and old["algorithm"]["name"] == "gepa":
+            # The first episode in the continuation used simulator replies from its earlier run.
+            before, current = self.prior.tail.receipt, all_episodes[0]
+            inherited_simulator = tuple(self.prior.tail.simulator_rows)
+            inherited_target = tuple(self.prior.tail.turns)
+            _require(
+                inherited_simulator and all(before[key] == current[key] for key in
+                                            ("task_id", "task_checksum", "scenario_sha256", "snapshot_id"))
+                and len(inherited_simulator) == current["role_calls"]["simulator"],
+                "The resumed Banking episode differs from its inherited simulator receipts",
+            )
         for role, records in roles.items():
             expected = {
                 f"tau2-{seq}-{role}-{index}"
                 for seq, record in enumerate(all_episodes, 1)
                 for index in range(1, record["role_calls"].get(role, 0) + 1)
             }
+            if role == "simulator":
+                expected.difference_update(f"tau2-1-simulator-{i}" for i in range(1, len(inherited_simulator) + 1))
             _require(
                 {row[0] for row in records} == expected,
                 f"Banking {role} ledger differs",
@@ -351,7 +383,14 @@ class BankingSourcePrefix:
                 if message["type"] == "Tau2AgentExecution"
             ]
             _require(turns, "Missing target turns in the scored Banking trajectory")
-            for turn in turns:
+            prior_turns = () if proof else inherited_target
+            _require(len(turns) >= len(prior_turns), "A resumed Banking episode lost an inherited target turn")
+            for turn, (_, document) in zip(turns, prior_turns):
+                _require(
+                    all(turn[key] == document[key] for key in ("status", "messages", "task", "output", "metrics")),
+                    "Inherited Banking target differs from the earlier native receipt",
+                )
+            for turn in turns[len(prior_turns):]:
                 turn_number += 1
                 name = f"source-{turn_number:06d}"
                 files, process, document = snapshot_turn(
@@ -387,6 +426,12 @@ class BankingSourcePrefix:
                     },
                 }
             )
+            if len(proof) == 1 and inherited_simulator:
+                proof[-1]["inherited_simulator_requests"] = [
+                    {"call_id": row[0], "request_sha256": row[-1]} for row in inherited_simulator
+                ]
+                proof[-1]["inherited_target_requests"] = self.prior.tail.proof["target"]
+                proof[-1]["native_target_turns"] = len(turns) - len(prior_turns)
         _require(
             all(int(call.split("-")[1]) > turn_number for call in target),
             "Unmatched successful request inside a retained Banking episode",
