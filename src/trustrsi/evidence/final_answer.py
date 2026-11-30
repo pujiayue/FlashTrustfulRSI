@@ -73,7 +73,7 @@ class SourceBudgetTail:
         if (not entries or count != len(entries) or process["returncode"] or process.get("wire_errors")
                 or process["inference_calls"] != first - 1 + count
                 or [row[0] for row in entries] != [f"{invocation.name}-{i:04d}" for i in range(first, first + count)]
-                or entries[0][1] != self.request or result["stop_reason"] != "completed"
+                or not self.matches_request(entries[0][1], self.request) or result["stop_reason"] != "completed"
                 or json.loads((invocation / "continued-source-budget.json").read_bytes()) != self.witness(resume_id)):
             raise ValueError("Finished source task differs from its sealed budget continuation")
         final, = entries[-1][2]["choices"]

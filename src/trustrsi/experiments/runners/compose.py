@@ -310,9 +310,10 @@ async def execute(args):
                     prefix=replay, first_call=target_tail)
             else:
                 replay = prefix if role=='source' and environment_prefix is None else None
-                gdpval_tail = resume_plan.get('gdpval_audit_tail') if resume_plan else None
-                if gdpval_tail and gdpval_tail.role == role:
-                    replay = gdpval_tail
+                audit_tail = (resume_plan.get('gdpval_audit_tail') or
+                              resume_plan.get('swe_mini_audit_tail')) if resume_plan else None
+                if audit_tail and audit_tail.role == role:
+                    replay = audit_tail
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug, prefix=replay)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment

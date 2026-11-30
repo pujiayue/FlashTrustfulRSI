@@ -76,6 +76,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     browseplus_tail = None
     gdpval_tail = None
     swe_claude_tail = None
+    swe_mini_tail = None
     officeqa_tail = None
     finance_prefix = None
     if finance_audit:
@@ -111,6 +112,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, gdpval_tail = reconcile_gdpval_audit(source)
             if index != expected:
                 raise ValueError('Unverified GDPVal audit receipt')
+        if index.get('reconciler') == 'swe-mini-budget':
+            from trustrsi.integrations.flashrsi.swe_mini_audit import reconcile_swe_mini_audit
+
+            expected, swe_mini_tail = reconcile_swe_mini_audit(source)
+            if index != expected:
+                raise ValueError('Unverified localized MiniAgent audit receipt')
         if index.get('reconciler') == 'jobbench-audit-budget':
             from trustrsi.integrations.flashrsi.jobbench_audit import reconcile_jobbench_budget_audit
 
@@ -243,7 +250,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
-            'swe_claude_audit_tail':swe_claude_tail,'officeqa_audit_tail':officeqa_tail}
+            'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
+            'officeqa_audit_tail':officeqa_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -296,6 +304,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('gdpval_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_claude_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('swe_mini_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('officeqa_audit_tail'):
         if not tail.used:

@@ -30,6 +30,7 @@ def software_witnesses(manifest):
         task = row["task"]
         task_id, location, _, _, image = TASKS["test"]
         patch, verdict = row["messages"][-2:]
+        model_patch = patch.get("model_patch")
         identity = dict(task_id=task_id, snapshot_id=snapshot_id, image_id=image,
                         task_checksum=task["metadata"]["task_checksum"])
         if (
@@ -37,7 +38,9 @@ def software_witnesses(manifest):
             or any(record.get(k) != v for record in (patch, verdict) for k, v in identity.items())
             or patch["type"] != "SWEBenchPatch"
             or patch["base_commit"] != task["metadata"]["base_commit"]
-            or not patch["model_patch"].startswith(f"--- a/{location}\n+++ b/{location}\n")
+            or not isinstance(model_patch, str)
+            or (model_patch and not model_patch.startswith(f"--- a/{location}\n+++ b/{location}\n"))
+            or (not model_patch and verdict["patch_successfully_applied"] is not False)
             or verdict["type"] != "SWEBenchVerifier"
             or verdict["evaluator_revision"] != _swe_grade.REVISION
             or verdict["official_evaluation_performed"] is not True
