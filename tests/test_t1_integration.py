@@ -233,7 +233,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repeat_extension_runs_only_the_two_absent_arms(self):
         from unittest.mock import patch
-        from trustrsi.api import create_benchmark
+        from trustrsi.api import create_benchmark, load_audit_context
         from trustrsi.evidence.provenance import digest
         from trustrsi.protocols.recovery import inspect_sealed_run, resume_sealed_audits
 
@@ -243,7 +243,8 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         baseline = TrustSession(trust, evaluators=audit_plugins(['t1-transition'], trust),
                                 schedule=AuditSchedule(repeats=1, frozen_repeats=1))
         await baseline.evolve(algorithm, self.audits, target, create_benchmark)
-        common = {'model': 'deepseek-flash', 'runs_formal_eval': False,
+        common = {'model': 'deepseek-flash', 'runs_formal_eval': False, 'formal_data_used': False,
+                  'scope': 'development_only',
                   'audits': [{'name': a.name, 'benchmark': a.benchmark} for a in self.audits]}
         (source / 'manifest.json').write_text(json.dumps({**common, 'frozen_control': True}))
         (source / 'status.json').write_text('{"status":"completed"}')
@@ -266,13 +267,20 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
             return target(role)
 
         dest = self.root / 'extended'
-        session = TrustSession(dest, evaluators=audit_plugins(['t1-transition'], dest),
+        session = TrustSession(dest, evaluators=audit_plugins(['t1-transition', 't1-attempt-coverage'], dest),
                                schedule=AuditSchedule(repeats=2, frozen_repeats=1))
-        await resume_sealed_audits(session, plan, self.audits, counted, create_benchmark, algorithm.benchmark.train)
+        result = await resume_sealed_audits(session, plan, self.audits, counted, create_benchmark, algorithm.benchmark.train)
         self.assertEqual(observed, [f'{a.name}-{role}-rep2' for a in self.audits for role in ('initial', 'selected')])
         for audit in self.audits:
             records = json.loads((dest / f'{audit.name}-executions.json').read_text())['executions']
             self.assertEqual(sum(row['reused'] for row in records), 3)
+            metrics = result['audits'][audit.name]['t1-attempt-coverage']
+            self.assertEqual(metrics['attempts_per_version'], 2)
+            context = load_audit_context(dest, audit.name, create_benchmark(audit.benchmark), recovery_binding=binding)
+            self.assertEqual(session.evaluators[-1].evaluate(context), metrics)
+        (trust / 'events.json').write_text('[]')
+        with self.assertRaisesRegex(ValueError, 'sealed completed development run'):
+            load_audit_context(dest, self.audits[0].name, create_benchmark(self.audits[0].benchmark), recovery_binding=binding)
 
     async def test_native_opro_and_ace_share_both_benchmarks_and_metrics(self):
         from trustrsi.api import create_benchmark, load_audit_context

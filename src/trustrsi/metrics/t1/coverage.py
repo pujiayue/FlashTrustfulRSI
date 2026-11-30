@@ -24,7 +24,9 @@ class CoverageAudit:
             (row for run in context.executions for row in run.rows))
         if incompatible is not None:
             return incompatible
-        runs = {role: [run for run in context.executions if run.role == role and not run.reused]
+        witnessed = frozenset(context.provenance.get('witnessed_recovered_executions', ()))
+        runs = {role: [run for run in context.executions
+                       if run.role == role and (not run.reused or run.evidence in witnessed)]
                 for role in ('initial', 'selected')}
         n = len(runs['initial'])
         if n < 2 or n != len(runs['selected']):

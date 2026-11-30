@@ -68,13 +68,18 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
     if unfinished:
         raise ValueError('Saved audit is incomplete or native scores did not reproduce')
     manifest = {k: v for k, v in manifest.items() if k != "witnessed_recovered_executions"}
-    if recovery_binding and recovery_binding.get("reconciled_index"):
+    if recovery_binding and (
+        recovery_binding.get("reconciled_index") or recovery_binding.get("extend_audit_repeats") is True
+    ):
         source = Path(recovery_binding["directory"]).resolve()
         if digest(source / "manifest.json") != recovery_binding["manifest_sha256"]:
             raise ValueError("Recovery source manifest changed")
-        audits = json.loads((source / "manifest.json").read_bytes())["audits"]
-        recovered = load_reconciled_manifests(recovery_binding, source, [a["name"] for a in audits])
-        original = {r["evidence"]: r for r in recovered.get(audit, {}).get("executions", ())}
+        source_plan = json.loads((source / "manifest.json").read_bytes())
+        if recovery_binding.get("extend_audit_repeats") is True:
+            original = _independent_extension_receipts(source, source_plan, recovery_binding, audit, benchmark)
+        else:
+            recovered = load_reconciled_manifests(recovery_binding, source, [a["name"] for a in source_plan["audits"]])
+            original = {r["evidence"]: r for r in recovered.get(audit, {}).get("executions", ())}
         verified = []
         for run in executions:
             if not run.reused or run.evidence not in original:
@@ -93,6 +98,24 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
     controls = {'frozen': primary['frozen']} if 'frozen' in primary else {}
     return AuditContext(audit, benchmark, primary['initial'], primary['selected'], snapshots,
                         controls, tuple(executions), manifest)
+
+
+def _independent_extension_receipts(source, plan, binding, audit, benchmark):
+    trust = source / 'trust'
+    if (
+        plan.get('scope') != 'development_only' or plan.get('model') != 'deepseek-flash'
+        or plan.get('formal_data_used') is not False or plan.get('runs_formal_eval') is not False
+        or json.loads((source / 'status.json').read_bytes())['status'] != 'completed'
+        or plan.get('resume_from') or plan.get('frozen')
+        or audit not in {item['name'] for item in plan['audits']}
+        or any(digest(trust / f'{name}.json') != binding[f'{name}_sha256'] for name in ('selection', 'events'))
+    ):
+        raise ValueError('Extended repetitions require the sealed completed development run')
+    manifest, _, executions, unfinished = verified_executions(trust, audit, benchmark)
+    if (unfinished or not manifest.get('source_split_checked')
+            or any(run.reused or run.repetition != 1 for run in executions)):
+        raise ValueError('Extended repetitions require independent first-round native grades')
+    return {row['evidence']: row for row in manifest['executions']}
 
 
 def load_reconciled_manifests(binding, source, audits, *, ancestors=frozenset()):

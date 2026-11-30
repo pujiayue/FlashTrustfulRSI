@@ -60,7 +60,11 @@ def replay(run, attempt, extra):
     for spec in manifest["audits"]:
         audit = spec["name"]
         benchmark = create_benchmark(spec["benchmark"])
-        context = load_audit_context(run / "trust", audit, benchmark)
+        binding = manifest.get("resume_from", {})
+        context = load_audit_context(
+            run / "trust", audit, benchmark,
+            recovery_binding=binding if binding.get("extend_audit_repeats") is True else None,
+        )
         values = {m.name: m.evaluate(context) for m in metrics}
         original = attempt["audits"][audit]
         comparisons = {}

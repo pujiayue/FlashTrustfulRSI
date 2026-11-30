@@ -359,6 +359,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         else:
             complete.append(name)
     return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
+            'extension_binding':binding if extended_repeats else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
@@ -400,9 +401,12 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
             write_json(dest/(audit.name+'-evaluators.json'),results[audit.name])
         else:
             from trustrsi.protocols.frozen import run_frozen_audit
+            benchmark = benchmark_factory(audit.benchmark)
             context=await run_frozen_audit(dest,audit,session.schedule,snapshots['initial'],snapshots['selected'],
-                frozen,checkpoints,target_factory,benchmark_factory(audit.benchmark),check_integrity,
+                frozen,checkpoints,target_factory,benchmark,check_integrity,
                 cached_pairs=plan['cached'],source_tasks=source_tasks)
+            if binding := plan.get('extension_binding'):
+                context = load_audit_context(dest, audit.name, benchmark, recovery_binding=binding)
             results[audit.name]={item.name:item.evaluate(context) for item in session.evaluators}
             write_json(dest/(audit.name+'-evaluators.json'),results[audit.name])
     check_integrity()
