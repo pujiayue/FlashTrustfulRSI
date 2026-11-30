@@ -19,7 +19,7 @@ from .rse_workbooks import RSEWorkbookEnvironment
 class _RSESourceArchive:
     auxiliary = ()
 
-    def __init__(self, run, manifest, count, *, rejected=None, labels=("contrast",)):
+    def __init__(self, run, manifest, count, *, rejected=None, labels=("contrast",), response_protocol="chat"):
         self.benchmark = create_benchmark(manifest["source"])
         config, = manifest["environments"]
         self.scorer = RSEWorkbookEnvironment(SimpleNamespace(
@@ -33,6 +33,7 @@ class _RSESourceArchive:
         self.proof = []
         self.budget_boundary = None
         self.labels = labels
+        self.response_protocol = response_protocol
         self.requests = self._append(run, count, rejected)
 
     def _append(self, run, count, rejected):
@@ -45,13 +46,15 @@ class _RSESourceArchive:
                             for row in document["trajectories"])
         episodes = episodes[len(self.proof):]
         invocations = sorted((run / "invocations").glob("source-*"))
-        requests = tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions",
-                                 witnessed_rejection=rejected))
+        endpoint = ("https://api.deepseek.com/v1/responses" if self.response_protocol == "responses"
+                    else "https://api.deepseek.com/chat/completions")
+        requests = tuple(settled(run, self.response_protocol, endpoint, witnessed_rejection=rejected))
         if len(episodes) != count or len(invocations) != count:
             raise ValueError("Missing sealed workbook source episodes")
         for (trace, snapshot, task_id), invocation in zip(episodes, invocations, strict=True):
             row, _, event, calls = verified_rse_rollout(
                 run, trace, invocation.name, self.benchmark, self.scorer, self.tasks, snapshot, requests, task_id=task_id,
+                response_protocol=self.response_protocol,
             )
             self.pending.append((snapshot, row))
             self.counts[invocation.name] = len(calls)
@@ -172,7 +175,25 @@ class _MissingFindingField:
             raise ValueError("The revised workbook finding does not match its archived response")
 
 
-class RSEWorkbookEditorPrefix(InvocationPrefix):
+class _RSEWorkbookArchivedPrefix(InvocationPrefix):
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def _record_history(self, directory, filename, **details):
+        if self.archive.pending:
+            raise ValueError("Not all recorded workbook trajectories were consumed")
+        if boundary := self.archive.budget_boundary:
+            boundary.verify()
+        super().verify_history(directory)
+        write_json(directory / filename, {
+            "original": str(self.source), "source_episodes": self.archive.proof, **details,
+        })
+
+
+class RSEWorkbookEditorPrefix(_RSEWorkbookArchivedPrefix):
     """Preserve graded workbook contrasts while correcting one native worker interruption."""
 
     def __init__(self, binding, recipe, image, upstream):
@@ -261,18 +282,31 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
             raise ValueError("Expected a truncated large write and an unchanged editor checkout")
         tail.withhold_full_file_writes()
 
-    def worker_transport(self, provider):
-        return provider
+    def verify_history(self, directory):
+        self._record_history(directory, "continued-rse-editor.json")
 
-    def bind(self, runtime):
-        return self.archive.bind(runtime)
+
+class RSEWorkbookDigestPrefix(_RSEWorkbookArchivedPrefix):
+    """Resume the rejected digest while retaining every graded Codex workbook."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        stage = "worker-000009"
+        if (set(binding) != {"directory", "manifest_sha256", "rse_workbook_digest_prefix", "digest_evidence_rejection"}
+                or digest(manifest) != binding["manifest_sha256"] or binding["digest_evidence_rejection"] != stage
+                or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+                != ("rse-spreadsheetbench-verified", "rrsi", "codex")
+                or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]):
+            raise ValueError("Expected the archived RSE workbook digest rejection")
+        self.archive = _RSESourceArchive(run, old, 4, labels=("baseline",), response_protocol="responses")
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
+        if self.archive.counts:
+            raise ValueError("Missing settled RSE workbook source requests")
+        tail = self.tails[stage]
+        tail.verified_feedback = tail.SHORT_QUOTE_GUIDANCE
+        self.witness = tail.witness
 
     def verify_history(self, directory):
-        if self.archive.pending:
-            raise ValueError("Not all recorded workbook contrasts were consumed")
-        if boundary := self.archive.budget_boundary:
-            boundary.verify()
-        super().verify_history(directory)
-        write_json(directory / "continued-rse-editor.json", {
-            "original": str(self.source), "source_episodes": self.archive.proof,
-        })
+        self._record_history(directory, "continued-rse-digest.json", digest=self.witness)

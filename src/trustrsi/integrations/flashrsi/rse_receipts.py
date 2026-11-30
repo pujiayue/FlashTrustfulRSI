@@ -20,16 +20,18 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-def verified_rse_rollout(run, trace, invocation, benchmark, scorer, tasks, snapshot, requests, *, task_id=None):
+def verified_rse_rollout(run, trace, invocation, benchmark, scorer, tasks, snapshot, requests, *, task_id=None,
+                         response_protocol="chat"):
     """Regrade a recorded workbook and bind the score to its observed actor and artifact."""
     serialized = _read(trace)
     if serialized["snapshot_id"] != snapshot:
         raise ValueError("RSE source trajectory changed its original snapshot")
     (raw,) = [row for row in serialized["trajectories"] if task_id is None or row["task"]["task_id"] == task_id]
-    return verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests)
+    return verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests,
+                            response_protocol=response_protocol)
 
 
-def verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests):
+def verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests, *, response_protocol="chat"):
     """Verify one graded source or holdout row against the isolated workbook and provider."""
     event = raw["messages"][-1]
     task = benchmark.tasks[raw["task"]["task_id"]]
@@ -48,7 +50,20 @@ def verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, r
     identity = {"task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
                 "input_workbook_sha256": source_sha}
     calls = tuple(row for row in requests if row[0].startswith(invocation + "-"))
-    (final,) = calls[-1][2]["choices"]
+    reply = calls[-1][2]
+    if response_protocol == "responses":
+        from .runtime.responses import validate_response
+
+        validate_response(reply)
+        entries = [item for item in reply["output"] if item["type"] != "reasoning"]
+        final_output = None
+        if len(entries) == 1 and (entries[0]["type"], entries[0].get("role")) == ("message", "assistant"):
+            (text,) = entries[0]["content"]
+            if text["type"] == "output_text":
+                final_output = text["text"]
+    else:
+        (final,) = reply["choices"]
+        final_output = final["message"]["content"] if final["finish_reason"] == "stop" else None
     if (
         task not in tasks or raw["task"] != native_adapter.records.task_record(task)
         or not artifact.is_relative_to(run / "environment-rse-workbook")
@@ -61,8 +76,7 @@ def verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, r
         or raw["status"] != "finished" or inputs.get("editing") or process["returncode"]
         or process.get("wire_errors")
         or signature(inputs) != result["input_sha256"] or process["inference_calls"] != len(calls)
-        or not actor_finished or final["finish_reason"] != "stop"
-        or raw["output"] != actor_answer or actor_answer != final["message"]["content"]
+        or not actor_finished or final_output is None or raw["output"] != actor_answer or actor_answer != final_output
         or raw["messages"][0].get("snapshot_id") != snapshot
         or raw["messages"][1:] != [*actor_messages, *receipt["tools"], event]
         or digest(submission) != event["submission_sha256"] or digest(artifact) != event["workbook_sha256"]

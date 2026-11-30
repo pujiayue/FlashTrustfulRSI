@@ -253,6 +253,10 @@ class DigestEvidenceCorrection:
     """Ask the native worker to revise its rejected digest using the original read-only evidence."""
     remaining = 0
     verified_feedback = ""
+    SHORT_QUOTE_GUIDANCE = (
+        " Keep one to three short quotes. Copy a single decoded string value verbatim in each quote, "
+        "using where for its location. Omit claims that do not have a literal supporting quote."
+    )
 
     def __init__(self, run, name, reason):
         from .provider_receipts import settled
