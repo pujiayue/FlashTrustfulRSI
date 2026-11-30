@@ -1,13 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
 <!-- pjymatrix-latest -->
-## 147 最新开发验收 · report-v220
+## 147 最新开发验收 · report-v221
 
-按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,536/2,730 组。计入扩展基准共完成 1,876/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,887 个组合至少通过一项组件检查。在 3,310 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 157 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 79 组，分别缺 TRUST 只读统计 69 组、SAGE 只读统计 10 组。
+按 RSI 方法 × Harness × Benchmark 去重，FlashRSI 原生源任务小跑完成 1,544/2,730 组。计入扩展基准共完成 1,885/3,367 组。工作簿另收 DTap 封存记录。跨页共有 1,896 个组合至少通过一项组件检查。在 3,310 个适配或待核对的源任务组合中，工作簿列出的全部适用组件均通过的有 160 组。另有 10 组仅完成 DTap 外部封存记录的全部适用检查。 只差一个组件的源任务组合共有 76 组，分别缺 TRUST 只读统计 66 组、SAGE 只读统计 10 组。
 
-PJY 工作簿 60 个组件页、44,313 行，✅ 19,832，❌ 4,410，❓ 16,993，红字待集成 182，灰色不适用 2,896。原生任务小跑与组件逐行验收分别计数。
+PJY 工作簿 60 个组件页、44,313 行，✅ 19,920，❌ 4,437，❓ 16,878，红字待集成 182，灰色不适用 2,896。原生任务小跑与组件逐行验收分别计数。
 
-LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 14:32 已完成 1213、失败 396、预检未通过 126、组合不适用 2、证据未齐 0、运行中 5、未派发 167。同一组合的多次尝试均保留。
+LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停止领取前未派发 4。 按相同方法和 Harness 合并重试后，原 22 个组合已有 22 个完成。 以下为新批次的独立回执，截至 11-30 14:54 已完成 1223、失败 401、预检未通过 126、组合不适用 2、证据未齐 0、运行中 5、未派发 172。同一组合的多次尝试均保留。
 
 | 组合 | 状态 | 成功调用 | 开发留出原生分 | 证据说明 | 147 相对目录 |
 |---|---|---:|---|---|---|
@@ -1189,6 +1189,8 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | rse-spreadsheetbench-verified · darwinx × codex | 完成 | 89 | initial.1=0，initial.2=0，selected.1=1，selected.2=1，frozen.1=0 |  | `pjy-native-context-rse-workbook-fresh-v599/runs/dev-dsflash-compose-darwinx-codex-666408c7/` |
 | rse-spreadsheetbench-verified · darwinx × hermes | 完成 | 199 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-rse-workbook-fresh-v599/runs/dev-dsflash-compose-darwinx-hermes-c80263c6/` |
 | rse-spreadsheetbench-verified · darwinx × claude_code | 完成 | 104 | initial.1=1，initial.2=0，selected.1=1，selected.2=0，frozen.1=0 |  | `pjy-native-context-rse-workbook-fresh-v599/runs/dev-dsflash-compose-darwinx-claude-code-9e9f988f/` |
+| rse-spreadsheetbench-verified · modular_rsi × claude_code | 完成 | 399 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-workbook-fresh-v606/runs/dev-dsflash-compose-modular-rsi-claude-code-c0a492ed/` |
+| rse-spreadsheetbench-verified · modular_rsi × codex | 失败 | 39 | 尚无完整留出分数 |  Extra data: line 3 column 1 (char 4) | `pjy-native-context-rse-workbook-fresh-v606/runs/dev-dsflash-compose-modular-rsi-codex-e0a7ab74/` |
 | rse-spreadsheetbench-verified · ace × openclaw | 完成 | 94 | initial.1=0，initial.2=0，selected.1=0，selected.2=1，frozen.1=0，checkpoint-1.1=0 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-ace-openclaw-c555c7a0/` |
 | rse-spreadsheetbench-verified · gepa × claude_code | 完成 | 119 | initial.1=0，initial.2=1，selected.1=1，selected.2=0，frozen.1=1 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-gepa-claude-code-76f85bd8/` |
 | rse-spreadsheetbench-verified · opro × openclaw | 完成 | 133 | initial.1=0，initial.2=0，selected.1=1，selected.2=0，frozen.1=0，checkpoint-1.1=1 |  | `pjy-native-context-rse-workbook-open-next-v534/runs/dev-dsflash-compose-opro-openclaw-17d2f561/` |
@@ -1215,9 +1217,21 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | spreadsheetbench2 · ahe × claude_code | 完成 | 216 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 | 工作簿回执 6/6。逐次目标区正确率 3.40% / 4.08% / 0.34% / 12.59% / 0.34% / 0.34%。 | `pjy-native-context-sheet-adas-ahe-darwinx-v585/runs/dev-dsflash-compose-ahe-claude-code-45c70ec5/` |
 | spreadsheetbench2 · ahe × codex | 完成 | 219 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 12.59% / 4.08% / 12.59% / 12.59% / 12.59%。 | `pjy-native-context-sheet-adas-ahe-darwinx-v585/runs/dev-dsflash-compose-ahe-codex-a7bf42af/` |
 | spreadsheetbench2 · ahe × pi | 完成 | 373 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 | 工作簿回执 6/6。逐次目标区正确率 4.08% / 12.59% / 0.34% / 4.08% / 0.34% / 4.08%。 | `pjy-native-context-sheet-adas-ahe-darwinx-v585/runs/dev-dsflash-compose-ahe-pi-19474a8f/` |
+| spreadsheetbench2 · darwinx × hermes | 完成 | 235 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 0.34% / 4.42% / 4.08% / 0.34%。 | `pjy-native-context-sheet-adas-ahe-darwinx-v585/runs/dev-dsflash-compose-darwinx-hermes-41f6bf71/` |
+| spreadsheetbench2 · darwinx × miniagent | 完成 | 350 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 4.08% / 0.34% / 3.40% / 4.08%。 | `pjy-native-context-sheet-adas-ahe-darwinx-v585/runs/dev-dsflash-compose-darwinx-miniagent-d1b004c8/` |
+| spreadsheetbench2 · adas × claude_code | 失败 | 110 | 尚无完整留出分数 |  Native ClaudeCode trajectory failed: API Error: 400 TransportError | `pjy-native-context-sheet-adas-rrsi-fresh-v607/runs/dev-dsflash-compose-adas-claude-code-037758e5/` |
+| spreadsheetbench2 · adas × codex | 失败 | 11 | 尚无完整留出分数 |  Native trajectory failed: HTTP 400: {"error": {"message": "TransportError", "type": "ftrsi_inference_error"}} | `pjy-native-context-sheet-adas-rrsi-fresh-v607/runs/dev-dsflash-compose-adas-codex-4f208aec/` |
+| spreadsheetbench2 · ahe × hermes | 完成 | 256 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.00% / 0.34% / 0.00% / 4.08% / 4.08%。 | `pjy-native-context-sheet-ahe-arbor-fresh-v608/runs/dev-dsflash-compose-ahe-hermes-8f8edad5/` |
+| spreadsheetbench2 · arbor × codex | 完成 | 76 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 12.59% / 12.59% / 12.59% / 4.08% / 4.08%。 | `pjy-native-context-sheet-arbor-codex-output-v602/runs/dev-dsflash-compose-sheet-arbor-codex-output-v602/` |
+| spreadsheetbench2 · arbor × hermes | 完成 | 201 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 3.40% / 0.68% / 0.34% / 0.34% / 0.00%。 | `pjy-native-context-sheet-arbor-hermes-editor-v603/runs/dev-dsflash-compose-sheet-arbor-hermes-v603/` |
 | spreadsheetbench2 · arbor × codex | 失败 | 122 | 尚无完整留出分数 |  Native trajectory failed: HTTP 400: {"error": {"message": "TransportError", "type": "ftrsi_inference_error"}} | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-arbor-codex-f294be37/` |
 | spreadsheetbench2 · arbor × hermes | 失败 | 118 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-arbor-hermes-74262af3/` |
 | spreadsheetbench2 · arbor × miniagent | 完成 | 373 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.68% / 4.08% / 4.08% / 4.08%。 | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-arbor-miniagent-25a45686/` |
+| spreadsheetbench2 · arbor × pi | 完成 | 337 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 4.08% / 4.42% / 4.08% / 0.34%。 | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-arbor-pi-f371e12a/` |
+| spreadsheetbench2 · meta_harness × claude_code | 完成 | 175 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 0.34% / 0.34% / 4.08% / 0.00%。 | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-meta-harness-claude-cod-48c43624/` |
+| spreadsheetbench2 · meta_harness × miniagent | 失败 | 52 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-meta-harness-miniagent-965e9390/` |
+| spreadsheetbench2 · meta_harness × opencode | 失败 | 61 | 尚无完整留出分数 |  miniagent failed: llm_error: Error code: 400 - {'error': {'message': 'TransportError', 'type': 'ftrsi_inference_error'}} | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-meta-harness-opencode-7c2e57c7/` |
+| spreadsheetbench2 · meta_harness × pi | 完成 | 211 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 12.59% / 12.59% / 0.34% / 0.00% / 12.59%。 | `pjy-native-context-sheet-arbor-meta-additional-v593/runs/dev-dsflash-compose-meta-harness-pi-97c6a95d/` |
 | spreadsheetbench2 · evo_harness × codex | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-sheet-evoharness-codex-output-v586/runs/dev-dsflash-compose-sheet-evoharness-codex-output-v586/` |
 | spreadsheetbench2 · evo_harness × codex | 完成 | 97 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 12.59% / 12.59% / 11.90% / 12.59% / 12.59%。 | `pjy-native-context-sheet-evoharness-codex-output-v587/runs/dev-dsflash-compose-sheet-evo-codex-v587/` |
 | spreadsheetbench2 · evo_harness × claude_code | 失败 | 0 | 尚无完整留出分数 |  执行器未生成终态，退出码 2 | `pjy-native-context-sheet-evoharness-rrsi-v576/runs/dev-dsflash-compose-evo-harness-claude-code-88ea822d/` |
@@ -1235,6 +1249,7 @@ LiveMathBench 原续跑共 22 项，完成 10、失败 8、实际运行 0、停�
 | spreadsheetbench2 · rrsi × hermes | 失败 | 171 | 尚无完整留出分数 |  RRSI digest invalid: digest evidence[2].quote must be an exact substring of one decoded trace value; put field names in where, not in quote | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-rrsi-hermes-ee27509d/` |
 | spreadsheetbench2 · rrsi × miniagent | 完成 | 432 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.34% / 4.08% / 2.04% / 3.06%。 | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-rrsi-miniagent-a7598c07/` |
 | spreadsheetbench2 · rrsi × opencode | 完成 | 496 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 4.08% / 4.08% / 4.08% / 5.10%。 | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-rrsi-opencode-bc8a325c/` |
+| spreadsheetbench2 · rrsi × pi | 完成 | 433 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 4.08% / 12.59% / 4.08% / 0.00%。 | `pjy-native-context-sheet-evoharness-rrsi-v577/runs/dev-dsflash-compose-rrsi-pi-711ff480/` |
 | spreadsheetbench2 · evoprompt × hermes | 完成 | 51 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 4.08% / 4.08% / 4.08% / 0.00% / 0.34%。 | `pjy-native-context-sheet-evoprompt-hermes-v517/runs/dev-dsflash-compose-sheet-evoprompt-hermes-v517/` |
 | spreadsheetbench2 · evoprompt × opencode | 完成 | 81 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0 | 工作簿回执 5/5。逐次目标区正确率 0.34% / 0.34% / 4.08% / 11.90% / 4.08%。 | `pjy-native-context-sheet-evoprompt-opencode-audit-v566/runs/dev-dsflash-compose-sheet-evoprompt-opencode-v566/` |
 | spreadsheetbench2 · gepa × codex | 完成 | 131 | initial.1=0，initial.2=0，selected.1=0，selected.2=0，frozen.1=0，checkpoint-1.1=0 | 工作簿回执 6/6。逐次目标区正确率 9.18% / 12.59% / 9.18% / 12.59% / 12.59% / 12.59%。 | `pjy-native-context-sheet-gepa-codex-audit-v532/runs/dev-dsflash-compose-sheet-gepa-codex-v532/` |
@@ -2078,6 +2093,10 @@ SpreadsheetBench2 × evo_harness × miniagent 独立重判已归档的工作簿�
 
 SpreadsheetBench2 × evo_harness × pi 独立重判已归档的工作簿，目标区正确率为 0.00% / 12.59% / 4.08% / 4.42% / 4.08% / 0.00%。
 
+SpreadsheetBench2 × Arbor × Hermes 保留三条源任务原生判分，从被截断的编辑调用处补齐选版和留出。 目标区正确率为 3.40% / 0.68% / 0.34% / 0.34% / 0.00%。
+
+SpreadsheetBench2 × Arbor × Codex 保留一轮初始判分及第二轮的九条工具回复，复用原生选版。 目标区正确率为 12.59% / 12.59% / 12.59% / 4.08% / 4.08%。
+
 SpreadsheetBench2 × RRSI × Hermes 复用两次中断前的 172 条请求和四条原生得分，补齐摘要、选版和留出。 目标区正确率为 4.08% / 4.08% / 0.34% / 0.34% / 0.00%。
 
 SpreadsheetBench2 × Evo-Harness × Codex 复用原生选版和 14 条工具回复，从输出截断处补齐五轮留出。 目标区正确率为 12.59% / 12.59% / 11.90% / 12.59% / 12.59%。
@@ -2620,6 +2639,8 @@ BFCL × OPRO × pi 复用首个源任务及其 14 次原始回执。剩余步骤
 
 AIME 2025 × OPRO × Codex 复用了 2 条已完成的源任务和原工作器回复。只重试达到调用上限的源任务，随后完成原生选版及全部独立留出。新增 75 次官方调用。
 
+2WikiMultiHopQA 为 7 个组合使用同一批六道开发留出题，3 个组合获得完整的 TRUST 统计。其余组合的 TER 分母为 0，保留为空。
+
 EvoAgentBench 推理 × AHE × Claude Code 复用一次已完成的技能调用，从首个截断回答处续跑并完成原生选版。按初始两轮、选中两轮、无更新、检查点排列，独立留出准确率为 1/0/1/0/0/0。
 
 SearchQA × ModularRSI × OpenClaw 复用编辑器中断前的五次工具回复，完成原生选版和 5 次独立留出。精确匹配和 F1 每次均为 1。
@@ -2772,7 +2793,7 @@ AIME 75 个原定组合按当前有效回执去重。已完成 41 组，失败 3
 
 AIME 2025 在相同开发划分新增 75 个先前没有作业的配方。首轮快照完成 32，失败 41，预检失败 2，运行 0，排队 0。
 
-相对 wave219 逐行比较，本轮新增 122 个✅，原已通过行中 0 行移出。❌ → ✅ 有 2 行，❓ → ✅ 有 120 行，❓ → ❌ 有 32 行。
+相对 wave220 逐行比较，本轮新增 88 个✅，原已通过行中 0 行移出。❌ → ✅ 有 4 行，❓ → ✅ 有 84 行，❓ → ❌ 有 31 行。
 
 2WikiMultiHopQA 的四份 ModularRSI 分析回复已用上游解析器逐份复核。现有格式适配器可从 Hermes 和 OpenClaw 的回复中还原唯一结尾数组。Pi 返回两个 JSON 值，OpenCode 的发现未满足原始字段、文件与任务约束。四份原始作业在选版前中断，后续的原生选版与留出分数在上方单列。
 
@@ -2786,9 +2807,9 @@ JobBench × GEPA × OpenCode 的第 11 次源任务执行触发输入预算上�
 
 按原用量口径复现了 45 份封存作业。旧成本与当前读法的差异逐项保留，其他指标经独立复算后入表。本版封存时仍有 0 份历史用量作业待复核。
 
-最初待修复的 184 组已有 63 组通过。首次验收另外通过 533 组，发现 49 组新问题。
+最初待修复的 184 组已有 63 组通过。首次验收另外通过 542 组，发现 53 组新问题。
 
-源任务组合仍有 170 组需修复、1,259 组待首次完整验收、5 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
+源任务组合仍有 174 组需修复、1,246 组待首次完整验收、5 组在执行。MuSiQue × ModularRSI × Pi 的旧作业停在原生选版之前。
 
 当前去重基准覆盖。livemathbench 85/89、travelplanner 88/89、musique 89/89。分母扣除已有原生不适配回执的组合。
 
@@ -2806,7 +2827,7 @@ JobBench × GEPA × OpenCode 已核对 10 轮完整源任务及原始交卷和�
 
 SpreadsheetBench2 的 OPRO 已在超时前提交工作簿。按容器的一核配额限制 LibreOffice 并发后，同一文件在 41.9 秒内完成原生判分。另一份已判工作簿的三项复算结果与原值完全一致。两次复核均未调用模型。
 
-已从 1969 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
+已从 1982 份真实作业复算只读指标，额外模型调用为 0。另有 7 份尚未复现封存值，其中 0 份涉及成本，3 份涉及 REUSE。这些失败保留原始证据。
 
 MATH 扩展批的 63 个原始组合中，61 个取得真实训练和留出回执，2 个原生预检缺少 skill 更新对象。失败及重跑都可在本页按组合核对。
 
@@ -2818,7 +2839,7 @@ DeepSWE 的三份留出补丁均被原版判分器成功应用。初始版和选
 
 AIME 2025 的 GEPA 首轮在完成选版后用完 240 次调用。续跑沿用同一快照、题目和判分器，逐字节复核并复用 3 份完整留出回执，只补其余 3 次执行。续跑账本实记 10 次成功调用。
 
-另打包源任务、编辑器、选版及事件文件 19844 份，可按作业和 SHA-256 核对。
+另打包源任务、编辑器、选版及事件文件 20036 份，可按作业和 SHA-256 核对。
 
 历史成本差异涉及未采集的 token 与工具步数，以及 Pi 缓存输入的统计口径。3 份 REUSE 的原始分支接纳也缺少最终晋级配对证据。保留旧版与当前算法的逐字段差异。
 
@@ -2828,7 +2849,7 @@ DeepSearchQA 允许部分正确，JobBench 按评分清单给加权分。要求�
 
 工作簿逐组件验收。基础设施失败、任务得零分和指标缺分母分别记录。五篇门控只算指标，正式实验未启动。
 
-已逐行核对全部 19,832 个✅。它们引用的 2,548 个证据文件均在 147 上按 SHA-256 复核。
+已逐行核对全部 19,920 个✅。它们引用的 2,566 个证据文件均在 147 上按 SHA-256 复核。
 
 HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harvey LAB 的原始判分实现固定使用 claude-sonnet-4-6 和 gpt-5.5。两项的原生验收仍留缺口。
 
@@ -2836,7 +2857,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 数学开发题采用原生种子 42、43，从相同版本独立完整进化。ace × claude_code 的均值 1、样本标准差 0.000；ace × miniagent 的均值 1、样本标准差 0.000；opro × claude_code 的均值 1、样本标准差 0.000；opro × miniagent 的均值 1、样本标准差 0.000。每组两次，不能据此估计长期稳定性。
 
-❌ 中，4210 行已有模型运行，但组件所需证据还不齐；165 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 41、SAGE 714、SGM 41、REUSE 1549、TRUST 1694。遇到没有实际晋级、独立对照或有效分母，保留空值。
+❌ 中，4234 行已有模型运行，但组件所需证据还不齐；169 行有运行失败回执，3 行缺当前口径一致的复算凭证。五篇只读指标的逐项缺口为 PACE 42、SAGE 722、SGM 42、REUSE 1557、TRUST 1699。遇到没有实际晋级、独立对照或有效分母，保留空值。
 
 已取得新开发源组合回执的基准有 browsecomp、deepsearchqa、deepswe、jobbench、swe_bench_pro、terminal_bench、widesearch。新增已适配基准会增加工作簿的适用行数。
 
@@ -2848,7 +2869,7 @@ HLE 的固定上游版本 5a81a4c7 只列出 test-00000-of-00001.parquet。Harve
 
 待集成行按组件拆分。harvey_lab × harvey_lab 共 91 行，hle × hle 共 91 行。灰色组合保留不适用原因。
 
-完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v220/`。逐题留出及检查点的 6206 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
+完整路径 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-v221/`。逐题留出及检查点的 6257 份轨迹见 `逐题完整轨迹.tar.gz`。逐题分数和哈希见 `逐题原生分数与轨迹.csv`，各次尝试的终态、角色账本计数和原始文件见 `原生验收与轨迹索引.json`。
 <!-- /pjymatrix-latest -->
 2026-11-26。本页接续 `PJY_RELEASE_ACCEPTANCE.md` 的小范围交付。**全组合尚未完成**；上一轮的15项组件验收不能当作所有组合通过。
 
