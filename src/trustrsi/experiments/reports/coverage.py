@@ -30,7 +30,7 @@ def verified_calls(ledgers, config):
         return successful, bool(successful), []
     binding = config.get('resume_from', {})
     if not binding or any(not provider.startswith('source:') or
-            call['state'] not in ('invalid_response', 'http_error') for provider,call in failures):
+            call['state'] not in ('invalid_response', 'http_error', 'transport_unknown') for provider,call in failures):
         return successful, False, []
     from trustrsi.protocols.recovery import inspect_sealed_run
     try:

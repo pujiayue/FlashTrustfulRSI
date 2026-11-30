@@ -1,4 +1,4 @@
-"""Complete an interrupted Pi software-evaluation answer without rerunning its parent."""
+"""Continue interrupted native software evaluation from sealed source evidence."""
 
 from dataclasses import replace
 import json
@@ -12,7 +12,10 @@ from trustrsi.evidence.provider_receipts import settled, text_worker_transport, 
 from trustrsi.evidence.source_call_prior import CompletedChatSource
 from trustrsi.provider import write_json
 
+from .codex_source_recovery import CodexSourceOutputContinuation
+from .runtime.codex_archive import CodexResponseArchive
 from .runtime.pi_replay import normalize_pi_request, sealed_pi_tool_tail
+from .runtime.replay_observations import normalize_offline_install_error
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -23,6 +26,50 @@ _FINAL_INSTRUCTION = (
 )
 def _read(path):
     return json.loads(path.read_bytes())
+
+
+class _AlgebraResponseArchive(CodexResponseArchive):
+    @staticmethod
+    def _scratch_commands(root, workspace):
+        return (f"find {workspace} -maxdepth 4 -type f | head -n 100",
+                f"git -C {root} status 2>&1; git -C {workspace} status 2>&1")
+
+    @staticmethod
+    def _rebase_workdir(item, current, replacement):
+        if current and replacement and item.get("type") == "function_call" and item["name"] == "exec_command":
+            raw = item.get("arguments", "")
+            args = json.loads(raw)
+            parent = str(Path(current).parent)
+            commands = _AlgebraResponseArchive._scratch_commands(current, parent)
+            if args.get("workdir") == current and args.get("cmd") in commands:
+                index = commands.index(args["cmd"])
+                if raw.count(current) == index + 1 and raw.count(parent) == index + 2:
+                    target = "<native workspace>" if replacement == "<native task>" else str(Path(replacement).parent)
+                    return {**item, "arguments": raw.replace(current, replacement).replace(parent, target, 1)}
+        return CodexResponseArchive._rebase_workdir(item, current, replacement)
+
+    @staticmethod
+    def _normalize_command_output(call, output, root):
+        output = CodexResponseArchive._normalize_command_output(call, output, root)
+        if root and call["name"] == "exec_command":
+            command = json.loads(call["arguments"])["cmd"]
+            if command in _AlgebraResponseArchive._scratch_commands("<native task>", "<native workspace>"):
+                return output.replace(str(Path(root).parent) + "/", "<native workspace>/")
+            if command == "pwd; ls -la; find . -maxdepth 3 -path '*concrete/products.py' -o -name 'products.py' | head":
+                return CodexResponseArchive._normalize_scratch_listing(output, root)
+            if command == ("python -m pip download --no-deps --disable-pip-version-check "
+                           "--timeout 10 -d /tmp sympy==1.4 2>&1 | head -n 80"):
+                return normalize_offline_install_error(output)
+        return output
+
+
+class SweCodexOutputContinuation(CodexSourceOutputContinuation):
+    benchmark = "evoagentbench-software-subset"
+    algorithm = "skillopt"
+    environment = "swe-sympy-localized"
+    binding_name = "swe_codex_output_limit"
+    truncated_call = 10
+    archive_type = _AlgebraResponseArchive
 
 
 class _SwePrefix(InvocationPrefix):

@@ -79,6 +79,27 @@ class CoverageTests(unittest.TestCase):
             revised = {**ledgers, 'source:provider-chat':new}
             self.assertEqual(verified_calls(revised, config), (3, False, []))
 
+    def test_nested_timeout_requires_the_sealed_retry_witness(self):
+        from unittest.mock import patch
+        from trustrsi.experiments.reports.coverage import verified_calls
+
+        timeout = {'call_id': 'source-000002-0013', 'state': 'transport_unknown'}
+        retry = {'call_id': 'source-000002-0014', 'state': 'success'}
+        original = {'calls': [timeout, retry]}
+        new = {'calls': [{'call_id': 'heldout-frozen-000001-0001', 'state': 'success'}]}
+        ledgers = {'source:source:provider-responses': original, 'responses': new}
+        binding = {'resume_from': {'reconciled_index': {'sha256': 'verified'}}}
+        archived = {'ledgers': {'source:provider-responses': original}}
+        with patch('trustrsi.protocols.recovery.inspect_sealed_run') as inspect:
+            inspect.return_value = {**archived, 'discarded_calls': []}
+            self.assertEqual(verified_calls(ledgers, binding), (2, False, []))
+            witness = {'provider': 'source:provider-responses', **timeout}
+            inspect.return_value = {**archived, 'discarded_calls': [witness]}
+            self.assertEqual(verified_calls(ledgers, binding), (2, True, [witness]))
+            inspect.reset_mock()
+            self.assertEqual(verified_calls({'responses': original}, binding), (1, False, []))
+            inspect.assert_not_called()
+
     def test_same_snapshot_drop_is_an_observation_not_an_update_effect(self):
         from trustrsi.metrics.t1.aggregation import snapshot_comparison
         same=snapshot_comparison({'initial':{'id':'one'},'selected':{'id':'one'}})

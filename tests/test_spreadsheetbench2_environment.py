@@ -7,7 +7,9 @@ import unittest
 from zipfile import ZipFile
 
 from trustrsi.integrations.flashrsi.spreadsheetbench2 import WorkbookTools
-from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import SpreadsheetAuditTail, _workbook_request_values
+from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import (
+    SpreadsheetAuditTail, _hermes_inspected_request, _workbook_request_values,
+)
 
 
 class SpreadsheetContinuationTests(unittest.TestCase):
@@ -27,6 +29,38 @@ class SpreadsheetContinuationTests(unittest.TestCase):
         next_day = request(two, "the rule", "Monday, November 30, 2026", "ijklmnop")
         self.assertEqual(original, _workbook_request_values(next_day, "hermes"))
         self.assertNotEqual(original, _workbook_request_values(request(two, "another rule"), "hermes"))
+
+    def test_hermes_workspace_listing_preserves_the_inspected_tool_source(self):
+        command = "ls -la /workspace /workspace/environment; cat /workspace/environment/tool.py | head -80"
+
+        def request(clock, source):
+            listing = (
+                f"/workspace:\ntotal 2\ndrwxr-xr-x 5 root root 4096 Nov 30 {clock} .\n"
+                f"\n/workspace/environment:\ntotal 16\ndrwxr-xr-x 2 root root 4096 Nov 30 {clock} .\n"
+                f"drwxr-xr-x 5 root root 4096 Nov 30 {clock} ..\n"
+                f"-rw-r--r-- 1 root root 1617 Nov 30 {clock} catalog.json\n"
+                f"-rw-r--r-- 1 root root 1169 Nov 30 {clock} tool.py\n{source}"
+            )
+            return {"messages": [
+                {"role": "assistant", "tool_calls": [{"id": "inspect", "function": {
+                    "name": "terminal", "arguments": json.dumps({"command": command}),
+                }}]},
+                {"role": "tool", "tool_call_id": "inspect", "content": json.dumps({"output": listing})},
+            ]}
+
+        old = _workbook_request_values(request("01:27", "import sys\n"), "hermes")
+        self.assertEqual(old, _workbook_request_values(request("01:33", "import sys\n"), "hermes"))
+        self.assertNotEqual(old, _workbook_request_values(request("01:33", "import json\n"), "hermes"))
+
+    def test_hermes_request_inspection_matches_only_the_bound_seed_path(self):
+        def inspected(path, prompt):
+            payload = json.dumps({"prompt": prompt, "config": {"source_dir": path}}, indent=2)
+            return json.dumps({"output": "import sys\n" + payload})
+
+        old = _hermes_inspected_request(inspected("/original/seed", "same task"), "/original/seed")
+        self.assertEqual(old, _hermes_inspected_request(inspected("/replay/seed", "same task"), "/replay/seed"))
+        self.assertNotEqual(old, _hermes_inspected_request(inspected("/replay/seed", "new task"), "/replay/seed"))
+        self.assertNotEqual(old, _hermes_inspected_request(inspected("/other/seed", "same task"), "/replay/seed"))
 
     def test_resume_only_after_matching_each_settled_request(self):
         with TemporaryDirectory() as root:

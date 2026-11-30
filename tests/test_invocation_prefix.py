@@ -15,6 +15,7 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.worker_reply import _prefaced_json_review, _trailing_review_comma
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
+from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
@@ -57,6 +58,42 @@ class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_codex_archive_distinguishes_truncation_and_an_unbilled_request(self):
+        endpoint = "https://api.deepseek.com/v1/responses"
+        key = "source-000001-0001"
+        request = json.dumps({"model": "deepseek-flash", "max_output_tokens": 8192,
+                              "input": [{"role": "user", "content": [{"type": "input_text",
+                              "text": "<environment_context>\n<current_date>2026-11-30</current_date>"
+                                      "<cwd>/tmp/flashrsi-codex-abcd1234/task</cwd>"}]}]})
+        response = {"object": "response", "model": "deepseek-flash", "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"}, "usage": {"output_tokens": 8192}}
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            ledger = run / "provider-responses" / "deepseek-debug.sqlite3"
+            ledger.parent.mkdir()
+            with sqlite3.connect(ledger) as db:
+                db.execute("CREATE TABLE settings (value TEXT)")
+                db.execute("INSERT INTO settings VALUES (?)",
+                           (json.dumps({"endpoint": endpoint, "model": "deepseek-flash"}),))
+                db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, request_hash TEXT, "
+                           "request TEXT, response TEXT, error TEXT)")
+                db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)",
+                           (key, "invalid_response", sha256((endpoint + "\0" + request).encode()).hexdigest(),
+                            request, json.dumps(response), "ValueError: Incomplete or unexpected official Responses receipt"))
+            archive = CodexResponseArchive(run, "source-000001", 8192, rejected_call=key, rejection="max_output_tokens")
+            self.assertIsNone(archive.entries[0][1])
+            with self.assertRaisesRegex(ValueError, "output truncation"):
+                CodexResponseArchive(run, "source-000001", 32768, rejected_call=key, rejection="max_output_tokens")
+            done = {**response, "status": "completed", "incomplete_details": None, "id": "original",
+                    "output": [{"type": "message", "content": []}]}
+            with sqlite3.connect(ledger) as db:
+                db.execute("UPDATE calls SET status='success', response=?, error=NULL", (json.dumps(done),))
+            pending = ledger.with_name("source-000001-0002-native.json")
+            write_json(pending, {**json.loads(request), "store": False})
+            archive = CodexResponseArchive(run, "source-000001", 8192, pending_native_request=pending)
+            self.assertEqual(archive.entries[0][1], done)
+            self.assertEqual(archive.entries[1][1:], (None, digest(pending)))
+
     def test_deadline_requires_a_single_tool_and_records_missing_output(self):
         command = {"id": "call", "function": {"name": "exec", "arguments": '{"command":"example"}'}}
         answer = {"choices": [{"finish_reason": "tool_calls",

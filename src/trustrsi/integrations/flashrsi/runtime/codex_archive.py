@@ -7,7 +7,9 @@ import json
 import re
 import sqlite3
 
+from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import verified_http_interruption
+from trustrsi.provider import write_json
 
 from .responses import validate_response
 
@@ -15,14 +17,23 @@ from .responses import validate_response
 class CodexResponseArchive:
     """Match every Responses request to the official ledger, in call order."""
 
-    def __init__(self, run, invocation, cap, *, rejected_call=None):
-        self.entries = []
+    def __init__(self, run, invocation, cap, *, rejected_call=None, rejection="balance", previous=None,
+                 pending_native_request=None):
+        if pending_native_request and (rejected_call or previous):
+            raise ValueError("An unbilled Codex request requires a single settled prefix")
+        if previous and (previous.invocation != invocation or previous.entries[-1][1] is not None
+                         or rejection != "undeclared_apply_patch"):
+            raise ValueError("The resumed Codex archive must replace the same rejected request")
+        self.entries = list(previous.entries[:-1]) if previous else []
         self.position = 0
         self.observed_task_root = None
         self.witnesses = []
         self.sessions = {}
-        self.cap = cap
         self.invocation = invocation
+        if rejection not in ("balance", "max_output_tokens", "undeclared_apply_patch") or (
+            rejection != "balance" and not rejected_call
+        ):
+            raise ValueError("Unknown Codex recovery boundary")
         endpoint = "https://api.deepseek.com/v1/responses"
         ledger = run / "provider-responses/deepseek-debug.sqlite3"
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
@@ -31,10 +42,10 @@ class CodexResponseArchive:
             if origin["endpoint"] != endpoint or origin["model"] != "deepseek-flash":
                 raise ValueError("Expected the original official DeepSeek Responses ledger")
             rows = db.execute(
-                "SELECT call_id,status,request_hash,request,response FROM calls "
+                "SELECT call_id,status,request_hash,request,response,error FROM calls "
                 "WHERE call_id LIKE ? ORDER BY call_id", (invocation + "-%",),
             )
-            for call, state, checksum, request, response in rows:
+            for call, state, checksum, request, response, error in rows:
                 if (call != f"{invocation}-{len(self.entries)+1:04d}"
                         or checksum != sha256((endpoint + "\0" + request).encode()).hexdigest()):
                     raise ValueError("Unexpected Codex request sequence or checksum")
@@ -42,9 +53,33 @@ class CodexResponseArchive:
                 if saved["model"] != "deepseek-flash":
                     raise ValueError("Unexpected Codex request model")
                 if call == rejected_call:
-                    error = verified_http_interruption(ledger, call, endpoint)
-                    if state != "http_error" or error["http_status"] != 402:
-                        raise ValueError("Expected the archived balance failure")
+                    if rejection == "balance":
+                        interrupted = verified_http_interruption(ledger, call, endpoint)
+                        if state != "http_error" or interrupted["http_status"] != 402:
+                            raise ValueError("Expected the archived balance failure")
+                    elif rejection == "max_output_tokens":
+                        original = json.loads(response)
+                        if (
+                            state != "invalid_response"
+                            or error != "ValueError: Incomplete or unexpected official Responses receipt"
+                            or original["object"] != "response" or original["model"] != saved["model"]
+                            or original["status"] != "incomplete" or original.get("error")
+                            or original["incomplete_details"] != {"reason": "max_output_tokens"}
+                            or cap != saved["max_output_tokens"] or original["usage"]["output_tokens"] != cap
+                        ):
+                            raise ValueError("Expected an archived Responses output truncation")
+                    else:
+                        original = json.loads(response)
+                        validate_response(original)
+                        tools = [item for tool in saved["tools"] for item in tool.get("tools", [tool])]
+                        offered = {tool["name"] for tool in tools}
+                        proposed = {
+                            item["name"] for item in original["output"]
+                            if item["type"] in ("function_call", "custom_tool_call")
+                        }
+                        if (state != "invalid_response" or error != "ValueError: Returned tool was not declared by native Codex"
+                                or proposed - offered != {"apply_patch"}):
+                            raise ValueError("Expected a sealed, undeclared apply_patch response")
                     reply = None
                 else:
                     if state != "success":
@@ -54,20 +89,70 @@ class CodexResponseArchive:
                 self.entries.append((saved, reply, checksum))
         if not self.entries or (rejected_call and self.entries[-1][1] is not None):
             raise ValueError("Missing complete Codex request prefix")
+        if pending_native_request:
+            path = ledger.parent / f"{invocation}-{len(self.entries) + 1:04d}-native.json"
+            if pending_native_request.resolve() != path.resolve() or path.is_symlink():
+                raise ValueError("Expected the original unbilled Codex request")
+            request = json.loads(path.read_bytes())
+            if request["model"] != "deepseek-flash" or request["store"] is not False:
+                raise ValueError("Unexpected unbilled Codex model contract")
+            request.pop("client_metadata", None)
+            self.entries.append(({**request, "max_output_tokens": cap, "stream": False}, None, digest(path)))
+        self.original_date, self.original_task_root = self._environment_identity(self.entries[0][0])
+        for request, answer, _ in self.entries:
+            if answer is None:
+                continue
+            date, root = self._environment_identity(request)
+            if date != self.original_date or (not previous and root != self.original_task_root):
+                raise ValueError("Codex archive changed its frozen execution environment")
+            for item in answer['output']:
+                self._rebase_workdir(item, root, '<native task>')
+
+    @staticmethod
+    def _environment_identity(request):
         environments = [
             content["text"]
-            for item in self.entries[0][0]["input"] if item.get("role") == "user"
+            for item in request["input"] if item.get("role") == "user"
             for content in item.get("content", ()) if content.get("type") == "input_text"
             and content["text"].startswith("<environment_context>\n")
         ]
         (environment,) = environments
-        (self.original_date,) = re.findall(r'<current_date>([0-9]{4}-[0-9]{2}-[0-9]{2})</current_date>', environment)
-        (self.original_task_root,) = re.findall(r'<cwd>([^<]+)</cwd>', environment)
-        for _, answer, _ in self.entries:
-            if answer is None:
-                continue
-            for item in answer['output']:
-                self._rebase_workdir(item, self.original_task_root, '<native task>')
+        (date,) = re.findall(r'<current_date>([0-9]{4}-[0-9]{2}-[0-9]{2})</current_date>', environment)
+        (root,) = re.findall(r'<cwd>([^<]+)</cwd>', environment)
+        return date, root
+
+    def pin_clock(self, bundle):
+        """Restore the recorded date in this disposable runtime copy."""
+        adapter = bundle / "flashrsi/agents/codex/_python.py"
+        code = adapter.read_text()
+        model = '            settings["model"] = config["llm"]["model_name"]'
+        if code.count(model) != 1:
+            raise ValueError("Codex temporary runtime date binding changed")
+        adapter.write_text(code.replace(model, model + f'\n            settings["_current_date"] = {self.original_date!r}', 1))
+
+    def bind_transport(self, directory, send, *, source=None, resume_request=None):
+        """Serve verified old replies and release only the new request at the boundary."""
+        if self.entries[-1][1] is not None:
+            raise ValueError("Expected one missing Codex request")
+        boundary = f"{self.invocation}-{len(self.entries):04d}"
+
+        def replay(protocol, body, request_id=None):
+            if self.position < len(self.entries):
+                reply = self.invoke(protocol, body, request_id)
+                witness = {**self.witnesses[-1], "reused_model_reply": reply is not None}
+                if source is not None:
+                    witness["source"] = str(source)
+                write_json(directory / f"{request_id}-archived.json", witness)
+                if reply is not None:
+                    return reply
+                if resume_request is not None:
+                    body = resume_request(body)
+            elif (protocol != "responses" or not isinstance(request_id, str)
+                  or not request_id.startswith(self.invocation + "-") or request_id <= boundary):
+                raise ValueError("Repeated or unexpected request after the sealed Codex prefix")
+            return send(protocol, body, request_id=request_id)
+
+        return replay
 
     @staticmethod
     def _rebase_workdir(item, current, replacement):
@@ -134,12 +219,29 @@ class CodexResponseArchive:
                         'Process running with session ID ' + reverse.get(id_, id_), 1,
                     )
 
+    @staticmethod
+    def _normalize_command_output(call, output, root):
+        output = re.sub(r'\AChunk ID: [0-9a-f]+\nWall time: [0-9]+(?:\.[0-9]+)? seconds\n',
+                        '<native command receipt>\n', output, count=1)
+        return output.replace(root + '/', '<native task>/') if root else output
+
+    @staticmethod
+    def _normalize_scratch_listing(output, root):
+        """Ignore creation times for the private task directory and its parent."""
+        output = output.replace(root + '\n', '<native task>\n')
+        return re.sub(
+            r'(?m)^(d[rwxst-]{9}\s+\d+\s+nobody\s+nogroup\s+\d+\s+)'
+            r'[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}(?= \.{1,2}$)',
+            r'\1<directory time>', output,
+        )
+
     def invoke(self, protocol, body, request_id=None):
         if (protocol != "responses" or self.position == len(self.entries)
                 or request_id != f"{self.invocation}-{self.position + 1:04d}"):
             raise ValueError("Unexpected request before the archived Codex boundary")
         expected,answer,original_sha=self.entries[self.position]
-        actual = {**deepcopy(body), "stream": False, "max_output_tokens": self.cap}
+        _, archived_root = self._environment_identity(expected)
+        actual = {**deepcopy(body), "stream": False, "max_output_tokens": expected["max_output_tokens"]}
         actual.pop('client_metadata',None)
         # The previous transport kept the native session cache key. Compare model inputs,
         # tools, instructions and every decoding option exactly; only this cache tag may vary.
@@ -185,15 +287,13 @@ class CodexResponseArchive:
                         and content.get('text', '').startswith('<environment_context>\n') else content
                         for content in item['content']
                     ]}
-        for d, root in ((actual,self.observed_task_root),(expected,self.original_task_root)):
+        for d, root in ((actual, self.observed_task_root), (expected, archived_root)):
             d['input'] = [self._rebase_workdir(item, root, '<native task>') for item in d['input']]
-            commands = {i.get('call_id') for i in d['input'] if i.get('type')=='function_call'
+            commands = {i.get('call_id'): i for i in d['input'] if i.get('type') == 'function_call'
                         and i.get('name') in ('exec_command', 'write_stdin')}
             for item in d['input']:
-                if item.get('type')=='function_call_output' and item.get('call_id') in commands:
-                    item['output']=re.sub(r'\AChunk ID: [0-9a-f]+\nWall time: [0-9]+(?:\.[0-9]+)? seconds\n', '<native command receipt>\n',item['output'],count=1)
-                    if root:
-                        item['output']=item['output'].replace(root+'/', '<native task>/')
+                if item.get('type') == 'function_call_output' and item.get('call_id') in commands:
+                    item['output'] = self._normalize_command_output(commands[item['call_id']], item['output'], root)
         self._match_sessions(expected, actual)
         if actual != expected:
             raise ValueError(f"Codex request differs from the sealed archive at {request_id}")
@@ -207,7 +307,7 @@ class CodexResponseArchive:
             return None
         return {**answer, 'output': [
             self._rebase_session(
-                self._rebase_workdir(item, self.original_task_root, self.observed_task_root),
+                self._rebase_workdir(item, archived_root, self.observed_task_root),
                 self.sessions,
             )
             for item in answer['output']

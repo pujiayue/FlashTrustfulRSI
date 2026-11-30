@@ -3,6 +3,14 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("swe_codex_output_limit") is True:
+        from .swe_source_recovery import SweCodexOutputContinuation
+
+        return SweCodexOutputContinuation(binding, recipe, image, upstream)
+    if binding.get("gdpval_codex_output_limit") is True:
+        from .gdpval_codex_source import GDPValCodexOutputContinuation
+
+        return GDPValCodexOutputContinuation(binding, recipe, image, upstream)
     if binding.get("openclaw_turn_limit") is True:
         from .openclaw_recovery import OpenClawTurnFinalizer
 

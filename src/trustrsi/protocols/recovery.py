@@ -56,6 +56,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         raise ValueError('Only official developer runs can be continued')
     from trustrsi.deepseek_debug import ledger_status
     discarded = None
+    verified_timeout = None
     ref = binding.get('reconciled_index')
     supplement = binding.get('livemath_judge')
     jobbench_rubric = binding.get('jobbench_rubric')
@@ -107,6 +108,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_tail = reconcile_spreadsheet_audit(source)
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
+        if index.get('reconciler') == 'spreadsheet-codex-budget':
+            from trustrsi.integrations.flashrsi.spreadsheet_codex_audit import reconcile_spreadsheet_codex_audit
+
+            expected, spreadsheet_tail = reconcile_spreadsheet_codex_audit(source)
+            if index != expected:
+                raise ValueError('Unverified Spreadsheet Codex audit receipt')
         if index.get('reconciler') == 'gdpval-budget':
             from trustrsi.integrations.flashrsi.gdpval_receipts import reconcile_gdpval_audit
 
@@ -131,7 +138,15 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, jobbench_tail = reconcile_jobbench_budget_audit(source)
             if index != expected:
                 raise ValueError('Unverified JobBench audit receipt')
-        if index.get('reconciler') == 'officeqa-openclaw-final':
+        if index.get('reconciler') == 'gdpval-codex-tool-stop':
+            from trustrsi.integrations.flashrsi.gdpval_codex_audit import reconcile_gdpval_codex_audit
+
+            expected, gdpval_tail = reconcile_gdpval_codex_audit(source)
+            if index != expected:
+                raise ValueError('Unverified GDPVal Codex audit receipt')
+            discarded = index['discarded']
+            verified_timeout = (index.get('verified_timeout') or {}).get('original')
+        elif index.get('reconciler') == 'officeqa-openclaw-final':
             from trustrsi.integrations.flashrsi.officeqa_audit import reconcile_officeqa_control
 
             expected, officeqa_tail = reconcile_officeqa_control(source)
@@ -187,7 +202,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if call['state']=='success':
                 continue
             witness={'provider':provider,'call_id':call.get('call_id'),'state':call['state']}
-            if (witness != discarded and not archived_invalid_tool(source,spec,db,call)
+            if (witness not in (discarded, verified_timeout) and not archived_invalid_tool(source,spec,db,call)
                     and not archived_http_holdout(source,spec,db,call)):
                 raise ValueError('Reconcile non-success provider receipts before resuming')
             discarded_calls.append(witness)

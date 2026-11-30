@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import re
 from types import SimpleNamespace
 
 from trustrsi.core.types import AuditSchedule
@@ -16,6 +15,7 @@ from trustrsi.provider import write_json
 
 from .gdpval import GDPValWordEnvironment, rubric_score
 from .runtime.pi_replay import normalize_pi_request, sealed_pi_tool_tail
+from .runtime.replay_observations import normalize_offline_install_error
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -52,11 +52,9 @@ def _stable_offline_install_observation(request):
         elif row["role"] == "tool" and row.get("tool_call_id") in calls:
             tool = json.loads(row["content"])
             output = tool["output"]
-            if "Temporary failure in name resolution" in output:
-                stable = re.sub(r"(<pip\._vendor\.urllib3\.connection\.HTTPSConnection object at )0x[0-9a-f]+(?=>)",
-                                r"\1<address>", output)
-                if stable != output:
-                    row = {**row, "content": json.dumps({**tool, "output": stable}, sort_keys=True)}
+            stable = normalize_offline_install_error(output)
+            if stable != output:
+                row = {**row, "content": json.dumps({**tool, "output": stable}, sort_keys=True)}
         messages.append(row)
     return {**request, "messages": messages}
 
@@ -136,6 +134,33 @@ class GDPValPiAuditTail:
         write_json(directory / "continued-gdpval-audit.json", self.proof)
 
 
+def verified_word_execution(run, stem, role, repetition, snapshot, *, task, environment, judges,
+                            actor_count, miniagent=False):
+    archive = run / "trust" / f"{stem}.json"
+    (row,) = _read(archive)
+    files, _, process, native = _invocation(run, stem, snapshot, miniagent)
+    attribution, *messages, event = row["messages"]
+    path = Path(event["artifact"]).resolve()
+    if not path.is_relative_to(environment.root) or digest(path) != event["artifact_sha256"]:
+        raise ValueError("GDPVal saved Word deliverable does not match its judge evidence")
+    judge_request, grade = judges.pop(event["judge_response_id"])
+    word_output = native["answer"] if miniagent else native["output"]
+    finished = native["stop_reason"] == "completed" if miniagent else native["status"] == "finished"
+    if (
+        process["inference_calls"] != actor_count or not actor_count or not finished
+        or process.get("wire_errors")
+        or attribution["snapshot_id"] != snapshot or row["task"] != native_adapter.records.task_record(task)
+        or row["status"] != "finished" or messages != native["messages"] or row["output"] != word_output
+        or event["snapshot_id"] != snapshot or event["task_id"] != task.task_id
+        or judge_request["messages"] != environment.grading_messages(task, path)
+        or rubric_score(grade["choices"][0]["message"]["content"]) != event["rubric_score"]
+    ):
+        raise ValueError("GDPVal saved audit differs from the native execution or independent rubric")
+    return {"role": role, "repetition": repetition, "snapshot_id": snapshot,
+            "evidence": archive.name, "sha256": digest(archive), "reused": False,
+            "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in (*files, path)]}
+
+
 def reconcile_gdpval_audit(run):
     run = Path(run).resolve()
     manifest = _read(run / "manifest.json")
@@ -187,30 +212,11 @@ def reconcile_gdpval_audit(run):
         raise ValueError("GDPVal audit does not have the expected sealed comparison prefix")
     entries = []
     for completed_role, rep, snapshot_id, completed_stem in finished:
-        archive = trust / f"{completed_stem}.json"
-        row, = _read(archive)
-        files, _, process, native = _invocation(run, completed_stem, snapshot_id, miniagent)
-        attribution, *messages, event = row["messages"]
-        path = Path(event["artifact"]).resolve()
-        if not path.is_relative_to(env.root) or digest(path) != event["artifact_sha256"]:
-            raise ValueError("GDPVal saved Word deliverable does not match its judge evidence")
-        judge_request, grade = judges.pop(event["judge_response_id"])
-        actor = [r for r in actors if r[0].startswith(files[0].parent.name + "-")]
-        word_output = native["answer"] if miniagent else native["output"]
-        finished_native = native["stop_reason"] == "completed" if miniagent else native["status"] == "finished"
-        if (
-            process["inference_calls"] != len(actor) or not actor or not finished_native
-            or process.get("wire_errors")
-            or attribution["snapshot_id"] != snapshot_id or row["task"] != native_adapter.records.task_record(task)
-            or row["status"] != "finished" or messages != native["messages"] or row["output"] != word_output
-            or event["snapshot_id"] != snapshot_id or event["task_id"] != task.task_id
-            or judge_request["messages"] != env.grading_messages(task, path)
-            or rubric_score(grade["choices"][0]["message"]["content"]) != event["rubric_score"]
-        ):
-            raise ValueError("GDPVal saved audit differs from the native execution or independent rubric")
-        entries.append({"role": completed_role, "repetition": rep, "snapshot_id": snapshot_id,
-                        "evidence": archive.name, "sha256": digest(archive), "reused": False,
-                        "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in (*files, path)]})
+        actor_count = sum(row[0].startswith(completed_stem + "-000001-") for row in actors)
+        entries.append(verified_word_execution(
+            run, completed_stem, completed_role, rep, snapshot_id, task=task, environment=env, judges=judges,
+            actor_count=actor_count, miniagent=miniagent,
+        ))
     files, _, process, interrupted = _invocation(run, stem, snapshot, miniagent)
     count = process["inference_calls"] - 1
     if miniagent:

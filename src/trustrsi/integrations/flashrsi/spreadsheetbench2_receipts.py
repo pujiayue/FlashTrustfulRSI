@@ -99,12 +99,38 @@ _HERMES_SESSION_DATE = re.compile(
 _HERMES_RUNTIME_PATHS = re.compile(
     r"(/tmp/flashrsi-hermes(?:-shell)?-)[a-z0-9_]{8}(?=/(?:work|scratch)\b)"
 )
+_HERMES_ENV_LISTING = re.compile(
+    r"(?m)^([-][rwx-]{9}\s+\d+\s+root\s+root\s+\d+)\s+"
+    r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}\s+(catalog\.json|tool\.py)$"
+)
 
 
-def _workbook_request_values(request, harness):
+def _bundle_listing(value):
+    return _BUNDLE_LISTING.sub(
+        lambda m: f"{m[1]}{'<request size>' if m[3] == 'request.json' else m[2]} <bundle time> {m[3]}",
+        value,
+    )
+
+
+def _hermes_inspected_request(content, source_dir):
+    result = json.loads(content)
+    prefix, marker, suffix = result["output"].partition('\n{\n  "prompt": ')
+    if not marker or source_dir is None:
+        return content
+    document = json.loads(marker.lstrip("\n") + suffix)
+    field = '    "source_dir": ' + json.dumps(source_dir, ensure_ascii=False)
+    if document["config"]["source_dir"] != source_dir or suffix.count(field) != 1:
+        return content
+    result["output"] = prefix + marker + suffix.replace(field, '    "source_dir": "<run seed>"', 1)
+    return json.dumps(result)
+
+
+def _workbook_request_values(request, harness, source_dir=None):
     """Normalize sandbox-generated identity fields in verified replay only."""
     messages = []
     bundle_listings = set()
+    hermes_listings = set()
+    hermes_inspections = set()
     pi_listings = set()
     sandbox = _pi_sandbox_paths(request) if harness == "pi" else {}
     pi_paths = {path: label for label, path in sandbox.items()}
@@ -114,6 +140,12 @@ def _workbook_request_values(request, harness):
         if role == "assistant":
             for call in message.get("tool_calls") or ():
                 function = call["function"]
+                if harness == "hermes" and function["name"] == "terminal":
+                    command = json.loads(function["arguments"]).get("command")
+                    if command == "ls -la /workspace /workspace/environment; cat /workspace/environment/tool.py | head -80":
+                        hermes_listings.add(call["id"])
+                    elif command == "cd /workspace && cat entry.py request.json":
+                        hermes_inspections.add(call["id"])
                 if function.get("name") != "bash":
                     continue
                 command = json.loads(function["arguments"]).get("command", "")
@@ -126,10 +158,18 @@ def _workbook_request_values(request, harness):
         if isinstance(content, str) and role == "tool":
             content = _replace_paths(_FORMULA_ADDRESS.sub(r"<\1 object>", content), pi_paths)
             if message.get("tool_call_id") in bundle_listings:
-                content = _BUNDLE_LISTING.sub(
-                    lambda m: f"{m[1]}{'<request size>' if m[3] == 'request.json' else m[2]} <bundle time> {m[3]}",
-                    content,
-                )
+                content = _bundle_listing(content)
+            elif message.get("tool_call_id") in hermes_listings:
+                result = json.loads(content)
+                listing, sep, trailing = result["output"].partition("\n\n/workspace/environment:\n")
+                rows = trailing.splitlines(keepends=True)
+                if (sep and listing.startswith("/workspace:\n") and len(rows) >= 5
+                        and rows[3].endswith(" catalog.json\n") and rows[4].endswith(" tool.py\n")):
+                    files = _HERMES_ENV_LISTING.sub(r"\1 <bundle time> \2", _bundle_listing("".join(rows[:5])))
+                    result["output"] = _bundle_listing(listing) + sep + files + "".join(rows[5:])
+                    content = json.dumps(result)
+            elif message.get("tool_call_id") in hermes_inspections:
+                content = _hermes_inspected_request(content, source_dir)
             elif message.get("tool_call_id") in pi_listings:
                 content = _PI_WORKDIR_LISTING.sub(r"\1 <workdir time> \2", content)
         elif isinstance(content, str) and role == "system" and harness == "pi":
@@ -367,7 +407,8 @@ class SpreadsheetAuditTail:
             if self.harness == "opencode":
                 current, prior = checkout_request(current), checkout_request(prior)
             if (protocol != "chat" or request_id != expected
-                    or _workbook_request_values(current, self.harness) != _workbook_request_values(prior, self.harness)):
+                    or _workbook_request_values(current, self.harness, payload["config"]["source_dir"])
+                    != _workbook_request_values(prior, self.harness, self.archive["config"]["source_dir"])):
                 raise ValueError(f"Reconstructed Spreadsheet audit request differs at {expected}")
             reply = deepcopy(response)
             if self.harness == "pi":
@@ -402,7 +443,7 @@ def reconcile_spreadsheet_audit(run):
     state = _read(run / "status.json")
     profile = manifest["algorithm"]["name"], manifest["harness"]
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
-            or profile not in {("gepa", "opencode"), ("gepa", "pi"), ("evoprompt", "hermes")}
+            or profile not in {("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("evoprompt", "hermes")}
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or state["status"] != "failed"
             or config["name"] != "spreadsheetbench2-native-runtime"):
