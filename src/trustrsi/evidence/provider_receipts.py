@@ -33,16 +33,23 @@ def official_provider_counts(run):
         ledgers.append({'path': str(path), 'endpoint': identity['endpoint'], 'counts': counts, 'insufficient_balance': billing_blocked})
     return ledgers
 
-def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_state='invalid_response'):
+def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_state='invalid_response',
+            through_rejection=False):
     """Yield original ordered requests and responses after checking provider identity and settlement."""
+    if through_rejection and not witnessed_rejection:
+        raise ValueError('A replay prefix needs its original rejection boundary')
     path = run/('provider-'+transport)/'deepseek-debug.sqlite3'
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
         settings = json.loads(db.execute('select value from settings').fetchone()[0])
         if settings['endpoint'] != endpoint:
             raise ValueError('Unexpected original DeepSeek endpoint')
-        rows = db.execute('select call_id,status,request_hash,request,response,input_reported,output_reported '
-                          'from calls order by call_id')
+        query = 'select call_id,status,request_hash,request,response,input_reported,output_reported from calls'
+        parameters = ()
+        if through_rejection:
+            query += ' where rowid <= (select rowid from calls where call_id=?)'
+            parameters = (witnessed_rejection,)
+        rows = db.execute(query + ' order by call_id', parameters)
         found_rejection = False
         for name, state, checksum, question, answer, input_tokens, output_tokens in rows:
             if sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:

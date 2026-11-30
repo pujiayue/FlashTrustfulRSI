@@ -1,0 +1,145 @@
+"""Continue a sealed MiniAgent reasoning source run after a truncated answer."""
+
+from collections import defaultdict
+from pathlib import Path
+
+from trustrsi.deepseek_debug import ledger_status
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
+from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_invalid_chat_reply
+from trustrsi.provider import write_json
+
+from .balance_source import _ENDPOINT, _read
+
+
+class _TruncatedAnswer:
+    def __init__(self, call, request, max_turns):
+        self.call = call
+        self.request = request
+        self.remaining = max_turns
+        self.dispatched = False
+
+    def bind(self, invoke, output):
+        def retry(protocol, body, request_id=None):
+            original = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            if (self.dispatched or protocol != "chat" or request_id != self.call or original != self.request):
+                raise ValueError("The next MiniAgent request differs from its truncated receipt")
+            instruction = {"role": "user", "content":
+                           "Give a concise mathematics solution and the requested final answer. Do not use tools."}
+            response = invoke(protocol, {**body, "max_tokens": min(body["max_tokens"], 16384),
+                                         "messages": [*body["messages"], instruction], "tool_choice": "none"},
+                              request_id=request_id)
+            self.dispatched = True
+            write_json(output / "reasoning-answer-retry.json", {
+                "original_call": self.call, "model": "deepseek-flash", "tool_choice": "none",
+            })
+            return response
+
+        return retry
+
+
+class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
+    """Resume GEPA only after six verified source rollouts and three worker replies."""
+
+    invocation = "source-000007"
+    history_event_count = 11
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.source = self.history = Path(binding["directory"]).resolve()
+        manifest = self.source / "manifest.json"
+        old = _read(manifest)
+        status = _read(self.source / "status.json")
+        if (
+            set(binding) != {"directory", "manifest_sha256", "reasoning_gepa_miniagent_prefix"}
+            or digest(manifest) != binding["manifest_sha256"] or old["upstream_commit"] != upstream
+            or old["image"] != image or old["model"] != "deepseek-flash"
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            != ("evoagentbench-reasoning-subset", "gepa", "miniagent")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or old["worker"]["type"] != "llm" or old.get("environments")
+            or any(old.get(key) for key in ("resume_from", "invocation_prefix", "first_source_call", "frozen"))
+            or status["status"] != "failed" or status["error"] != "Incomplete official inference receipts"
+            or any(old.get(key) != value for key, value in recipe.items() if key != "invocation_prefix")
+        ):
+            raise ValueError("Expected the original GEPA MiniAgent reasoning interruption")
+
+        call = self.invocation + "-0001"
+        ledger_dir = self.source / "provider-chat"
+        rejection = verified_invalid_chat_reply(ledger_dir / "deepseek-debug.sqlite3", call)
+        files = self.source / "invocations" / self.invocation
+        self.interrupted_input, process, result = (
+            _read(files / name) for name in ("input.json", "process.json", "result.json")
+        )
+        native = result["document"]["native_result"]
+        if (
+            rejection is None or rejection[0] != "ValueError: Empty or truncated completion"
+            or rejection[2]["finish_reason"] != "length" or rejection[2]["message"].get("tool_calls")
+            or rejection[1]["max_tokens"] != old["budget"]["per_call_output"]
+            or signature(self.interrupted_input) != result["input_sha256"]
+            or self.interrupted_input["editing"] or self.interrupted_input.get("environment") is not None
+            or process["returncode"] or process["inference_calls"] != 1
+            or not native["stop_reason"].startswith("llm_error:")
+            or native["messages"] != rejection[1]["messages"]
+        ):
+            raise ValueError("The first missing GEPA answer was not the witnessed truncation")
+
+        self.pending, self.extra = {}, {}
+        self.used, self.restored_turns = set(), set()
+        targets, self.workers = defaultdict(list), {}
+        for name, request, response, *_ in settled(
+            self.source, "chat", _ENDPOINT, witnessed_rejection=call, through_rejection=True
+        ):
+            if name.startswith("source-"):
+                targets[name.rsplit("-", 1)[0]].append((name, response))
+            elif name == f"text-worker-{len(self.workers) + 1:08d}":
+                self.workers[name] = request, response
+            else:
+                raise ValueError("Unexpected native request before the GEPA interruption")
+        self.worker_ids = frozenset(self.workers)
+        if len(self.workers) != 3 or set(targets) != {f"source-{i:06d}" for i in range(1, 7)}:
+            raise ValueError("Incomplete native GEPA prefix")
+        for name, requests in targets.items():
+            self.pending[name] = self._verify_source(name, requests)
+        self.tail = _TruncatedAnswer(call, rejection[1], self.interrupted_input["config"]["max_turns"])
+        self.tails = {self.invocation: self.tail}
+        ledger = ledger_status(ledger_dir)
+        self.usage = {"requests": len(ledger["calls"]), "input_tokens": ledger["accounted_input"],
+                      "output_tokens": ledger["accounted_output"]}
+        self.spent = settled_spend(self.source, self.usage["requests"])
+        self.miniagent_prefix = self
+
+    def _verify_source(self, name, requests):
+        invocation = self.source / "invocations" / name
+        names = ("input.json", "process.json", "result.json")
+        original, process, result = (_read(invocation / file) for file in names)
+        native = result["document"]["native_result"]
+        final, = requests[-1][1]["choices"]
+        if (
+            signature(original) != result["input_sha256"] or original["editing"]
+            or native["stop_reason"] != "completed" or process["returncode"]
+            or process["inference_calls"] != len(requests)
+            or [row[0] for row in requests] != [f"{name}-{i:04d}" for i in range(1, len(requests) + 1)]
+            or final["finish_reason"] != "stop" or final["message"]["content"] != native["answer"]
+        ):
+            raise ValueError("Archived MiniAgent rollout differs from its official final reply")
+        return {file: digest(invocation / file) for file in names}
+
+    @staticmethod
+    def bind(runtime):
+        return runtime
+
+    def take(self, output, payload):
+        if output.name == self.invocation:
+            expected = self.interrupted_input
+            config = {**payload["config"], "source_dir": expected["config"]["source_dir"]}
+            if self.pending or self.workers or {**payload, "config": config} != expected:
+                raise ValueError("The first missing GEPA rollout changed task, snapshot, or prior history")
+        return super().take(output, payload)
+
+    def worker_transport(self, provider):
+        return text_worker_transport(provider, self.workers, self.worker_ids)
+
+    def verify_history(self, directory):
+        if self.workers or not self.tail.dispatched:
+            raise ValueError("The native GEPA continuation left its interruption unresolved")
+        super().verify_history(directory)

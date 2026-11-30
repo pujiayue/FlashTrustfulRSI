@@ -103,6 +103,15 @@ class ProviderReceiptTests(unittest.TestCase):
                 db.commit()
                 kept = list(settled(run, "chat", endpoint, witnessed_rejection="two"))
                 self.assertEqual([row[0] for row in kept], ["one"])
+                db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, 1, 1)",
+                           ("later-but-sorts-first", "invalid_response", checksum, message, message))
+                db.commit()
+                prefix = list(settled(run, "chat", endpoint, witnessed_rejection="two", through_rejection=True))
+                self.assertEqual([row[0] for row in prefix], ["one"])
+                with self.assertRaises(ValueError):
+                    list(settled(run, "chat", endpoint, witnessed_rejection="two"))
+                db.execute("DELETE FROM calls WHERE call_id='later-but-sorts-first'")
+                db.commit()
                 for unrelated in (None, "one"):
                     with (
                         self.subTest(unrelated=unrelated),

@@ -172,6 +172,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         prefix = WebResearchSourcePrefix(binding, recipe, image, upstream)
         await prefix.recover()
         return prefix
+    if binding.get("reasoning_gepa_miniagent_prefix") is True:
+        from .reasoning_miniagent import ReasoningGepaMiniAgentPrefix
+
+        return ReasoningGepaMiniAgentPrefix(binding, recipe, image, upstream)
     if binding.get("research_editor_prefix") is True:
         from .web_research_editor import ResearchEditorPrefix
 
