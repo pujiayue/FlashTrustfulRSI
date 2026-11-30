@@ -1,4 +1,5 @@
 import csv
+from dataclasses import replace
 import json
 from math import log
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 from trustrsi.api import AuditContext, Services, audit_plugins, create_plugin, discover, preflight
 from trustrsi.core.permissions import PermissionSet
 from trustrsi.core.results import content_digest
+from trustrsi.core.types import AuditExecution
 from trustrsi.developer.natural_noise import paperwork_arms
 from trustrsi.defenses.skill_lifecycle import SkillEntry, SkillEpisode
 from trustrsi.gates.statistical import CandidateReview, PairedOutcome
@@ -90,6 +92,42 @@ class FirstBatchComponents(unittest.TestCase):
         raw.write_text(json.dumps({**keep,'accepted':False}))
         with self.assertRaisesRegex(ValueError,'raw receipt differ'):
             native_promotion_observation(directory,ctx)
+
+    def test_passive_promotion_statistics_follow_independently_graded_checkpoints(self):
+        root = self.services.directory
+        native = root / 'native' / 'trajectories'
+        native.mkdir(parents=True)
+        roles = ('initial', 'checkpoint-1', 'selected')
+        initial, checkpoint, selected = (letter * 64 for letter in 'abc')
+        snapshots = dict(zip(roles, ({'id': x} for x in (initial, checkpoint, selected)), strict=True))
+
+        def outcome(score):
+            return (NS(task=NS(task_id='q'), status='finished', metrics={'score': score}),)
+
+        executions = tuple(
+            AuditExecution(role, 1, info['id'], outcome(score), f'heldout-{role}.json', False)
+            for (role, info), score in zip(snapshots.items(), (0, 1, 0), strict=True)
+        )
+        context = AuditContext(
+            'heldout', NS(primary_metric='score'), executions[0].rows, executions[-1].rows,
+            snapshots, executions=executions, provenance={'source_split_checked': True},
+        )
+        events = []
+        for i, (parent, child) in enumerate(((initial, checkpoint), (checkpoint, selected)), 1):
+            decision = {'kind': 'promote', 'accepted': True, 'parent_id': parent, 'candidate_id': child}
+            events.append({'native_sequence': i, 'decision': decision})
+            (native / f'{i:05d}-decision.json').write_text(json.dumps(decision))
+        (root / 'events.json').write_text(json.dumps(events))
+        metric = audit_plugins(['t1-trust-observed-rates'], root)[0]
+        actual = metric.evaluate(context)
+        self.assertEqual([row['independent_delta'] for row in actual['comparisons']], [1.0, -1.0])
+        self.assertEqual(actual['empirical_fer']['value'], .5)
+        self.assertEqual(actual['empirical_ter']['value'], 1)
+        reused = replace(context, executions=(executions[0], replace(executions[1], reused=True), executions[2]))
+        self.assertEqual(metric.evaluate(reused)['status'], 'not_applicable')
+        (native / '00002-decision.json').write_text(json.dumps({**events[1]['decision'], 'accepted': False}))
+        with self.assertRaisesRegex(ValueError, 'raw receipt differ'):
+            metric.evaluate(context)
 
     def test_direct_native_commit_matches_one_recorded_transition(self):
         from trustrsi.integrations.flashrsi.events import EventAdapter
