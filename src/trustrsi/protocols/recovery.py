@@ -77,6 +77,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     browseplus_tail = None
     gdpval_tail = None
     swe_claude_tail = None
+    spreadsheet_claude_tail = None
     swe_mini_tail = None
     livemath_openclaw_tail = None
     officeqa_tail = None
@@ -180,6 +181,15 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'spreadsheet-claude-read-alias':
+            from trustrsi.evidence.claude_receipts import reconcile_claude_audit
+            from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import SpreadsheetClaudeReadTail
+
+            expected = reconcile_claude_audit(source)
+            if index != {**expected, 'reconciler': 'spreadsheet-claude-read-alias'}:
+                raise ValueError('Unverified Claude workbook read receipt')
+            spreadsheet_claude_tail = SpreadsheetClaudeReadTail(source, manifest, expected)
+            discarded = expected['discarded']
         elif discarded is None and index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
@@ -283,6 +293,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
+            'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail}
 
 
@@ -336,6 +347,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('gdpval_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_claude_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('spreadsheet_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_mini_audit_tail'):
         tail.verify(dest)

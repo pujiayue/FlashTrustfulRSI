@@ -13,6 +13,20 @@ from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import (
 
 
 class SpreadsheetContinuationTests(unittest.TestCase):
+    def test_claude_workbook_read_alias_preserves_arguments_and_declared_tool(self):
+        from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import _restore_read_name
+
+        name = "mcp__trustrsi_task__workbook_read"
+        values = {"sheet": "Data", "first_col": 1, "last_col": 2, "first_row": 2, "last_row": 4}
+        request = {"tools": [{"name": name, "input_schema": {"properties": dict.fromkeys(values)}}]}
+        bad = "mcp__trustrsi_task__workbook_workbook_read"
+        call = {"type": "tool_use", "id": "read-1", "name": bad, "input": values}
+        reply = {"content": [call]}
+        self.assertEqual(_restore_read_name(request, reply), {"content": [{**call, "name": name}]})
+        self.assertEqual(reply["content"][0]["name"], bad)
+        with self.assertRaisesRegex(ValueError, "declared workbook read"):
+            _restore_read_name(request, {"content": [{**call, "input": {**values, "first_row": 0}}]})
+
     def test_hermes_replay_preserves_task_and_localizes_runtime_metadata(self):
         def request(root, other, date="Sunday, November 29, 2026", run="abcdefgh"):
             return {"messages": [
