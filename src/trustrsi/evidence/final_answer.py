@@ -326,3 +326,65 @@ class DigestEvidenceCorrection:
             return invoke(protocol,{**body,'messages':[*self.history,{'role':'user','content':feedback}]},
                           request_id=request_id)
         return revise
+
+
+class ModularFindingFinalAnswer:
+    """Request the missing change field using the already observed analysis context."""
+
+    remaining = 0
+
+    def __init__(self, run, name, reason):
+        from .invocation_prefix import signature
+        from .provider_receipts import settled
+
+        path = run / "invocations" / name
+        original, process, saved = (json.loads((path / key).read_bytes())
+                                    for key in ("input.json", "process.json", "result.json"))
+        native = saved["document"]["native_result"]
+        rows = [row for row in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                if row[0].startswith(name + "-")]
+        if not rows:
+            raise ValueError("Missing the official ModularRSI analysis response")
+        terminal, request, response, _, _, request_hash = rows[-1]
+        (choice,) = response["choices"]
+        answer = choice["message"]["content"]
+        (finding,) = json.loads(answer)
+        if not isinstance(finding, dict):
+            raise ValueError("Expected one sealed native finding object")
+        fields = dict(line.split(": ", 1) for line in original["prompt"].splitlines()[1:4])
+        targets = json.loads(fields["Editable module files"])
+        tasks = {row["task_id"] for row in json.loads(fields["Contrastive task evidence"])}
+        cited = finding.get("task_ids")
+        if (reason != "finding must cite an editable file and supplied tasks"
+                or original["editing"] or not original["prompt"].startswith("[ModularRSI: analyze]\n")
+                or signature(original) != saved["input_sha256"]
+                or process["returncode"] or process["inference_calls"] != len(rows)
+                or [row[0] for row in rows] != [f"{name}-{i:04d}" for i in range(1, len(rows)+1)]
+                or native["stop_reason"] != "completed" or native["answer"] != answer
+                or choice["finish_reason"] != "stop" or choice["message"].get("tool_calls")
+                or set(finding) != {"target", "task_ids", "rationale"} or finding["target"] not in targets
+                or not isinstance(cited, list) or not cited or not set(cited) <= tasks
+                or not isinstance(finding["rationale"], str) or not finding["rationale"].strip()):
+            raise ValueError("Expected an otherwise valid analysis missing only the change field")
+        self.first = rows[0][1]["messages"]
+        if request["messages"][:len(self.first)] != self.first:
+            raise ValueError("The terminal analysis changed its original task context")
+        feedback = ("Your previous finding lacked the required change field. Return one JSON array. "
+                    "Each finding must contain target, task_ids, rationale, and change. Use only supplied files "
+                    "and task IDs. Return [] if the available evidence does not support an actionable change.")
+        self.context = [*request["messages"], {"role": "assistant", "content": answer},
+                        {"role": "user", "content": feedback}]
+        self.receipt = {"original_request": terminal, "request_sha256": request_hash,
+                        "original_result_sha256": sha256((path / "result.json").read_bytes()).hexdigest(),
+                        "prior_official_calls": len(rows), "missing_field": "change"}
+
+    def bind(self, invoke, output):
+        def revise(protocol, body, request_id=None):
+            messages = body["messages"]
+            if (protocol != "chat" or body.get("tools") or body.get("tool_choice") != "none"
+                    or messages[:-1] != self.first or messages[-1]["role"] != "user"):
+                raise ValueError("The analysis retry differs from the original worker input")
+            write_json(output / "continued-modular-finding.json", self.receipt)
+            return invoke(protocol, {**body, "messages": self.context}, request_id=request_id)
+
+        return revise

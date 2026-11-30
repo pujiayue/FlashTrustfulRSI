@@ -94,6 +94,16 @@ class InvocationPrefix:
         ):
             if old.get(key) != recipe.get(key):
                 raise ValueError(f"Continuation changed {key}")
+        if finding := binding.get("modular_missing_change"):
+            if (set(binding) != {"directory", "manifest_sha256", "modular_missing_change"}
+                    or terminal_worker is not None or archived_source is not None or old.get("formal_data_used")
+                    or (old["source"]["name"], old["algorithm"]["name"], old["harness"], old["worker"]["type"])
+                    != ("supergpqa", "modular_rsi", "hermes", "miniagent")
+                    or not isinstance(finding, str) or not re.fullmatch(r"worker-[0-9]{6}", finding)):
+                raise ValueError("Expected the sealed SuperGPQA analysis with its missing change field")
+            from .final_answer import ModularFindingFinalAnswer
+
+            terminal_worker = finding, ModularFindingFinalAnswer(self.source, finding, state.get("error", ""))
         final_only = old["harness"] == "miniagent" and old["algorithm"]["name"] in ("adas", "modular_rsi")
         corrections = ('repair_skill_path', 'editor_rejection', 'digest_evidence_rejection', 'worker_reply_repair')
         if sum(bool(binding.get(key)) for key in corrections) + (terminal_worker is not None) > 1:
