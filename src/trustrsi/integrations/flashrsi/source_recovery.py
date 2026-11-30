@@ -3,6 +3,10 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("bbeh_pi_later_limit") is True:
+        from .pi_turn_limit import BBehPiLaterTurnLimit
+
+        return BBehPiLaterTurnLimit(binding, recipe, image, upstream)
     if binding.get("swe_codex_output_limit") is True:
         from .swe_source_recovery import SweCodexOutputContinuation
 
@@ -63,6 +67,14 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("livemath_skill_path") is True:
+        from .livemath_source import LiveMathSkillPathPrefix
+
+        return LiveMathSkillPathPrefix(binding, recipe, image, upstream)
+    if binding.get("livemath_analysis_punctuation") is True:
+        from .livemath_source import LiveMathAnalysisPrefix
+
+        return LiveMathAnalysisPrefix(binding, recipe, image, upstream)
     if binding.get("rse_workbook_delivery_prefix") is True:
         from .rse_delivery import RSEWorkbookDeliveryPrefix
 

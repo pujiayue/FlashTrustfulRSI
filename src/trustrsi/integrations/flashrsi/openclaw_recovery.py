@@ -62,17 +62,19 @@ def _last_tool_messages(document, answer, iteration):
     ]
 
 
-def _deadline_tool_messages(answer):
+def _deadline_tool_messages(answer, expected_names=("exec",)):
     choice, = answer["choices"]
     assistant = choice["message"]
     calls = assistant.get("tool_calls") or ()
-    if (choice["finish_reason"] != "tool_calls" or len(calls) != 1
-            or calls[0]["function"]["name"] != "exec"):
-        raise ValueError("The deadline must follow one recorded OpenClaw tool request")
+    if (choice["finish_reason"] != "tool_calls"
+            or tuple(call["function"]["name"] for call in calls) != expected_names
+            or len({call["id"] for call in calls}) != len(calls)):
+        raise ValueError("The deadline must follow the recorded OpenClaw tool requests")
     return [
         {"role": "assistant", "content": assistant.get("content"), "tool_calls": calls},
-        {"role": "tool", "tool_call_id": calls[0]["id"],
-         "content": "No tool result was recorded. The containing sandbox reached its wall-clock deadline."},
+        *({"role": "tool", "tool_call_id": call["id"],
+           "content": "No tool result was recorded. The containing sandbox reached its wall-clock deadline."}
+          for call in calls),
     ]
 
 
@@ -96,6 +98,9 @@ class OpenClawTurnFinalizer:
         self.invocation = folders[-1].name
         folder = folders[-1]
         prior_llm = old["worker"]["type"] == "llm"
+        aime_deadline = (source == "aime" and old["algorithm"]["name"] == "rrsi"
+                         and old["worker"]["type"] == "miniagent" and deadline is not None)
+        can_reuse_source_prefix = prior_llm or aime_deadline
         allowed = {"directory", "manifest_sha256", "openclaw_turn_limit"}
         limit_error = f"Native trajectory failed: OpenClaw reached max_iterations={max_turns}"
         if deadline is not None:
@@ -109,9 +114,10 @@ class OpenClawTurnFinalizer:
             or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
             or old["target"]["max_turns"] != max_turns or old.get("invocation_prefix")
             or (run / "trust/selection.json").exists()
-            or (len(folders) != 1 and not prior_llm)
+            or (len(folders) != 1 and not can_reuse_source_prefix)
             or [p.name for p in folders] != [f"source-{i:06d}" for i in range(1, len(folders) + 1)]
-            or (previous_binding is not None and (not prior_llm or not previous_binding.get("openclaw_turn_limit")))
+            or (previous_binding is not None and (
+                not can_reuse_source_prefix or not previous_binding.get("openclaw_turn_limit")))
             or stop["status"] != "failed"
             or stop["error"] != limit_error
             or any(old.get(key) != value for key, value in recipe.items() if key != "first_source_call")
@@ -119,6 +125,8 @@ class OpenClawTurnFinalizer:
             raise ValueError("Expected the unchanged OpenClaw development recipe stopped at its recorded limit")
         self.inputs = _read(folder / "input.json")
         receipts = tuple(settled(run, "chat", _CHAT))
+        if aime_deadline and any(not row[0].startswith("source-") for row in receipts):
+            raise ValueError("The interrupted AIME run already executed a worker")
         calls = [row for row in receipts if row[0].startswith(self.invocation + "-")]
         if (
             not calls
@@ -140,11 +148,11 @@ class OpenClawTurnFinalizer:
             tool_messages = _last_tool_messages(doc, answer, max_turns - 1)
             termination = {"native_result_sha256": digest(folder / "result.json")}
         else:
-            if (source != "livemathbench" or not previous_binding or deadline != calls[-1][0]
+            if ((source != "livemathbench" and not aime_deadline) or not previous_binding or deadline != calls[-1][0]
                     or len(calls) >= max_turns or self.inputs.get("editing")
                     or any((folder / path).exists() for path in ("process.json", "result.json"))):
-                raise ValueError("Expected the isolated LiveMathBench deadline without a recorded tool result")
-            tool_messages = _deadline_tool_messages(answer)
+                raise ValueError("Expected the isolated deadline without a recorded tool result")
+            tool_messages = _deadline_tool_messages(answer, ("write", "exec") if aime_deadline else ("exec",))
             termination = {"deadline_status_sha256": digest(run / "status.json"),
                            "deadline_input_sha256": digest(folder / "input.json"),
                            "tool_result_observed": False}

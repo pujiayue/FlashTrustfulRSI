@@ -43,6 +43,10 @@ class SealedWorkerReply:
             normalized = _identical_repeat(raw, rejection)
         elif rule == "modular_analysis_envelope" and marker == "[ModularRSI: analyze]":
             normalized = _analysis_envelope(raw, rejection)
+        elif rule == "modular_empty_list_parenthesis" and marker == "[ModularRSI: analyze]":
+            if raw.strip() != "[])" or rejection != "Extra data: line 1 column 3 (char 2)":
+                raise ValueError("Expected the archived empty analysis list with one trailing parenthesis")
+            normalized = "[]"
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":

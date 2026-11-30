@@ -11,6 +11,10 @@ _ERRORS = {
         "cannot access local variable 'assistant_calls' where it is not associated with a value",
     ("meta_harness", "opencode", "triviaqa"):
         "cannot access local variable 'prompt_template' where it is not associated with a value",
+    ("meta_harness", "pi", "aime"):
+        "name 're' is not defined",
+    ("modular_rsi", "pi", "bbeh"):
+        "Pi reached max_turns",
 }
 
 
@@ -27,7 +31,7 @@ class CandidateFailure:
 
 
 def verify_candidate_failure(run, manifest, receipt):
-    """Require an observed child error with no provider request."""
+    """Require an observed isolated child error and its exact execution boundary."""
     combination = manifest["algorithm"]["name"], manifest["harness"], manifest["source"]["name"]
     error = _ERRORS.get(combination)
     if (set(receipt) != {"invocation", "result_sha256"} or manifest.get("environments")
@@ -48,8 +52,24 @@ def verify_candidate_failure(run, manifest, receipt):
     state = read(run / "status.json")
     failure = CandidateFailure(path.name, inputs["snapshot_id"], error,
                                parent if combination[0] == "meta_harness" else None)
+    count = 0
+    if combination == ("modular_rsi", "pi", "bbeh"):
+        from .provider_receipts import settled
+
+        count = 28
+        calls = [row for row in settled(run, "chat", "https://api.deepseek.com/chat/completions")
+                 if row[0].startswith(path.name + "-")]
+        checks = [item for item in document["messages"] if item.get("type") == "completion_check"]
+        if (
+            path.name != "source-000021" or manifest["target"]["max_turns"] != count
+            or [row[0] for row in calls] != [f"{path.name}-{i:04d}" for i in range(1, count + 1)]
+            or not checks or checks[-1]["action"] != "verify"
+            or calls[-1][2]["choices"][0]["finish_reason"] != "stop"
+            or not calls[-1][2]["choices"][0]["message"]["content"].strip()
+        ):
+            raise ValueError("The BBEH candidate did not exhaust its recorded native verification loop")
     if (state.get("error") != f"Native trajectory failed: {error}"
-            or inputs["snapshot_id"] == parent or process["returncode"] or process["inference_calls"]
+            or inputs["snapshot_id"] == parent or process["returncode"] or process["inference_calls"] != count
             or process["wire_errors"] or not failure.matches(inputs["snapshot_id"], document)):
-        raise ValueError("Expected the witnessed child-only error before any model request")
+        raise ValueError("Expected the witnessed child-only error at its recorded invocation")
     return failure

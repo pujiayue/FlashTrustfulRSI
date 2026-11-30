@@ -25,6 +25,66 @@ def _require(condition, description):
         raise ValueError(description)
 
 
+def native_live_math_sample(run, invocation, task, snapshot, actors):
+    directory = run / "invocations" / invocation
+    paths = tuple(directory / filename for filename in ("input.json", "process.json", "result.json"))
+    inputs, process, result = map(_read, paths)
+    rows = [row for row in actors if row[0].startswith(invocation + "-")]
+    if (
+        inputs["snapshot_id"] != snapshot or inputs.get("editing")
+        or inputs.get("original_prompt", inputs["prompt"]) != task.question
+        or result["input_sha256"] != signature(inputs) or process["returncode"]
+        or not rows or [row[0] for row in rows] != [f"{invocation}-{i:04d}" for i in range(1, len(rows) + 1)]
+    ):
+        raise ValueError("LiveMathBench sample does not match its frozen task or actor ledger")
+    return paths, inputs, process, result["document"], rows
+
+
+def verified_live_math_episode(run, task, benchmark, row, role, first_sample, episode_path, snapshot, actors, judges):
+    """Bind an episode to its native actor outputs and original independent judge replies."""
+    from flashrsi.benchmarks.livemathbench._extract import math_postprocess_v2
+    from flashrsi.benchmarks.livemathbench._label import extract_judge_label
+    from flashrsi.benchmarks.livemathbench._prompts import JUDGE_PROMPT_CN, JUDGE_PROMPT_EN
+
+    episode = _read(episode_path)
+    samples, verifier = row["messages"][:-1], row["messages"][-1]
+    if (
+        row["status"] != "finished" or row["task"] != native_adapter.records.task_record(task)
+        or episode["status"] != "completed" or episode["verifier"] != verifier
+        or episode["snapshot_id"] != snapshot or episode["task_id"] != task.task_id
+        or episode["target_runs"] != ["finished"] * benchmark._n
+        or verifier["labels"] != episode["labels"]
+        or len(samples) != len(episode["judge_calls"]) or len(samples) != benchmark._n
+    ):
+        raise ValueError("Missing independently graded LiveMathBench initial samples")
+    template = JUDGE_PROMPT_CN if task.metadata["language"] == "cn" else JUDGE_PROMPT_EN
+    label_row = benchmark._rows_by_id[task.task_id]
+    paths = [episode_path]
+    for ordinal, (sample, judge) in enumerate(zip(samples, episode["judge_calls"], strict=True)):
+        invocation = f"{role}-{first_sample + ordinal:06d}"
+        files, _, process, doc, calls = native_live_math_sample(run, invocation, task, snapshot, actors)
+        request, response = judges[judge["id"]]
+        prompt = template.format(question=label_row["question"], gold_answer=label_row["answer"],
+                                 answer=math_postprocess_v2(doc["output"]))
+        choice, = response["choices"]
+        label = extract_judge_label(choice["message"]["content"])
+        saved_config, *saved_messages = sample["messages"]
+        sample_fields = ("status", "output", "usage", "error_message")
+        if (
+            process["wire_errors"] or process["inference_calls"] != len(calls) or doc["status"] != "finished"
+            or saved_config["type"] != "RunConfig" or saved_config["snapshot_id"] != snapshot
+            or saved_messages != doc["messages"] or any(sample[field] != doc[field] for field in sample_fields)
+            or sample["sample_index"] != ordinal or sample["type"] != "LiveMathBenchSample"
+            or request["messages"] != [{"role": "user", "content": prompt}]
+            or judge["status"] != "graded" or judge["response_id"] != response["id"]
+            or choice["finish_reason"] != "stop" or label not in ("yes", "no") or judge["label"] != label
+            or sample["correct"] != int(label == "yes") or verifier["labels"][ordinal] != sample["correct"]
+        ):
+            raise ValueError("Saved LiveMathBench sample differs from its sealed actor or judge")
+        paths.extend(files)
+    return paths
+
+
 class LiveMathSourceJudges:
     """Replay the sealed host scores that precede a stopped source sample."""
 

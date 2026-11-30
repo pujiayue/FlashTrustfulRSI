@@ -103,8 +103,13 @@ class InvocationPrefixTests(unittest.TestCase):
         self.assertEqual(observation["tool_call_id"], "call")
         self.assertIn("No tool result was recorded", observation["content"])
         answer["choices"][0]["message"]["tool_calls"].append(command)
-        with self.assertRaisesRegex(ValueError, "one recorded"):
+        with self.assertRaisesRegex(ValueError, "recorded OpenClaw"):
             _deadline_tool_messages(answer)
+        write = {"id": "draft", "function": {"name": "write", "arguments": "{}"}}
+        answer["choices"][0]["message"]["tool_calls"] = [write, command]
+        _, first, second = _deadline_tool_messages(answer, ("write", "exec"))
+        self.assertEqual([first["tool_call_id"], second["tool_call_id"]], ["draft", "call"])
+        self.assertTrue(all("No tool result was recorded" in row["content"] for row in (first, second)))
 
     def test_openclaw_rebuilds_only_matching_terminal_tool_observations(self):
         args = {"path": "example.txt"}
