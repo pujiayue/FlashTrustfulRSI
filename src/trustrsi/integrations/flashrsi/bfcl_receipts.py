@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import re
+import shlex
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -40,19 +41,33 @@ def _observed_tool_rejections(content):
     )
 
 
-def _verify_rejected_tools(errors, calls):
+def _redacted_schema_rejection(tool, response):
+    if (response != "Error: tool execution failed" or tool["function"]["name"] != "exec"):
+        return False
+    payload = json.loads(tool["function"]["arguments"])
+    if set(payload) != {"command"} or not isinstance(payload["command"], str):
+        return False
+    command = shlex.split(payload["command"])
+    if len(command) != 4 or command[:3] != ["python", "/workspace/environment/tool.py", "bfcl_call"]:
+        return False
+    args = json.loads(command[-1])
+    return (isinstance(args, dict) and set(args) == {"name", "arguments"}
+            and isinstance(args["name"], str) and isinstance(args["arguments"], dict))
+
+
+def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
     """A recoverable ValueError must be the next model's tool observation."""
     for turn in {error["calls"] for error in errors}:
         _require(0 < turn < len(calls), "BFCL tool rejection has no following request")
         errors_on_turn = [e for e in errors if e["calls"] == turn]
         reply = calls[turn - 1][2]["choices"][0]["message"]
-        tool_ids = {tool["id"] for tool in reply.get("tool_calls", ())}
-        observed = sum(
-            _observed_tool_rejections(msg.get("content", ""))
-            for msg in calls[turn][1]["messages"]
-            if msg.get("role") == "tool"
-            and msg.get("tool_call_id") in tool_ids
-        )
+        tools = {tool["id"]: tool for tool in reply.get("tool_calls", ())}
+        outputs = [msg for msg in calls[turn][1]["messages"]
+                   if msg.get("role") == "tool" and msg.get("tool_call_id") in tools]
+        observed = sum(_observed_tool_rejections(msg.get("content", "")) for msg in outputs)
+        if openclaw_redaction:
+            observed += sum(_redacted_schema_rejection(tools[msg["tool_call_id"]], msg.get("content"))
+                            for msg in outputs)
         _require(
             observed == len(errors_on_turn)
             and all(e["error_type"] == "ValueError" for e in errors_on_turn),

@@ -48,7 +48,7 @@ def compact_verified_quote(raw, trace, prompt, objection):
 class _BFCLSourceEpisodes:
     auxiliary = ()
 
-    def __init__(self, source, manifest, initial_origin):
+    def __init__(self, source, manifest, initial_origin=None, *, trace_label="baseline", balance_rejection=None):
         self.source = source
         self.origin = initial_origin
         self.snapshot = native_adapter.snapshots.load_verified(source/'trust/initial.json').id
@@ -56,13 +56,17 @@ class _BFCLSourceEpisodes:
         splits = self.benchmark.load()
         self.tasks = {row.task_id: row for split in ('train', 'dev') for row in splits[split]}
         self.config, = manifest['environments']
-        paths = sorted((source/'trust/native/trajectories').glob('*-baseline.json'))
+        paths = sorted((source/'trust/native/trajectories').glob(f'*-{trace_label}.json'))
         self.rows = [(path, row) for path in paths for row in _read(path)['trajectories']]
         self.ready = deque()
         self.proofs = []
-        self.inference = tuple(settled(source, 'chat', _CHAT))
-        self.origin_calls = tuple(settled(initial_origin.source, 'chat', _CHAT,
-                                          witnessed_rejection='source-000001-0003', rejected_state='http_error'))
+        self.inference = tuple(settled(source, 'chat', _CHAT,
+                                       witnessed_rejection=balance_rejection, rejected_state='http_error'))
+        self.origin_calls = () if initial_origin is None else tuple(settled(
+            initial_origin.source, 'chat', _CHAT,
+            witnessed_rejection='source-000001-0003', rejected_state='http_error',
+        ))
+        self.openclaw_redaction = manifest["harness"] == "openclaw"
 
     def confirm_paid_invocation(self, path, process, billed):
         position = len(self.proofs)
@@ -70,7 +74,8 @@ class _BFCLSourceEpisodes:
         files = [path/name for name in ('input.json', 'process.json', 'result.json')]
         inputs, _, result = map(_read, files)
         calls = [item for item in self.inference if item[0].startswith(path.name+'-')]
-        if position == 0:
+        _require(billed == len(calls) > 0, "BFCL native source and provider ledgers disagree")
+        if position == 0 and self.origin_calls:
             for call, _, _, _, _, checksum in self.origin_calls:
                 anchor = _read(path/(call+'-archived.json'))
                 _require(anchor['reused_model_reply'] is True and anchor['request_sha256'] == checksum
@@ -83,7 +88,7 @@ class _BFCLSourceEpisodes:
                  and [call[0] for call in calls] == [f'{path.name}-{i:04d}' for i in range(1, len(calls)+1)]
                  and signature(inputs) == result['input_sha256'] and document['status'] == row['status'] == 'finished',
                  'The BFCL source process or official request sequence changed')
-        _verify_rejected_tools(process['wire_errors'], calls)
+        _verify_rejected_tools(process['wire_errors'], calls, openclaw_redaction=self.openclaw_redaction)
         episode = self.source/'environment-bfcl'/f'{position+1:06d}.json'
         archive = _read(episode)
         event = archive['event']
@@ -102,6 +107,17 @@ class _BFCLSourceEpisodes:
         self.ready.append((task, graded))
         self.proofs.append({'task_id': task.task_id, 'scores': row['metrics'], 'invocation': path.name,
                             'files': {str(f.relative_to(self.source)): digest(f) for f in (*files, file, episode)}})
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.ready:
+                return await runtime(agent, task)
+            expected, trajectory = self.ready.popleft()
+            _require(expected == task and agent.snapshot.id == self.snapshot,
+                     'BFCL source replay changed the archived task or snapshot')
+            return trajectory
+
+        return run
 
     def digest_reply(self, terminal, error):
         path = self.source/'invocations'/terminal
@@ -156,15 +172,7 @@ class BFCLDigestPrefix(InvocationPrefix):
         return provider
 
     def bind(self, runtime):
-        async def run(agent, task):
-            if not self.episodes.ready:
-                return await runtime(agent, task)
-            expected, trajectory = self.episodes.ready.popleft()
-            _require(expected == task and agent.snapshot.id == self.episodes.snapshot,
-                     'BFCL source replay changed the archived task or snapshot')
-            return trajectory
-
-        return run
+        return self.episodes.bind(runtime)
 
     def verify_history(self, trust):
         _require(not self.episodes.ready, 'Unconsumed BFCL environment trajectory')

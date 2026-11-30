@@ -120,6 +120,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .appworld_receipts import AppWorldSourcePrefix
 
         return AppWorldSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("appworld_arbor_balance_prefix") is True:
+        from .appworld_pi_balance import AppWorldArborBalancePrefix
+
+        return AppWorldArborBalancePrefix(binding, recipe, image, upstream)
     if binding.get("tau_first_episode") is True:
         from .tau_source import TauFirstEpisodePrefix
 
@@ -134,6 +138,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_digest import BFCLDigestPrefix
 
         return BFCLDigestPrefix(binding, recipe, image, upstream)
+    if binding.get("bfcl_worker_balance_prefix") is True:
+        from .bfcl_worker_balance import BFCLWorkerBalancePrefix
+
+        return BFCLWorkerBalancePrefix(binding, recipe, image, upstream)
     if binding.get("banking_source_prefix") is True:
         from .tau_bank_source import BankingSourcePrefix
 

@@ -180,12 +180,16 @@ class InvocationPrefix:
         ):
             raise ValueError("Unsupported invocation prefix for this native recipe")
         ledger = ledger_status(self.source / "provider-chat")
+        rejected_worker_call = getattr(terminal_worker[1], "balance_rejected_call", None) if terminal_worker else None
         if (
             ledger["model"] != "deepseek-flash"
             or ledger["endpoint"] != "https://api.deepseek.com/chat/completions"
             or not ledger["calls"]
-            or any(c["state"] != "success" and not (editor_repair and c["state"] == "invalid_response"
-                   and c["call_id"].rsplit("-",1)[0] == editor_repair) for c in ledger["calls"])
+            or any(c["state"] != "success"
+                   and not (editor_repair and c["state"] == "invalid_response"
+                            and c["call_id"].rsplit("-", 1)[0] == editor_repair)
+                   and not (c["state"] == "http_error" and c["call_id"] == rejected_worker_call)
+                   for c in ledger["calls"])
         ):
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])

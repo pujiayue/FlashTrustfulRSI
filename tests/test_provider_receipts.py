@@ -4,11 +4,49 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
 
 from trustrsi.evidence.provider_receipts import settled, verified_http_interruption
+from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_balance_replay_rebases_the_invocation_but_never_resubmits_a_settled_reply(self):
+        body = {"model": "deepseek-flash", "max_tokens": 64,
+                "messages": [{"role": "user", "content": "Original task"}]}
+        canonical = {"stream": False, "thinking": {"type": "disabled"}, **body}
+        saved = {"archive": "first reply"}
+        with TemporaryDirectory() as work:
+            original = Path(work) / "original"
+            resumed = Path(work) / "resumed"
+            output = resumed / "invocations" / "source-000001"
+            output.mkdir(parents=True)
+            tail = ChatBalanceTail()
+            tail.source = original
+            tail.inputs = {"config": {"source_dir": str(original / "seed")}, "prompt": "Original task"}
+            tail.replies = [("source-000003-0001", canonical, saved, "hash1"),
+                            ("source-000003-0002", canonical, None, "hash2")]
+            tail.per_call_output = 64
+            tail.position = 0
+            tail.normalize = lambda request: request
+            invoke = Mock(return_value={"reply": "new"})
+            call = tail.bind(output, {**tail.inputs, "config": {"source_dir": str(resumed / "seed")}}, invoke)
+            with self.assertRaisesRegex(ValueError, "sealed receipt"):
+                call("chat", body, "source-000003-0001")
+            self.assertEqual(call("chat", body, "source-000001-0001"), saved)
+            invoke.assert_not_called()
+            changed = {**body, "messages": [{"role": "user", "content": "Changed task"}]}
+            with self.assertRaisesRegex(ValueError, "sealed receipt"):
+                call("chat", changed, "source-000001-0002")
+            self.assertEqual(call("chat", body, "source-000001-0002"), {"reply": "new"})
+            self.assertTrue(tail.used)
+            with self.assertRaisesRegex(ValueError, "Repeated archived"):
+                call("chat", body, "source-000001-0002")
+            invoke.assert_called_once_with("chat", body, request_id="source-000001-0002")
+            witness = json.loads((output / "source-000001-0001-archived.json").read_bytes())
+            self.assertEqual(witness["original_call_id"], "source-000003-0001")
+            self.assertTrue(witness["reused_model_reply"])
+
     def test_http_stop_requires_an_exact_official_balance_or_rate_receipt(self):
         endpoint = "https://api.deepseek.com/chat/completions"
         body = json.dumps({"model": "deepseek-flash"})

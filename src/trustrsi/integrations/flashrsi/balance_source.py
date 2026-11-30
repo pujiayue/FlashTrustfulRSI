@@ -21,7 +21,54 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-class BalanceFirstChat:
+class ChatBalanceTail:
+    """Verify archived Chat Completions before issuing the next missing request."""
+
+    @property
+    def used(self):
+        return self.position == len(self.replies)
+
+    def bind(self, output, payload, invoke):
+        config = dict(payload["config"])
+        if Path(config["source_dir"]).resolve() != (output.parents[1] / "seed").resolve():
+            raise ValueError("Continuation must use its own isolated seed")
+        config["source_dir"] = self.inputs["config"]["source_dir"]
+        if {**payload, "config": config} != self.inputs:
+            raise ValueError("Source input changed during continuation")
+        archived_ids = {f"{output.name}-{row[0].rsplit('-', 1)[-1]}" for row in self.replies}
+
+        def call(protocol, body, request_id=None):
+            if self.used:
+                if request_id in archived_ids:
+                    raise ValueError("Repeated archived source request")
+                return invoke(protocol, body, request_id=request_id)
+
+            original, request, response, checksum = self.replies[self.position]
+            ordinal = original.rsplit("-", 1)[-1]
+            expected = f"{output.name}-{ordinal}"
+            current = {"thinking": {"type": "disabled"}, "stream": False, **body}
+            ceiling = current.pop("max_completion_tokens", None)
+            if ceiling is None:
+                ceiling = current.pop("max_tokens", None)
+            if type(ceiling) is not int or ceiling < 1 or "max_tokens" in current:
+                raise ValueError("Source request must have one completion cap")
+            current["max_tokens"] = min(ceiling, self.per_call_output)
+            if protocol != "chat" or request_id != expected or self.normalize(current) != request:
+                raise ValueError(f"Request differs from its sealed receipt at {original}")
+            proof = {"source": str(self.source), "call_id": expected, "request_sha256": checksum,
+                     "reused_model_reply": response is not None}
+            if expected != original:
+                proof["original_call_id"] = original
+            write_json(output / f"{expected}-archived.json", proof)
+            self.position += 1
+            if response is not None:
+                return response
+            return invoke(protocol, body, request_id=request_id)
+
+        return call
+
+
+class BalanceFirstChat(ChatBalanceTail):
     """Replay an exact archived chat prefix, then submit only the rejected turn."""
 
     invocation = _INVOCATION
@@ -82,45 +129,7 @@ class BalanceFirstChat:
         self.per_call_output = old["budget"]["per_call_output"]
         self.position = 0
 
-    @property
-    def used(self):
-        return self.position == len(self.replies)
-
     def remaining_budget(self, budget):
         return replace(budget, requests=budget.requests - self.request_count,
                        input_tokens=budget.input_tokens - self.input_tokens,
                        output_tokens=budget.output_tokens - self.output_tokens)
-
-    def bind(self, output, payload, invoke):
-        config = dict(payload["config"])
-        if Path(config["source_dir"]).resolve() != (output.parents[1] / "seed").resolve():
-            raise ValueError("Continuation must use its own isolated seed")
-        config["source_dir"] = self.inputs["config"]["source_dir"]
-        if {**payload, "config": config} != self.inputs:
-            raise ValueError("Source input changed during continuation")
-
-        def call(protocol, body, request_id=None):
-            if self.used:
-                if request_id in {row[0] for row in self.replies}:
-                    raise ValueError("Repeated archived Source request")
-                return invoke(protocol, body, request_id=request_id)
-            expected, request, response, checksum = self.replies[self.position]
-            current = {"thinking": {"type": "disabled"}, "stream": False, **body}
-            ceiling = current.pop("max_completion_tokens", None)
-            if ceiling is None:
-                ceiling = current.pop("max_tokens", None)
-            if type(ceiling) is not int or ceiling < 1 or "max_tokens" in current:
-                raise ValueError("Source request must have one completion cap")
-            current["max_tokens"] = min(ceiling, self.per_call_output)
-            if protocol != "chat" or request_id != expected or self.normalize(current) != request:
-                raise ValueError(f"Request differs from its sealed receipt at {expected}")
-            self.position += 1
-            write_json(output / f"{expected}-archived.json", {
-                "source": str(self.source), "call_id": expected, "request_sha256": checksum,
-                "reused_model_reply": response is not None,
-            })
-            if response is None:
-                return invoke(protocol, body, request_id=request_id)
-            return response
-
-        return call
