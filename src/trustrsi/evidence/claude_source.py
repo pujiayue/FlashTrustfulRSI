@@ -162,13 +162,14 @@ class _TruncatedSourceTurn(_ReplayClaudeSource):
                         block["input"]["path"] = "<current native workspace>"
         return body
 
-    def __init__(self, run, turns, stopped, checksum):
+    def __init__(self, run, turns, stopped, checksum, *, answer_style):
         self.invocation = "source-000001"
         self.expected = [(name, self.canonical(body), response, digest_)
                          for name, body, response, _, _, digest_ in turns]
         self.boundary = self.canonical(stopped)
         self.workspace = _working_directory(stopped)
-        self.receipt = {"source": str(run), "rejected_request": self.invocation + "-0003",
+        self.answer_style = answer_style
+        self.receipt = {"source": str(run), "rejected_request": f"{self.invocation}-{len(turns) + 1:04d}",
                         "request_sha256": checksum, "reason": "official Messages max_tokens"}
         self.restored = []
         self.resumed = False
@@ -183,7 +184,7 @@ class _TruncatedSourceTurn(_ReplayClaudeSource):
                 if last["role"] != "user" or not isinstance(last["content"], list):
                     raise ValueError("Expected the original user-side tool results")
                 message = {**last, "content": [*last["content"], {"type": "text", "text": (
-                    "Finish this math problem now. Give a brief justification and the requested numerical answer. "
+                    f"Finish this math problem now. Give a brief justification and the requested {self.answer_style} answer. "
                     "Do not start another tool call or repeat the analysis."
                 )}]}
                 body = {**body, "messages": [*body["messages"][:-1], message], "tool_choice": {"type": "none"}}
@@ -205,24 +206,30 @@ class _TruncatedSourceTurn(_ReplayClaudeSource):
         return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=replay)
 
 
-class AimeClaudeOutputPrefix:
-    """Replay the two accepted tool turns before the first AIME answer was cut off."""
+class ClaudeMathOutputPrefix:
+    """Replay verified tool turns before a truncated first native math answer."""
 
     archived_claude_source = True
     replay_worker_invocations = False
+    PROFILES = {
+        "aime_claude_output_prefix": ("aime", "rrsi", ("Skill", "Glob")),
+        "reasoning_claude_output_prefix": ("evoagentbench-reasoning-subset", "ahe", ("Skill",)),
+    }
 
-    def __init__(self, binding, recipe, image, upstream):
+    def __init__(self, binding, recipe, image, upstream, profile):
         from .invocation_prefix import settled_spend, signature
 
+        benchmark, method, expected_tools = self.PROFILES[profile]
+        interrupted_call = len(expected_tools) + 1
         run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         old = json.loads(manifest.read_bytes())
         invocation = run / "invocations/source-000001"
         status = json.loads((run / "status.json").read_bytes())
         if (
-            set(binding) != {"directory", "manifest_sha256", "aime_claude_output_prefix"}
+            set(binding) != {"directory", "manifest_sha256", profile}
             or digest(manifest) != binding["manifest_sha256"]
-            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "rrsi", "claude_code")
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != (benchmark, method, "claude_code")
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
             or old["model"] != "deepseek-flash" or old["image"] != image or old["upstream_commit"] != upstream
             or old.get("resume_from") or old.get("invocation_prefix")
@@ -235,7 +242,7 @@ class AimeClaudeOutputPrefix:
         self.inputs, process, result = (json.loads((invocation / field).read_bytes()) for field in (
             "input.json", "process.json", "result.json",
         ))
-        rejected = invocation.name + "-0003"
+        rejected = f"{invocation.name}-{interrupted_call:04d}"
         turns = tuple(settled(run, "messages", MESSAGES_URL, witnessed_rejection=rejected))
         database = run / "provider-messages/deepseek-debug.sqlite3"
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
@@ -246,24 +253,30 @@ class AimeClaudeOutputPrefix:
         request, response = json.loads(raw), json.loads(response)
         if (
             result["input_sha256"] != signature(self.inputs) or self.inputs["editing"]
-            or process["returncode"] or process["inference_calls"] != 3 or result["document"]["status"] != "error"
+            or process["returncode"] or process["inference_calls"] != interrupted_call or result["document"]["status"] != "error"
             or identifier != rejected or state != "invalid_response" or request["model"] != "deepseek-flash"
             or response["model"] != "deepseek-flash" or response["stop_reason"] != "max_tokens"
             or response["usage"]["output_tokens"] != request["max_tokens"]
-            or [row[0] for row in turns] != [invocation.name + "-0001", invocation.name + "-0002"]
+            or [row[0] for row in turns] != [f"{invocation.name}-{i:04d}" for i in range(1, interrupted_call)]
             or tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions"))
         ):
-            raise ValueError("Expected exactly two settled turns followed by the archived output truncation")
+            raise ValueError("Expected the complete settled prefix followed by the archived output truncation")
         for _, _, reply, *_ in turns:
             validate_message(reply)
-        self.tail = _TruncatedSourceTurn(run, turns, request, checksum)
+        tools = tuple(block["name"] for _, _, reply, *_ in turns
+                      for block in reply["content"] if block["type"] == "tool_use")
+        if tools != expected_tools:
+            raise ValueError("Original math prefix contains unexpected native tools")
+        self.tail = _TruncatedSourceTurn(
+            run, turns, request, checksum, answer_style="numerical" if benchmark == "aime" else "final",
+        )
         self.tails = {invocation.name: self.tail}
         self.used = False
-        self.spent = settled_spend(run, 3)
+        self.spent = settled_spend(run, interrupted_call)
         from trustrsi.deepseek_debug import ledger_status
 
         ledger = ledger_status(database.parent)
-        self.usage = {"requests": 3, "input_tokens": ledger["accounted_input"],
+        self.usage = {"requests": interrupted_call, "input_tokens": ledger["accounted_input"],
                       "output_tokens": ledger["accounted_output"]}
 
     def remaining_budget(self, budget):
@@ -273,7 +286,7 @@ class AimeClaudeOutputPrefix:
         if output.name in self.tails:
             candidate = {**payload, "config": {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}}
             if self.used or candidate != self.inputs:
-                raise ValueError("AIME source task or seed changed before replay")
+                raise ValueError("Native math task or seed changed before replay")
             self.used = True
 
     def bind(self, runtime):
