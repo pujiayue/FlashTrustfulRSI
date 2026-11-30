@@ -1,15 +1,42 @@
-"""Resume the truncated Codex retrieval audit without repeating its two initial grades."""
+"""Resume a truncated Codex retrieval audit from its independently graded prefix."""
 
+import json
 from pathlib import Path
+import re
+import shlex
 
+from trustrsi.core.types import AuditSchedule
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.protocols.frozen import execution_plan
 
 from .browseplus import SEARCH_LIMIT, load_judge
 from .browseplus_receipts import _CHAT, _invocation, _read
 from .runtime.codex_archive import CodexResponseArchive
 from .runtime.responses import DeepSeekResponsesProvider, validate_response
+
+
+_CATALOG_INSPECTION = "ls -la /workspace/environment && sed -n '1,240p' /workspace/environment/tool.py"
+
+
+class _BrowsePlusResponseArchive(CodexResponseArchive):
+    @staticmethod
+    def _normalize_command_output(call, output, root, *, request_size=None):
+        result = CodexResponseArchive._normalize_command_output(call, output, root, request_size=request_size)
+        if call["name"] != "exec_command":
+            return result
+        command = json.loads(call["arguments"])["cmd"]
+        if root and command == "pwd && ls -la":
+            return CodexResponseArchive._normalize_scratch_listing(result, root)
+        if command == _CATALOG_INSPECTION:
+            return re.sub(
+                r"(?m)^([d-][rwxst-]{9}\s+\d+\s+root\s+root\s+\d+\s+)"
+                r"[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})(?= (?:\.{1,2}|catalog\.json|tool\.py)$)",
+                r"\1<listing mtime>",
+                result,
+            )
+        return result
 
 
 class BrowsePlusCodexAuditTail:
@@ -51,8 +78,12 @@ class BrowsePlusCodexAuditTail:
         }]}
 
 
-def _verified_initial(run, name, repeat, task, snapshot, target_receipts, judge, answer, receipts):
-    stem = f"{name}-initial" + ("-rep2" if repeat == 2 else "")
+def _stem(name, role, repeat):
+    return f"{name}-{role}" + (f"-rep{repeat}" if repeat > 1 else "")
+
+
+def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts, judge, answer, receipts):
+    stem = _stem(name, role, repeat)
     invocation, paths, inputs, process, output = _invocation(run, stem)
     actors = [entry for entry in target_receipts if entry[0].startswith(invocation + "-")]
     expected_ids = [f"{invocation}-{i:04d}" for i in range(1, process["inference_calls"] + 1)]
@@ -73,7 +104,7 @@ def _verified_initial(run, name, repeat, task, snapshot, target_receipts, judge,
         or messages[0]["snapshot_id"] != snapshot or verdict["snapshot_id"] != snapshot
         or not 0 < len(retrieved) <= SEARCH_LIMIT or any(op["type"] != "BrowsePlusSearch" for op in retrieved)
     ):
-        raise ValueError("BrowseComp-Plus initial arm differs from its native retrieval receipt")
+        raise ValueError("BrowseComp-Plus arm differs from its native retrieval receipt")
     request, reply = receipts.pop(verdict["judge_response_id"])
     choice, = reply["choices"]
     graded = judge.parse_judge_response(choice["message"]["content"])
@@ -85,10 +116,44 @@ def _verified_initial(run, name, repeat, task, snapshot, target_receipts, judge,
     ):
         raise ValueError("The original independent BrowseComp-Plus judge did not reproduce")
     return {
-        "role": "initial", "repetition": repeat, "snapshot_id": snapshot, "evidence": grade_path.name,
+        "role": role, "repetition": repeat, "snapshot_id": snapshot, "evidence": grade_path.name,
         "sha256": digest(grade_path), "reused": False,
         "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in paths],
     }
+
+
+def _verify_retrieval_prefix(archive):
+    """Allow only catalog inspection and the benchmark's read-only search tool."""
+    path = "/workspace/environment/tool.py"
+    inspection = {
+        "pwd && ls -la",
+        _CATALOG_INSPECTION,
+        f"python {path} --list",
+        f"python {path} --describe search",
+    }
+    for _, reply, *_ in archive.entries[:-1]:
+        for item in reply["output"]:
+            if item["type"] not in ("function_call", "custom_tool_call"):
+                continue
+            if item["type"] != "function_call" or item["name"] != "exec_command":
+                raise ValueError("Archived retrieval used a tool outside the benchmark contract")
+            args = json.loads(item["arguments"])
+            tokens = tuple(shlex.split(args["cmd"]))
+            if (
+                args.get("sandbox_permissions") != "use_default" or args.get("login") is not False
+                or args.get("workdir") != archive.original_task_root
+            ):
+                raise ValueError("Archived retrieval changed the shell restrictions")
+            if args["cmd"] in inspection:
+                continue
+            if (
+                len(tokens) == 4 and tokens[:3] == ("python", path, "search")
+                and args["cmd"] == " ".join((*tokens[:3], shlex.quote(tokens[3])))
+            ):
+                query = json.loads(tokens[3])
+                if isinstance(query, dict) and set(query) == {"query"} and isinstance(query["query"], str):
+                    continue
+            raise ValueError("Archived retrieval requested an unverified shell operation")
 
 
 def reconcile_browseplus_codex_audit(directory, budget):
@@ -100,13 +165,13 @@ def reconcile_browseplus_codex_audit(directory, budget):
     name = audit["name"]
     cap = spec["budget"]["per_call_output"]
     if (
-        (spec["source"]["name"], spec["algorithm"]["name"], spec["harness"], environment["name"])
-        != ("evoagentbench-browseplus-subset", "ahe", "codex", "browseplus-native-bm25")
+        (spec["source"]["name"], spec["harness"], environment["name"])
+        != ("evoagentbench-browseplus-subset", "codex", "browseplus-native-bm25")
+        or spec["algorithm"]["name"] not in {"ahe", "adas"}
         or audit["benchmark"]["name"] != spec["source"]["name"] or state["status"] != "failed"
         or spec["scope"] != "development_only" or spec["formal_data_used"] or spec["runs_formal_eval"]
         or spec["model"] != "deepseek-flash" or spec.get("resume_from")
         or cap != 16384 or budget != {**spec["budget"], "per_call_output": 32768}
-        or {p.stem for p in trust.glob(f"{name}-*.json")} != {f"{name}-initial", f"{name}-initial-rep2"}
     ):
         raise ValueError("Expected BrowseComp-Plus Codex to stop at the selected development arm")
     bench = create_benchmark(audit["benchmark"])
@@ -115,27 +180,50 @@ def reconcile_browseplus_codex_audit(directory, budget):
     if membership[name] != [task.task_id] or task.task_id in set().union(*membership["source"].values()):
         raise ValueError("The independent BrowseComp-Plus membership changed")
     snapshots = _read(trust / "selection.json")["snapshots"]
-    role = f"{name}-selected"
+    schedule = AuditSchedule(**spec["audit_schedule"])
+    planned = [
+        (role, repeat, snapshot["id"])
+        for role, repeats, snapshot in execution_plan(
+            schedule, snapshots["initial"], snapshots["selected"], {}
+        )
+        for repeat in range(1, repeats + 1)
+    ]
+    completed = {p.stem for p in trust.glob(f"{name}-*.json")}
+    prefix = planned[:len(completed)]
+    if completed != {_stem(name, role, repeat) for role, repeat, _ in prefix} or len(prefix) >= len(planned):
+        raise ValueError("BrowseComp-Plus grades do not form an ordered audit prefix")
+    version, repeat, snapshot = planned[len(prefix)]
+    expected_version, expected_repeat, count, prior_arms = {
+        "ahe": ("selected", 1, 6, 2),
+        "adas": ("selected", 2, 7, 3),
+    }[spec["algorithm"]["name"]]
+    if (version, repeat, len(prefix)) != (expected_version, expected_repeat, prior_arms):
+        raise ValueError("BrowseComp-Plus stopped outside its witnessed Codex audit arm")
+    role = _stem(name, version, repeat)
     invocation, stopped, inputs, process, output = _invocation(run, role)
-    call = f"{invocation}-0006"
-    archive = CodexResponseArchive(run, invocation, cap, rejected_call=call, rejection="max_output_tokens")
+    call = f"{invocation}-{count:04d}"
+    profile = spec["algorithm"]["name"]
+    archive_type = _BrowsePlusResponseArchive if profile == "adas" else CodexResponseArchive
+    archive = archive_type(run, invocation, cap, rejected_call=call, rejection="max_output_tokens")
     if (
-        len(archive.entries) != 6 or process["inference_calls"] != 6 or output["status"] != "error"
-        or process["wire_errors"] != [{"error_type": "TransportError", "calls": 6}]
-        or inputs["snapshot_id"] != snapshots["selected"]["id"] or inputs["original_prompt"] != task.question
+        len(archive.entries) != count or process["inference_calls"] != count or output["status"] != "error"
+        or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]
+        or inputs["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
     ):
         raise ValueError("The selected BrowseComp-Plus arm did not reach its recorded Responses cap")
+    if profile == "adas":
+        _verify_retrieval_prefix(archive)
     judge = load_judge(Path(environment["judge_source"]))
     replies = {reply["id"]: (request, reply) for _, request, reply, *_ in settled(run, "judge", _CHAT)}
     actor_receipts = list(settled(run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=call))
-    entries = [_verified_initial(
-        run, name, repeat, task, snapshots["initial"]["id"], actor_receipts, judge,
+    entries = [_verified_execution(
+        run, name, role_name, repetition, task, snapshot_id, actor_receipts, judge,
         bench.references[task.task_id]["answer"], replies,
-    ) for repeat in (1, 2)]
+    ) for role_name, repetition, snapshot_id in prefix]
     return {
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-codex-output-stop",
         "source": str(run), "manifest_sha256": digest(manifest_path), "model_calls": 0,
         "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
         "discarded": {"provider": "provider-responses", "call_id": call, "state": "invalid_response"},
-        "interruption": {"input_sha256": digest(stopped[0]), "settled_requests": 5},
+        "interruption": {"input_sha256": digest(stopped[0]), "settled_requests": count - 1},
     }, BrowsePlusCodexAuditTail(role, inputs, archive, str(run))
