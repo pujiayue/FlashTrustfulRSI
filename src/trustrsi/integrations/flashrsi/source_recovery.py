@@ -15,6 +15,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .swe_source_recovery import AceAlgebraCodexOutputContinuation
 
         return AceAlgebraCodexOutputContinuation(binding, recipe, image, upstream)
+    if binding.get("jobbench_codex_output_limit") is True:
+        from .jobbench_source import JobBenchCodexOutputContinuation
+
+        return JobBenchCodexOutputContinuation(binding, recipe, image, upstream)
     if binding.get("gdpval_codex_output_limit") is True:
         from .gdpval_codex_source import GDPValCodexOutputContinuation
 

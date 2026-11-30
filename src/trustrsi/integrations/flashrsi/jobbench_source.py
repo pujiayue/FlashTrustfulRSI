@@ -16,6 +16,9 @@ from trustrsi.evidence.provider_receipts import settled, text_worker_transport, 
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
+from .codex_source_recovery import CodexSourceOutputContinuation
+from .runtime.codex_archive import CodexResponseArchive
+
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 _OUTPUT_MTIME = re.compile(r"(?m)^(d[rwx-]{9}\s+\d+\s+root\s+root\s+\d+)\s+"
@@ -29,6 +32,89 @@ def _read(path):
 def _require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+class _JobBenchCodexArchive(CodexResponseArchive):
+    _WORKSPACE_LIST = (
+        "ls -la / && printf '\\n--- /workspace ---\\n' && ls -la /workspace 2>&1 || true "
+        "&& printf '\\n--- cwd ---\\n' && pwd && ls -la"
+    )
+    _OUTPUT_PROBE = (
+        "python /workspace/environment/tool.py task_shell "
+        "'{\"command\":\"mkdir -p /workspace/output; ls -la /workspace/output; "
+        "command -v libreoffice || true; fc-list | head -5\"}'"
+    )
+
+    @staticmethod
+    def _normalize_command_output(call, output, root, *, request_size=None):
+        output = CodexResponseArchive._normalize_command_output(call, output, root)
+        if call.get("name") != "exec_command":
+            return output
+        command = json.loads(call["arguments"]).get("cmd")
+        if command == _JobBenchCodexArchive._OUTPUT_PROBE:
+            header, separator, raw = output.partition("\nOutput:\n")
+            if not separator:
+                return output
+            body = json.loads(raw)
+            if body.get("submission_status", "").startswith("No files submitted."):
+                observed, count = _OUTPUT_MTIME.subn(r"\1 <output directory time> .", body["output"])
+                if count == 1:
+                    return header + separator + json.dumps({**body, "output": observed}, ensure_ascii=False)
+            return output
+        if command != _JobBenchCodexArchive._WORKSPACE_LIST:
+            return output
+        output = output.replace("\n--- cwd ---\n" + root + "\n", "\n--- cwd ---\n<native task>\n")
+        output = re.sub(r"(?m)^Original token count: \d+(?=\nOutput:$)",
+                        "Original token count: <workspace listing>", output)
+        output = re.sub(
+            r"(?m)^([dls-][rwxstST-]{9})\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+"
+            r"[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})(?= \S)",
+            lambda fields: " ".join((*fields.groups(), "<native listing time>")), output,
+        )
+        output = re.sub(
+            r"(?m)^(dr-xr-xr-x\s+)\d+(?=\s+nobody\s+nogroup\s+0\s+<native listing time> proc$)",
+            r"\1<proc links>", output,
+        )
+        if request_size is not None:
+            output = re.sub(
+                rf"(?m)^(-rw-r--r--\s+1 root root )\b{request_size}\b(?= <native listing time> request\.json$)",
+                r"\1<verified request size>", output, count=1,
+            )
+        return output
+
+
+class JobBenchCodexOutputContinuation(CodexSourceOutputContinuation):
+    benchmark = "jobbench"
+    algorithm = "opro"
+    environment = "jobbench-native-rubrics"
+    binding_name = "jobbench_codex_output_limit"
+    auxiliary_ledgers = ("chat", "judge")
+    truncated_call = 22
+    archive_type = _JobBenchCodexArchive
+
+    def verify_original_input(self, manifest):
+        identity = self.inputs["environment"]
+        task_id = identity["task_id"]
+        prepared = create_benchmark(manifest["source"]).load()
+        task, = (row for split in ("train", "dev") for row in prepared[split] if row.task_id == task_id)
+        _require(identity == {"task_id": task.task_id, "environment": "jobbench-offline-workspace"}
+                 and self.inputs["original_prompt"] == task.question,
+                 "Expected the frozen JobBench source task and native workspace")
+
+    def bind(self, output, payload, invoke):
+        self.archive.native_input_sizes = (
+            (output / "input.json").stat().st_size,
+            (self.source / "invocations" / self.invocation / "input.json").stat().st_size,
+        )
+        return super().bind(output, payload, invoke)
+
+    @staticmethod
+    def after_output_limit(body):
+        return {**body, "input": [*body["input"], {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text":
+                "Continue from the files already present. Write any remaining output in short steps using the "
+                "declared workspace tools. Confirm the required deliverable instead of repeating the full analysis."}],
+        }]}
 
 
 def _lists_output(command):
