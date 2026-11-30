@@ -100,7 +100,11 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
-        if appworld_limit is not None or index.get('reconciler') == 'appworld':
+        if index.get('reconciler') == 'appworld-openclaw-frozen':
+            from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_frozen
+            if index != reconcile_appworld_frozen(source, appworld_limit):
+                raise ValueError('Unverified AppWorld frozen control receipt')
+        elif appworld_limit is not None or index.get('reconciler') == 'appworld':
             from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_audit
             if index != reconcile_appworld_audit(source):
                 raise ValueError('Unverified AppWorld holdout receipt')

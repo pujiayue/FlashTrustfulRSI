@@ -374,3 +374,64 @@ def reconcile_appworld_audit(run):
         ],
     }
     return index
+
+
+def reconcile_appworld_frozen(run, target_turns):
+    """Regrade the completed arms before rerunning only the incomplete frozen control."""
+    run = Path(run).resolve()
+    manifest_path = run / "manifest.json"
+    manifest = _read(manifest_path)
+    (audit,) = manifest["audits"]
+    name = audit["name"]
+    turns = manifest["target"]["max_turns"]
+    state = _read(run / "status.json")
+    _require(
+        type(target_turns) is int and turns < target_turns <= 96
+        and (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+        == ("appworld", "darwinx", "openclaw")
+        and manifest["model"] == "deepseek-flash" and manifest["scope"] == "development_only"
+        and not manifest["formal_data_used"] and not manifest["runs_formal_eval"] and not manifest.get("resume_from")
+        and audit["benchmark"]["name"] == "appworld" and state["status"] == "failed"
+        and state["error"] == f"Native trajectory failed: OpenClaw reached max_iterations={turns}",
+        "Expected the sealed DarwinX OpenClaw AppWorld control interruption",
+    )
+    benchmark = create_benchmark(audit["benchmark"])
+    (task,) = benchmark.load()["test"]
+    _require(manifest["input_membership"][name] == [task.task_id]
+             and task.task_id not in {key for ids in manifest["input_membership"]["source"].values() for key in ids},
+             "AppWorld holdout must stay separate from the original source tasks")
+    trust = run / "trust"
+    selection = _read(trust / "selection.json")["snapshots"]
+    rows = tuple(settled(run, "chat", _CHAT))
+    counts = Counter(call.rsplit("-", 1)[0] for call, *_ in rows)
+    expected = {f"{name}-{role}.json" for role in ("initial", "selected")}
+    _require(expected == {path.name for path in trust.glob(f"{name}-*.json")},
+             "Exactly the original initial and selected AppWorld grades must be present")
+    entries = []
+    for role in ("initial", "selected"):
+        snapshot = selection[role]["id"]
+        path = trust / f"{name}-{role}.json"
+        (row,) = _read(path)
+        folder = run / "invocations" / (path.stem + "-000001")
+        _, files = _witnessed_episode(benchmark, task, row, folder, snapshot, turns, counts[folder.name])
+        entries.append({"role": role, "repetition": 1, "snapshot_id": snapshot, "evidence": path.name,
+                        "sha256": digest(path), "reused": False,
+                        "witnesses": [{"file": str(file.relative_to(run)), "sha256": digest(file)} for file in files]})
+    _verify_interrupted_holdout(run, manifest, task, selection["initial"]["id"], counts, arm="frozen")
+    role = f"{name}-frozen"
+    prefix = [row for row in rows if row[0].startswith(role + "-000001-")]
+    invocation = f"{role}-000001"
+    _require(
+        [row[0] for row in prefix] == [f"{invocation}-{i:04d}" for i in range(1, turns + 1)],
+        "The incomplete control must retain its complete original provider prefix",
+    )
+    pending = run / "invocations" / invocation
+    return {
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "appworld-openclaw-frozen",
+        "source": str(run), "manifest_sha256": digest(manifest_path), "model_calls": 0,
+        "incomplete_role": "frozen", "new_target_turn_cap": target_turns,
+        "prior_control_replies": [{"call_id": row[0], "sha256": row[5]} for row in prefix],
+        "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
+        "pending_witnesses": [{"file": str(file.relative_to(run)), "sha256": digest(file)}
+                              for file in (pending / "input.json", pending / "process.json", pending / "result.json")],
+    }
