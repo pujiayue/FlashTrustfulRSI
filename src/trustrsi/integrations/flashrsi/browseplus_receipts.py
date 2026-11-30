@@ -3,6 +3,7 @@
 from collections import Counter, deque
 import json
 from pathlib import Path
+import re
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
@@ -14,6 +15,7 @@ from .runtime.pi_replay import normalize_pi_request, replay_pi_reply
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
+_PI_OUTPUT_LOG = re.compile(r"(Full output: )/tmp/pi-bash-[a-z0-9_]{8}\.log(?=\]\s*\Z)")
 
 
 def _read(path):
@@ -120,6 +122,14 @@ class BrowsePlusPiTail:
     def used(self):
         return not self.requests and self.advanced
 
+    @staticmethod
+    def _retrieval_request(request):
+        normalized = normalize_pi_request(request)
+        for message in normalized["messages"]:
+            if message["role"] == "tool" and isinstance(message["content"], str):
+                message["content"] = _PI_OUTPUT_LOG.sub(r"\1<pi output log>", message["content"])
+        return normalized
+
     def bind(self, directory, payload, invoke):
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": config} != self.inputs:
@@ -134,7 +144,7 @@ class BrowsePlusPiTail:
             else:
                 ident, previous, reply = self.interrupted, self.original, None
             if (protocol != "chat" or ident != request_id or self.advanced
-                    or normalize_pi_request(actual) != normalize_pi_request(previous)):
+                    or self._retrieval_request(actual) != self._retrieval_request(previous)):
                 raise ValueError(f"BrowseComp-Plus replay changed the original request at {ident}")
             if reply is None:
                 self.advanced = True
@@ -158,8 +168,9 @@ def reconcile_browseplus_pi_audit(run):
     environment, = spec["environments"]
     name = audit["name"]
     if (
-        (spec["source"]["name"], spec["harness"], spec["algorithm"]["name"])
-        != ("evoagentbench-browseplus-subset", "pi", "ace") or audit["benchmark"]["name"] != spec["source"]["name"]
+        (spec["source"]["name"], spec["harness"]) != ("evoagentbench-browseplus-subset", "pi")
+        or spec["algorithm"]["name"] not in ("ace", "meta_harness")
+        or audit["benchmark"]["name"] != spec["source"]["name"]
         or environment["name"] != "browseplus-native-bm25" or state["status"] != "failed"
         or spec["model"] != "deepseek-flash" or spec["formal_data_used"] is not False
         or spec["runs_formal_eval"] is not False or spec.get("resume_from")

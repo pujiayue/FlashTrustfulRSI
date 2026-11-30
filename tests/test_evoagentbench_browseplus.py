@@ -24,7 +24,7 @@ class BrowsePlusTest(unittest.TestCase):
         def body(suffix, evidence):
             return {"messages": [
                 {"role": "system", "content": f"<cwd>\n/tmp/flashrsi-pi-{suffix}/work\n</cwd>"},
-                {"role": "user", "content": evidence},
+                {"role": "tool", "content": f"{evidence}\n[Truncated. Full output: /tmp/pi-bash-{suffix}.log]"},
             ]}
 
         def archived(evidence):
