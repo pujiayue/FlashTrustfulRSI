@@ -238,6 +238,16 @@ class EditorTail:
         self.withheld_tools = ("write_file",)
         self.receipt["withheld_tools"] = list(self.withheld_tools)
 
+    def finish_text_only(self):
+        if not self.truncated or self.native_tools or self.request.get("tool_choice") != "none":
+            raise ValueError("A no-tools finalizer requires the witnessed truncated final response")
+        self.remaining = 0
+        self.receipt["remaining_native_turns"] = 0
+        self.final_prompt = (
+            "Give the required final response concisely. Only describe changes already applied in the "
+            "checkout. If no edit was made, say so. Do not emit a simulated tool call."
+        )
+
     def restore(self, checkout):
         if self.edits:
             from trustrsi.legacy.native_container import apply_export
@@ -287,7 +297,7 @@ class EditorTail:
         if self.withheld_tools:
             feedback += " Full-file writing is unavailable for this turn. Use only the advertised tools."
         if not getattr(self, "budget_stop", False):
-            prefix.append({"role": "user", "content": feedback_override or feedback})
+            prefix.append({"role": "user", "content": feedback_override or getattr(self, "final_prompt", feedback)})
         original = [
             {**m, "content": relocate(m.get("content"), self.aliases)}
             for m in self.first["messages"]

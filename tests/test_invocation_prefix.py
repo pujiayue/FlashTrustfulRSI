@@ -22,6 +22,33 @@ from trustrsi.legacy.deepseek_debug import DeepSeekProvider
 from trustrsi.provider import write_json
 
 
+class ClaudeTruncatedTurnTests(unittest.TestCase):
+    def test_only_scope_bound_glob_and_sandbox_date_are_rebased(self):
+        from trustrsi.evidence.claude_source import _TruncatedSourceTurn
+
+        def request(tag, date, target=None):
+            work = f'/tmp/flashrsi-claude-code-{tag}/work'
+            return {
+                'system': [
+                    {'type': 'text', 'text': '# Environment\nYou have been invoked in the following environment:\n'
+                                             f'Primary working directory: {work}\n'},
+                    {'type': 'text', 'text': f"Today's date is {date}."},
+                ],
+                'metadata': {'user_id': json.dumps({'device_id': 'a' * 64, 'account_uuid': '',
+                                                    'session_id': 'a' * 36})},
+                'messages': [{'role': 'assistant', 'content': [
+                    {'type': 'tool_use', 'name': 'Glob', 'id': 'safe-glob',
+                     'input': {'path': target or work, 'pattern': '*.txt'}},
+                ]}],
+            }
+
+        original = request('old', '2026-11-27')
+        replayed = request('current', '2026-11-30')
+        normalize = _TruncatedSourceTurn.canonical
+        self.assertEqual(normalize(original), normalize(replayed))
+        self.assertNotEqual(normalize(original), normalize(request('current', '2026-11-30', '/other')))
+
+
 class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_archived_scores_must_match_the_same_judge_requests(self):
         try:

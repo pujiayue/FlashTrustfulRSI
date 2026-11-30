@@ -151,7 +151,11 @@ class InvocationPrefix:
                               or old['worker']['type']!='miniagent' or not re.fullmatch(r'worker-[0-9]{6}',digest_repair)):
             raise ValueError('Expected an RRSI digest from the native MiniAgent worker')
         editor_repair = binding.get('editor_rejection')
-        if editor_repair and ((old['harness']!='miniagent' and archived_source is None) or old['worker']['type']!='miniagent'
+        searchqa_editor = editor_repair and old['harness'] == 'openclaw' and (
+            old.get('source', {}).get('name'), old['algorithm']['name']
+        ) == ('searchqa', 'modular_rsi')
+        if editor_repair and ((old['harness']!='miniagent' and archived_source is None and not searchqa_editor)
+                              or old['worker']['type']!='miniagent'
                               or not re.fullmatch(r'worker-[0-9]{6}', editor_repair)):
             raise ValueError('Expected a rejected native MiniAgent editor invocation')
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (

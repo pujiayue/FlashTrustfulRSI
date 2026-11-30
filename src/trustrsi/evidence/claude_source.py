@@ -1,9 +1,13 @@
 """Reuse the settled Messages turns of a verified native source interruption."""
 
 from collections import Counter
+from contextlib import closing
 from copy import deepcopy
+from dataclasses import replace
 import json
+from pathlib import Path
 import re
+import sqlite3
 from threading import Event
 from types import SimpleNamespace
 
@@ -30,17 +34,19 @@ def source_messages(run, counts):
     return rows
 
 
-def canonical_request(request):
-    """Ignore identifiers minted for the isolated Claude process."""
-    body = deepcopy(request)
-    root = None
-    for block in body['system']:
+def _working_directory(request):
+    for block in request['system']:
         text = block.get('text', '')
         if text.startswith('# Environment\nYou have been invoked in the following environment:'):
             (root,) = re.findall(r'Primary working directory: (/tmp/flashrsi-claude-code-[\w-]+)/work\n', text)
-            break
-    if not root:
-        raise ValueError('Native source request lacks its own disposable root')
+            return root + '/work'
+    raise ValueError('Native source request lacks its own disposable root')
+
+
+def canonical_request(request):
+    """Ignore identifiers minted for the isolated Claude process."""
+    body = deepcopy(request)
+    root = _working_directory(body).removesuffix('/work')
     identity = json.loads(body['metadata']['user_id'])
     if (set(identity) != {'device_id', 'account_uuid', 'session_id'} or identity['account_uuid'] != ''
             or not re.fullmatch(r'[0-9a-f]{64}', identity['device_id'])
@@ -74,29 +80,8 @@ def canonical_request(request):
     return body
 
 
-class ClaudeBackgroundTail:
-    """Replay only the settled turns preceding a local background notification error."""
-
-    def __init__(self, run, invocation, turns, process, document, seal):
-        rejected = run / 'provider-messages' / f'{invocation}-native-{len(turns) + 1:04d}.json'
-        failure = json.loads(rejected.read_bytes())
-        output = run / 'invocations' / invocation / 'result.json'
-        if (not turns or process['returncode'] or process['inference_calls'] != len(turns) + 1
-                or document['status'] != 'error' or not document['error_message'].startswith('API Error: 400 ValueError')
-                or digest(rejected) != seal['rejected_request_sha256'] or digest(output) != seal['result_sha256']
-                or failure['error'] != 'A late native system intervention requires a separate adapter'
-                or failure['body']['messages'][-1]['role'] != 'system'
-                or not failure['body']['messages'][-1]['content'].startswith('[SYSTEM NOTIFICATION - NOT USER INPUT]')):
-            raise ValueError('Expected the witnessed local Claude background-notice interruption')
-        # The exact rejected SDK body must now pass the adapter, without changing system privilege.
-        normalize_native_messages(failure['body'])
-        self.invocation = invocation
-        self.expected = [(name, canonical_request(body), reply, checksum)
-                         for name, body, reply, _, _, checksum in turns]
-        self.receipt = {'interrupted_request': str(rejected), **seal}
-        self.restored = []
-        self.resumed = False
-        self.ready = Event()
+class _ReplayClaudeSource:
+    canonical = staticmethod(canonical_request)
 
     def wait_for_resume(self, timeout):
         if not self.ready.wait(timeout) or not self.resumed:
@@ -124,7 +109,7 @@ class ClaudeBackgroundTail:
             name, request, reply, checksum = self.expected[position]
             if protocol != 'anthropic' or request_id != name:
                 raise ValueError('Out-of-order Claude source request')
-            actual = canonical_request(body)
+            actual = self.canonical(body)
             if actual != request:
                 fields = sorted(key for key in actual.keys() | request.keys() if actual.get(key) != request.get(key))
                 raise ValueError('Native Claude source request diverged in ' + ', '.join(fields))
@@ -133,3 +118,171 @@ class ClaudeBackgroundTail:
             return deepcopy(reply)
 
         return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=invoke)
+
+
+class ClaudeBackgroundTail(_ReplayClaudeSource):
+    """Replay only the settled turns preceding a local background notification error."""
+
+    def __init__(self, run, invocation, turns, process, document, seal):
+        rejected = run / 'provider-messages' / f'{invocation}-native-{len(turns) + 1:04d}.json'
+        failure = json.loads(rejected.read_bytes())
+        output = run / 'invocations' / invocation / 'result.json'
+        if (not turns or process['returncode'] or process['inference_calls'] != len(turns) + 1
+                or document['status'] != 'error' or not document['error_message'].startswith('API Error: 400 ValueError')
+                or digest(rejected) != seal['rejected_request_sha256'] or digest(output) != seal['result_sha256']
+                or failure['error'] != 'A late native system intervention requires a separate adapter'
+                or failure['body']['messages'][-1]['role'] != 'system'
+                or not failure['body']['messages'][-1]['content'].startswith('[SYSTEM NOTIFICATION - NOT USER INPUT]')):
+            raise ValueError('Expected the witnessed local Claude background-notice interruption')
+        # The exact rejected SDK body must now pass the adapter, without changing system privilege.
+        normalize_native_messages(failure['body'])
+        self.invocation = invocation
+        self.expected = [(name, canonical_request(body), reply, checksum)
+                         for name, body, reply, _, _, checksum in turns]
+        self.receipt = {'interrupted_request': str(rejected), **seal}
+        self.restored = []
+        self.resumed = False
+        self.ready = Event()
+
+class _TruncatedSourceTurn(_ReplayClaudeSource):
+    @staticmethod
+    def canonical(request):
+        workspace = _working_directory(request)
+        body = canonical_request(request)
+        for block in body["system"]:
+            if block.get("type") == "text":
+                block["text"] = re.sub(r"(?m)^Today's date is [0-9]{4}-[0-9]{2}-[0-9]{2}\.$",
+                                       "Today's date is <sandbox date>.", block["text"])
+        for message in body["messages"]:
+            if message["role"] != "assistant" or not isinstance(message["content"], list):
+                continue
+            for block in message["content"]:
+                if (block.get("type"), block.get("name")) == ("tool_use", "Glob"):
+                    if block["input"].get("path") == workspace:
+                        block["input"]["path"] = "<current native workspace>"
+        return body
+
+    def __init__(self, run, turns, stopped, checksum):
+        self.invocation = "source-000001"
+        self.expected = [(name, self.canonical(body), response, digest_)
+                         for name, body, response, _, _, digest_ in turns]
+        self.boundary = self.canonical(stopped)
+        self.workspace = _working_directory(stopped)
+        self.receipt = {"source": str(run), "rejected_request": self.invocation + "-0003",
+                        "request_sha256": checksum, "reason": "official Messages max_tokens"}
+        self.restored = []
+        self.resumed = False
+        self.ready = Event()
+
+    def transport(self, provider, output):
+        def finish(protocol, body, request_id):
+            if not self.resumed:
+                if self.canonical(body) != self.boundary:
+                    raise ValueError("The native Messages request changed at the output limit")
+                last = body["messages"][-1]
+                if last["role"] != "user" or not isinstance(last["content"], list):
+                    raise ValueError("Expected the original user-side tool results")
+                message = {**last, "content": [*last["content"], {"type": "text", "text": (
+                    "Finish this math problem now. Give a brief justification and the requested numerical answer. "
+                    "Do not start another tool call or repeat the analysis."
+                )}]}
+                body = {**body, "messages": [*body["messages"][:-1], message], "tool_choice": {"type": "none"}}
+                write_json(output / "continued-source-output.json", {**self.receipt, "reused": self.restored})
+            return provider.invoke(protocol, body, request_id=request_id)
+
+        transport = super().transport(SimpleNamespace(budget=provider.budget, db=provider.db, invoke=finish), output)
+
+        def replay(protocol, body, request_id=None):
+            reply = transport.invoke(protocol, body, request_id=request_id)
+            if not self.resumed:
+                for block in reply["content"]:
+                    if (block.get("type"), block.get("name")) == ("tool_use", "Glob"):
+                        if block["input"].get("path") != self.workspace:
+                            raise ValueError("Archived Glob is outside its disposable workspace")
+                        block["input"]["path"] = _working_directory(body)
+            return reply
+
+        return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=replay)
+
+
+class AimeClaudeOutputPrefix:
+    """Replay the two accepted tool turns before the first AIME answer was cut off."""
+
+    archived_claude_source = True
+    replay_worker_invocations = False
+
+    def __init__(self, binding, recipe, image, upstream):
+        from .invocation_prefix import settled_spend, signature
+
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = json.loads(manifest.read_bytes())
+        invocation = run / "invocations/source-000001"
+        status = json.loads((run / "status.json").read_bytes())
+        if (
+            set(binding) != {"directory", "manifest_sha256", "aime_claude_output_prefix"}
+            or digest(manifest) != binding["manifest_sha256"]
+            or (old["source"]["name"], old["algorithm"]["name"], old["harness"]) != ("aime", "rrsi", "claude_code")
+            or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
+            or old["model"] != "deepseek-flash" or old["image"] != image or old["upstream_commit"] != upstream
+            or old.get("resume_from") or old.get("invocation_prefix")
+            or old.get("environments") or status["status"] != "failed"
+            or (run / "trust/selection.json").exists()
+            or list((run / "invocations").iterdir()) != [invocation]
+            or any(old.get(key) != value for key, value in recipe.items() if key != "invocation_prefix")
+        ):
+            raise ValueError("Expected the original first AIME Claude Code source interruption")
+        self.inputs, process, result = (json.loads((invocation / field).read_bytes()) for field in (
+            "input.json", "process.json", "result.json",
+        ))
+        rejected = invocation.name + "-0003"
+        turns = tuple(settled(run, "messages", MESSAGES_URL, witnessed_rejection=rejected))
+        database = run / "provider-messages/deepseek-debug.sqlite3"
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            failed, = db.execute(
+                "SELECT call_id,status,request,response,request_hash FROM calls WHERE status!='success'"
+            ).fetchall()
+        identifier, state, raw, response, checksum = failed
+        request, response = json.loads(raw), json.loads(response)
+        if (
+            result["input_sha256"] != signature(self.inputs) or self.inputs["editing"]
+            or process["returncode"] or process["inference_calls"] != 3 or result["document"]["status"] != "error"
+            or identifier != rejected or state != "invalid_response" or request["model"] != "deepseek-flash"
+            or response["model"] != "deepseek-flash" or response["stop_reason"] != "max_tokens"
+            or response["usage"]["output_tokens"] != request["max_tokens"]
+            or [row[0] for row in turns] != [invocation.name + "-0001", invocation.name + "-0002"]
+            or tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions"))
+        ):
+            raise ValueError("Expected exactly two settled turns followed by the archived output truncation")
+        for _, _, reply, *_ in turns:
+            validate_message(reply)
+        self.tail = _TruncatedSourceTurn(run, turns, request, checksum)
+        self.tails = {invocation.name: self.tail}
+        self.used = False
+        self.spent = settled_spend(run, 3)
+        from trustrsi.deepseek_debug import ledger_status
+
+        ledger = ledger_status(database.parent)
+        self.usage = {"requests": 3, "input_tokens": ledger["accounted_input"],
+                      "output_tokens": ledger["accounted_output"]}
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{key: getattr(budget, key) - used for key, used in self.usage.items()})
+
+    def take(self, output, payload):
+        if output.name in self.tails:
+            candidate = {**payload, "config": {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}}
+            if self.used or candidate != self.inputs:
+                raise ValueError("AIME source task or seed changed before replay")
+            self.used = True
+
+    def bind(self, runtime):
+        return runtime
+
+    def worker_transport(self, provider):
+        return provider
+
+    def verify_history(self, directory):
+        if not self.used or not self.tail.resumed:
+            raise ValueError("The original Claude Code turn was not resumed")
+        write_json(directory / "continued-claude-source.json", {**self.tail.receipt, "reused": self.tail.restored})

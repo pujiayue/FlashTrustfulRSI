@@ -67,6 +67,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("aime_claude_output_prefix") is True:
+        from trustrsi.evidence.claude_source import AimeClaudeOutputPrefix
+
+        return AimeClaudeOutputPrefix(binding, recipe, image, upstream)
     if binding.get("livemath_skill_path") is True:
         from .livemath_source import LiveMathSkillPathPrefix
 
