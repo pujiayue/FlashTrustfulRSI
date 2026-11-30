@@ -20,6 +20,8 @@ _RETRY_NOTE = (
 
 
 class _BankingEpisodeWindow:
+    retry_note = _RETRY_NOTE
+
     def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source',
                  target_route=('chat', _CHAT)):
         self.task_id = receipt['task_id']
@@ -110,7 +112,7 @@ class _BankingEpisodeWindow:
                 if self.simulator_rows or prompt != self.interrupted_prompt:
                     raise ValueError('The Banking simulator did not reach the original rejected turn')
                 self.retried = True
-                prompt += _RETRY_NOTE
+                prompt += self.retry_note
             return await agent.run(prompt)
 
         target = SimpleNamespace(name=agent.name, snapshot=agent.snapshot, run=run_turn)
@@ -131,13 +133,15 @@ class _BankingEpisodeWindow:
 
 
 class BankingRejectedToolTail(_BankingEpisodeWindow):
-    def __init__(self, source, failure, episode, first_turn, rejection, *, target_route=('chat', _CHAT)):
+    def __init__(self, source, failure, episode, first_turn, rejection, *, target_route=('chat', _CHAT),
+                 retry_note=_RETRY_NOTE):
         invocation, _, count = rejection['call_id'].rpartition('-')
         role_stem, _, ordinal = invocation.rpartition('-')
         if count != '0001':
             raise ValueError('The rejected Banking tool must be the first request of its turn')
         super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'],
                          role_stem=role_stem, target_route=target_route)
+        self.retry_note = retry_note
         files, _, _ = snapshot_turn(source, invocation, self.snapshot,
                                    expected_errors=({'error_type': 'TransportError', 'calls': 1},))
         self.interrupted_prompt = self._prompt(files)

@@ -90,11 +90,15 @@ def reconcile_tau_audit(run):
     first_banking_arm = (benchmark == 'tau3_banking' and manifest['harness'] == 'opencode'
                          and manifest['algorithm']['name'] == 'gepa'
                          and not (run / 'trust' / f"{audit['name']}-initial.json").exists())
+    codex_banking = (benchmark == 'tau3_banking' and manifest['harness'] == 'codex'
+                     and manifest['algorithm']['name'] == 'ace'
+                     and manifest.get('invocation_prefix', {}).get('banking_rejected_codex_tool_tail') is True
+                     and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
              or (manifest["harness"] == "opencode" and benchmark == "tau3_banking")
-             or hermes_retry)
+             or hermes_retry or codex_banking)
         and manifest["model"] == "deepseek-flash"
         and not manifest["runs_formal_eval"]
         and audit["benchmark"]["name"] == benchmark
@@ -102,7 +106,7 @@ def reconcile_tau_audit(run):
         and _load(run / "status.json")["status"] == "failed",
         "Expected an interrupted native τ development audit",
     )
-    if hermes_retry or first_banking_arm:
+    if hermes_retry or first_banking_arm or codex_banking:
         return _reconcile_banking_audit(run, manifest, audit['name'], environment)
     if manifest["harness"] != "miniagent":
         repeats = manifest.get("audit_schedule", {}).get("repeats", 1)
@@ -225,7 +229,7 @@ def _arm_name(name, role, repetition):
 
 
 def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt,
-                            *, tail=None):
+                            *, tail=None, endpoint=_CHAT):
     stem = _arm_name(name, role, repetition)
     archive = run / "trust" / f"{stem}.json"
     (row,) = _load(archive)
@@ -264,7 +268,7 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
             and all(
                 call == f"{invocation}-{i:04d}"
                 and state == "success"
-                and sha256((_CHAT + "\0" + request).encode()).hexdigest() == signature_
+                and sha256((endpoint + "\0" + request).encode()).hexdigest() == signature_
                 and json.loads(request)["model"] == json.loads(response)["model"]
                 == "deepseek-flash"
                 for i, (call, state, signature_, request, response) in enumerate(provider_rows, 1)
@@ -370,7 +374,17 @@ def load_banking_audit_tail(run, index):
     spec = index['banking_audit_tail']
     episode = run/'environment-tau3-banking'/f"{spec['episode']:06d}.json"
     _require(digest(episode) == spec['sha256'], 'Banking audit interruption receipt changed')
-    return BankingRejectedToolTail(run, _load(episode), spec['episode'], 1, index['discarded'])
+    rejected = index['discarded']
+    if rejected['provider'] == 'provider-responses':
+        from .runtime.responses import DeepSeekResponsesProvider
+
+        return BankingRejectedToolTail(
+            run, _load(episode), spec['episode'], 1, rejected,
+            target_route=('responses', DeepSeekResponsesProvider.endpoint),
+            retry_note=("\n\nThe previous response was truncated. Continue from the observed dialogue. "
+                        "Keep reasoning concise, use only the declared tools, and finish the current turn."),
+        )
+    return BankingRejectedToolTail(run, _load(episode), spec['episode'], 1, rejected)
 
 
 def _reconcile_banking_audit(run, manifest, name, environment):
@@ -418,18 +432,27 @@ def _reconcile_banking_audit(run, manifest, name, environment):
              and not failure['inference_failures'] and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
              and (previous_tail is None or previous_tail[0] != stem),
              'The Banking audit must stop at a new native target episode')
-    database = run/'provider-chat/deepseek-debug.sqlite3'
+    codex = manifest['harness'] == 'codex'
+    provider = 'provider-responses' if codex else 'provider-chat'
+    if codex:
+        from .runtime.responses import DeepSeekResponsesProvider
+
+        endpoint = DeepSeekResponsesProvider.endpoint
+    else:
+        endpoint = _CHAT
+    database = run/provider/'deepseek-debug.sqlite3'
     entries = list(inherited)
     with closing(sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)) as db:
         (settings,) = db.execute('SELECT value FROM settings').fetchone()
-        _require(json.loads(settings)['endpoint'] == _CHAT, 'Unexpected Banking audit endpoint')
+        _require(json.loads(settings)['endpoint'] == endpoint, 'Unexpected Banking audit endpoint')
         for (saved_role, saved_rep), (receipt, _) in zip(
                 arms[len(inherited):len(files)], episodes[:-1], strict=True):
             saved_stem = _arm_name(name, saved_role, saved_rep)
             saved_snapshot = snapshots['initial' if saved_role == 'frozen' else saved_role]['id']
             tail = previous_tail[1] if previous_tail and previous_tail[0] == saved_stem else None
             saved_task_id, entry = _completed_snapshot_arm(
-                run, db, name, saved_role, saved_rep, saved_snapshot, environment, receipt, tail=tail)
+                run, db, name, saved_role, saved_rep, saved_snapshot, environment, receipt, tail=tail,
+                endpoint=endpoint)
             _require(task_id == saved_task_id, 'The retained Banking audit changed task')
             entries.append(entry)
         (rejected,) = db.execute(
@@ -439,12 +462,20 @@ def _reconcile_banking_audit(run, manifest, name, environment):
              'Only the next missing Banking execution can be resumed')
     _, process, document = snapshot_turn(run, call.rsplit('-', 1)[0], snapshot,
                                          expected_errors=({'error_type':'TransportError','calls':1},))
-    verify_rejected_snapshot_turn(rejected, process, document, 1)
+    if codex:
+        from .runtime.codex_archive import CodexResponseArchive
+
+        archive = CodexResponseArchive(run, call.rsplit('-', 1)[0], manifest['budget']['per_call_output'],
+                                       rejected_call=call, rejection='max_output_tokens')
+        _require(len(archive.entries) == process['inference_calls'] == 1 and document['status'] == 'error',
+                 'Expected a first-request Codex output limit in the interrupted turn')
+    else:
+        verify_rejected_snapshot_turn(rejected, process, document, 1)
     return {
         'schema': 'trustrsi.reconciled-executions.v1', 'reconciler': 'tau-text', 'source': str(run),
         'manifest_sha256': digest(run/'manifest.json'),
         'audits': {name: {'task_ids': [task_id], 'executions': entries}} if entries else {},
-        'discarded': {'provider': 'provider-chat', 'call_id': call, 'state': state},
+        'discarded': {'provider': provider, 'call_id': call, 'state': state},
         'banking_audit_tail': {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)},
         'model_calls': 0,
     }
