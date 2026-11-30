@@ -3,6 +3,14 @@
 
 def prepare_first_source_call(binding, recipe, image, upstream):
     """Select the replay adapter for an interrupted native tool conversation."""
+    if binding.get("reasoning_rrsi_late_answer") is True:
+        from .reasoning_source import ReasoningRrsiLateAnswer
+
+        return ReasoningRrsiLateAnswer(binding, recipe, image, upstream)
+    if binding.get("reasoning_arbor_pi_late_answer") is True:
+        from .reasoning_source import ReasoningArborPiLateAnswer
+
+        return ReasoningArborPiLateAnswer(binding, recipe, image, upstream)
     if binding.get("bbeh_pi_later_limit") is True:
         from .pi_turn_limit import BBehPiLaterTurnLimit
 
