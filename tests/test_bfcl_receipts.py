@@ -4,10 +4,23 @@ import re
 import unittest
 
 from trustrsi.integrations.flashrsi.bfcl_digest import compact_verified_quote
-from trustrsi.integrations.flashrsi.bfcl_receipts import _verify_rejected_tools
+from trustrsi.integrations.flashrsi.bfcl_receipts import _redacted_schema_rejections, _verify_rejected_tools
 
 
 class BFCLReceiptTests(unittest.TestCase):
+    def test_redacted_errors_match_only_the_witnessed_bfcl_tool_shapes(self):
+        command = """python /workspace/environment/tool.py bfcl_call '{"name":"unknown","arguments":{}}'"""
+        relative = command.replace("/workspace/environment/tool.py", "environment/tool.py")
+        for shell, count in (
+            (command, 1), ("cd /workspace && " + relative, 1),
+            (command + "; " + command, 2), (command + "; echo ---; " + command, 2),
+            (command + "; echo ignored; " + command, 0), (command + " && " + command, 0),
+        ):
+            with self.subTest(shell=shell):
+                tool = {"function": {"name": "exec", "arguments": json.dumps({"command": shell})}}
+                self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed"), count)
+                self.assertEqual(_redacted_schema_rejections(tool, "unrelated output"), 0)
+
     @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'Native FlashRSI is required')
     def test_verified_argument_quote_requires_the_original_tool_and_value(self):
         arguments = {'amount': 19}

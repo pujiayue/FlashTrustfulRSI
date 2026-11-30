@@ -142,6 +142,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_worker_balance import BFCLWorkerBalancePrefix
 
         return BFCLWorkerBalancePrefix(binding, recipe, image, upstream)
+    if binding.get("bfcl_editor_prefix") is True:
+        from .bfcl_editor import BFCLEditorPrefix
+
+        return BFCLEditorPrefix(binding, recipe, image, upstream)
     if binding.get("banking_source_prefix") is True:
         from .tau_bank_source import BankingSourcePrefix
 

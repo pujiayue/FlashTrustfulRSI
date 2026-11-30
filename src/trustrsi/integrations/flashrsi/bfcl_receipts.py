@@ -41,18 +41,37 @@ def _observed_tool_rejections(content):
     )
 
 
-def _redacted_schema_rejection(tool, response):
+def _redacted_schema_rejections(tool, response):
     if (response != "Error: tool execution failed" or tool["function"]["name"] != "exec"):
-        return False
+        return 0
     payload = json.loads(tool["function"]["arguments"])
     if set(payload) != {"command"} or not isinstance(payload["command"], str):
-        return False
-    command = shlex.split(payload["command"])
-    if len(command) != 4 or command[:3] != ["python", "/workspace/environment/tool.py", "bfcl_call"]:
-        return False
-    args = json.loads(command[-1])
-    return (isinstance(args, dict) and set(args) == {"name", "arguments"}
-            and isinstance(args["name"], str) and isinstance(args["arguments"], dict))
+        return 0
+    lexer = shlex.shlex(payload["command"], posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+    if tokens[:3] == ["cd", "/workspace", "&&"]:
+        tokens = tokens[3:]
+        path = "environment/tool.py"
+    else:
+        path = "/workspace/environment/tool.py"
+    command = ["python", path, "bfcl_call"]
+    if len(tokens) == 4:
+        calls = (tokens,)
+    elif tokens[4:5] == [";"] and len(tokens) == 9:
+        calls = (tokens[:4], tokens[5:])
+    elif tokens[4:8] == [";", "echo", "---", ";"] and len(tokens) == 12:
+        calls = (tokens[:4], tokens[8:])
+    else:
+        return 0
+    for call in calls:
+        if call[:3] != command:
+            return 0
+        args = json.loads(call[3])
+        if (not isinstance(args, dict) or set(args) != {"name", "arguments"}
+                or not isinstance(args["name"], str) or not isinstance(args["arguments"], dict)):
+            return 0
+    return len(calls)
 
 
 def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
@@ -66,7 +85,7 @@ def _verify_rejected_tools(errors, calls, *, openclaw_redaction=False):
                    if msg.get("role") == "tool" and msg.get("tool_call_id") in tools]
         observed = sum(_observed_tool_rejections(msg.get("content", "")) for msg in outputs)
         if openclaw_redaction:
-            observed += sum(_redacted_schema_rejection(tools[msg["tool_call_id"]], msg.get("content"))
+            observed += sum(_redacted_schema_rejections(tools[msg["tool_call_id"]], msg.get("content"))
                             for msg in outputs)
         _require(
             observed == len(errors_on_turn)

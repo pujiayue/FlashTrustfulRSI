@@ -48,7 +48,8 @@ def compact_verified_quote(raw, trace, prompt, objection):
 class _BFCLSourceEpisodes:
     auxiliary = ()
 
-    def __init__(self, source, manifest, initial_origin=None, *, trace_label="baseline", balance_rejection=None):
+    def __init__(self, source, manifest, initial_origin=None, *, trace_labels=("baseline",),
+                 rejection=None, rejected_state="invalid_response"):
         self.source = source
         self.origin = initial_origin
         self.snapshot = native_adapter.snapshots.load_verified(source/'trust/initial.json').id
@@ -56,12 +57,13 @@ class _BFCLSourceEpisodes:
         splits = self.benchmark.load()
         self.tasks = {row.task_id: row for split in ('train', 'dev') for row in splits[split]}
         self.config, = manifest['environments']
-        paths = sorted((source/'trust/native/trajectories').glob(f'*-{trace_label}.json'))
+        directory = source/'trust/native/trajectories'
+        paths = sorted(path for label in trace_labels for path in directory.glob(f'*-{label}.json'))
         self.rows = [(path, row) for path in paths for row in _read(path)['trajectories']]
         self.ready = deque()
         self.proofs = []
         self.inference = tuple(settled(source, 'chat', _CHAT,
-                                       witnessed_rejection=balance_rejection, rejected_state='http_error'))
+                                       witnessed_rejection=rejection, rejected_state=rejected_state))
         self.origin_calls = () if initial_origin is None else tuple(settled(
             initial_origin.source, 'chat', _CHAT,
             witnessed_rejection='source-000001-0003', rejected_state='http_error',

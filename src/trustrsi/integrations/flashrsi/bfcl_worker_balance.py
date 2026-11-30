@@ -31,7 +31,8 @@ class BFCLWorkerBalancePrefix(InvocationPrefix):
                  "BFCL worker interruption must be the first request of reflection")
         self.boundary = FirstWorkerBalanceBoundary(source, terminal)
         self.episodes = _BFCLSourceEpisodes(
-            source, old, trace_label="seed", balance_rejection=self.boundary.balance_rejected_call,
+            source, old, trace_labels=("seed",), rejection=self.boundary.balance_rejected_call,
+            rejected_state="http_error",
         )
         super().__init__(binding, recipe, image, upstream, archived_source=self.episodes,
                          terminal_worker=(terminal, self.boundary))
