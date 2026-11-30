@@ -215,6 +215,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified WorkBench calendar holdout receipt')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'swe-claude-read-completed':
+            from trustrsi.integrations.flashrsi.swe_claude_audit import SweClaudeAuditTail
+
+            expected, swe_claude_tail = SweClaudeAuditTail.reconcile_settled_tool(source, manifest)
+            if index != expected:
+                raise ValueError('Unverified software audit read receipt')
         elif discarded is None and index.get('discarded'):
             if index.get('reconciler') == 'tau-text':
                 from trustrsi.integrations.flashrsi.tau_receipts import reconcile_tau_audit as reconcile
@@ -223,7 +229,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile(source):
                 raise ValueError('Unverified discarded audit turn')
             discarded = index['discarded']
-            if manifest['source']['name'] == 'evoagentbench-software-subset':
+            if manifest['source']['name'] in {'swe_bench', 'evoagentbench-software-subset'}:
                 from trustrsi.integrations.flashrsi.swe_claude_audit import SweClaudeAuditTail
 
                 swe_claude_tail = SweClaudeAuditTail(source, manifest, index)

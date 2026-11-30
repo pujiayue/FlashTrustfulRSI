@@ -11,6 +11,7 @@ from threading import Event
 from types import SimpleNamespace
 
 from trustrsi.evidence.claude_source import canonical_request
+from trustrsi.evidence.claude_receipts import reconcile_claude_audit
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
@@ -18,6 +19,18 @@ from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL, validate_message
 from trustrsi.provider import write_json
 
 from .swe_bench import TASKS
+
+
+_FINAL_SOFTWARE = ("Use the method and context already provided. Return only the complete "
+                   "replacement Python method in a code block. Finish without more tools.")
+
+
+def _ask_for_replacement(body, *, text_only=False):
+    final = deepcopy(body)
+    final["messages"][-1]["content"].append({"type": "text", "text": _FINAL_SOFTWARE})
+    if text_only:
+        final["tool_choice"] = {"type": "none"}
+    return final
 
 
 def software_witnesses(manifest):
@@ -82,14 +95,17 @@ class SweClaudeAuditTail:
         audit = manifest["audits"][0]["name"]
         self.role = f"{audit}-selected"
         self.invocation = f"{self.role}-000001"
+        domain = manifest["source"]["name"]
+        turn = {"swe_bench": 1, "evoagentbench-software-subset": 2}.get(domain)
         if (
             manifest["scope"] != "development_only"
             or manifest["formal_data_used"]
             or manifest["algorithm"]["name"] != "opro"
-            or manifest["source"]["name"] != "evoagentbench-software-subset"
+            or turn is None
+            or manifest["environments"] != [{"name": "swe-sympy-localized"}]
             or manifest.get("resume_from")
             or discarded["provider"] != "provider-messages"
-            or call_id != f"{self.invocation}-0002"
+            or call_id != f"{self.invocation}-{turn:04d}"
         ):
             raise ValueError("Expected the original localized software audit interruption")
         path = run / "invocations" / self.invocation
@@ -115,22 +131,72 @@ class SweClaudeAuditTail:
         if (
             signature(self.inputs) != result["input_sha256"]
             or process["returncode"]
-            or process["inference_calls"] != 2
+            or process["inference_calls"] != turn
             or result["document"]["status"] != "error"
-            or [row[0] for row in self.expected] != [f"{self.invocation}-0001"]
+            or [row[0] for row in self.expected] != [f"{self.invocation}-{i:04d}" for i in range(1, turn)]
             or [b["name"] for b in refusal["content"] if b["type"] == "tool_use"] != ["Bash"]
             or {b["name"] for b in request["tools"]} != {"Glob", "Grep", "Read", "Skill"}
             or sha256((MESSAGES_URL + "\0" + raw).encode()).hexdigest() != checksum
         ):
             raise ValueError("The interrupted turn is not the settled tool refusal")
-        validate_message(self.expected[0][2])
-        self.rejected = _failed_grep_request(request)
+        self.normalize = _failed_grep_request if self.expected else canonical_request
+        for _, _, response, _ in self.expected:
+            validate_message(response)
+        first_content = request["messages"][-1]["content"]
+        if turn == 1 and (len(request["messages"]) != 1 or request["messages"][0]["role"] != "user"
+                          or not isinstance(first_content, list) or [row["type"] for row in first_content] != ["text"]):
+            raise ValueError("Expected the original software task before its first tool request")
+        self.rejected = self.normalize(request)
         self.rejected_id = call_id
         self.rejected_sha256 = checksum
         self.tails = {self.invocation: self}
         self.restored = []
         self.ready = Event()
         self.dispatched = False
+        self.continued = None
+
+    @classmethod
+    def after_settled_tool(cls, run, manifest):
+        binding = manifest["resume_from"]
+        origin = Path(binding["directory"]).resolve()
+        old = json.loads((origin / "manifest.json").read_bytes())
+        if (old["source"]["name"] != "swe_bench" or manifest["runs_formal_eval"] or manifest["formal_data_used"]
+                or digest(origin / "manifest.json") != binding["manifest_sha256"]):
+            raise ValueError("Expected the previous localized software turn")
+        self = cls(origin, old, reconcile_claude_audit(origin))
+        original_invocation = run / "invocations" / self.invocation
+        receipt = json.loads((original_invocation / "continued-audit-turns.json").read_bytes())
+        proc = json.loads((original_invocation / "process.json").read_bytes())
+        [(call, request, reply, _, _, checksum)] = settled(run, "messages", MESSAGES_URL)
+        validate_message(reply)
+        tools = [block for block in reply["content"] if block["type"] == "tool_use"]
+        inputs = json.loads((original_invocation / "input.json").read_bytes())
+        result = json.loads((original_invocation / "result.json").read_bytes())
+        if receipt != {"reused": [], "retried_request": self.rejected_id,
+                       "rejected_request_sha256": self.rejected_sha256}:
+            raise ValueError("Invalid software recovery receipt")
+        if (
+            call != self.rejected_id or canonical_request(request) != _ask_for_replacement(self.rejected)
+            or proc["returncode"] or proc["inference_calls"] != 2
+            or result["input_sha256"] != signature(inputs) or result["document"]["status"] != "error"
+            or reply["stop_reason"] != "tool_use" or not tools
+            or any(block["name"] not in {"Grep", "Glob", "Read"} for block in tools)
+        ):
+            raise ValueError("Expected the sealed read-only software tool request before final output")
+        self.expected = [(call, self.rejected, reply, checksum)]
+        self.rejected_id = f"{self.invocation}-0002"
+        self.rejected_sha256 = None
+        self.continued = run
+        return self
+
+
+    @classmethod
+    def reconcile_settled_tool(cls, run, manifest):
+        index = reconcile_claude_audit(run)
+        if "discarded" in index:
+            raise ValueError("Expected the first software read to be settled")
+        tail = cls.after_settled_tool(run, manifest)
+        return {**index, "reconciler": "swe-claude-read-completed"}, tail
 
     def take(self, output, payload):
         original_config = self.inputs["config"]
@@ -149,28 +215,51 @@ class SweClaudeAuditTail:
         def invoke(protocol, body, request_id=None):
             if protocol != "anthropic" or self.dispatched:
                 raise ValueError("Unexpected additional request after the localized final answer")
-            name, request, reply, checksum = self.expected[0]
-            if not self.restored:
+            if len(self.restored) < len(self.expected):
+                name, request, reply, checksum = self.expected[len(self.restored)]
                 if request_id != name or canonical_request(body) != request:
                     raise ValueError("The settled localized software turn changed")
                 self.restored.append({"call_id": name, "request_sha256": checksum})
                 return deepcopy(reply)
-            if request_id != self.rejected_id or _failed_grep_request(body) != self.rejected:
+            if self.continued is not None:
+                return self._after_tool(provider, output, protocol, body, request_id)
+            if request_id != self.rejected_id or self.normalize(body) != self.rejected:
                 raise ValueError("The localized software tool observation changed")
-            final = deepcopy(body)
-            final["messages"][-1]["content"].append({
-                "type": "text",
-                "text": "Use the method and context already provided. Return only the complete "
-                        "replacement Python method in a code block. Finish without more tools.",
-            })
             self.dispatched = True
             write_json(output / "continued-audit-turns.json", {
                 "reused": self.restored, "retried_request": request_id,
                 "rejected_request_sha256": self.rejected_sha256,
             })
-            return provider.invoke(protocol, final, request_id=request_id)
+            return provider.invoke(protocol, _ask_for_replacement(body), request_id=request_id)
 
         return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=invoke)
+
+    def _after_tool(self, provider, output, protocol, body, request_id):
+        request = canonical_request(body)
+        (original, proposed, observed) = request["messages"]
+        expected = self.expected[0][2]["content"]
+        tool_ids = {item["id"] for item in expected if item["type"] == "tool_use"}
+        (user,) = self.rejected["messages"]
+        prompt = user["content"][0]["text"]
+        *original_system, resource_notice = request["system"]
+        comparable_fields = request.keys() - {"messages", "system"}
+        if (
+            request_id != self.rejected_id or original not in (user, {**user, "content": prompt})
+            or original_system != self.rejected["system"] or set(resource_notice) != {"type", "text"}
+            or resource_notice["type"] != "text"
+            or re.fullmatch(r"<total_tokens>[0-9]+ tokens left</total_tokens>", resource_notice["text"]) is None
+            or request.keys() != self.rejected.keys()
+            or any(request[k] != self.rejected[k] for k in comparable_fields)
+            or proposed != {"role": "assistant", "content": expected}
+            or observed["role"] != "user" or not isinstance(observed["content"], list)
+            or sorted(x["tool_use_id"] for x in observed["content"] if x["type"] == "tool_result")
+            != sorted(tool_ids)
+        ):
+            raise ValueError("The software continuation changed the original read-only tool results")
+        self.dispatched = True
+        write_json(output / "continued-audit-turns.json", {"reused": self.restored,
+            "archived_attempt": str(self.continued), "first_unissued_request": request_id})
+        return provider.invoke(protocol, _ask_for_replacement(body, text_only=True), request_id=request_id)
 
     def verify(self, destination):
         receipt = destination.parent / "invocations" / self.invocation / "continued-audit-turns.json"

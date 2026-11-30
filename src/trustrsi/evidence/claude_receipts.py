@@ -62,6 +62,7 @@ def reconcile_claude_audit(run):
             "bbeh",
             "travelplanner",
             "spreadsheetbench2",
+            "swe_bench",
             "evoagentbench-reasoning-subset",
             "evoagentbench-software-subset",
         )
@@ -115,7 +116,7 @@ def reconcile_claude_audit(run):
         verify_environment = spreadsheet_witnesses(
             run, create_benchmark(m["audits"][0]["benchmark"]), config
         )
-    elif m["source"]["name"] == "evoagentbench-software-subset":
+    elif m["source"]["name"] in {"swe_bench", "evoagentbench-software-subset"}:
         from trustrsi.integrations.flashrsi.swe_claude_audit import software_witnesses
 
         verify_environment = software_witnesses(m)
