@@ -165,6 +165,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_source import WorkBenchAnalysisPrefix
 
         return WorkBenchAnalysisPrefix(binding, recipe, image, upstream)
+    if binding.get("workbench_claude_tool_prefix") is True:
+        from .workbench_claude import WorkBenchClaudeToolPrefix
+
+        return WorkBenchClaudeToolPrefix(binding, recipe, image, upstream)
     if binding.get("digest_evidence_rejection") and (recipe["source"]["name"], recipe["harness"]) == ("workbench", "codex"):
         from .workbench_source import WorkBenchDigestPrefix
 

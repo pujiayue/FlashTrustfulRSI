@@ -206,11 +206,40 @@ class _TruncatedSourceTurn(_ReplayClaudeSource):
         return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=replay)
 
 
-class ClaudeMathOutputPrefix:
-    """Replay verified tool turns before a truncated first native math answer."""
-
+class ClaudeSourcePrefix:
+    """Bind one sealed source rollout to the native Claude Code retry."""
     archived_claude_source = True
     replay_worker_invocations = False
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{key: getattr(budget, key) - used for key, used in self.usage.items()})
+
+    def take(self, output, payload):
+        if output.name in self.tails:
+            candidate = {**payload, "config": {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}}
+            if self.used:
+                raise ValueError("The sealed native source invocation was already consumed")
+            if candidate != self.inputs:
+                fields = sorted(key for key in candidate.keys() | self.inputs.keys()
+                                if key not in candidate or key not in self.inputs or candidate[key] != self.inputs[key])
+                raise ValueError("Native source task or seed changed before replay in " + ", ".join(fields))
+            self.used = True
+
+    def bind(self, runtime):
+        return runtime
+
+    def worker_transport(self, provider):
+        return provider
+
+    def verify_history(self, directory):
+        if not self.used or not self.tail.resumed:
+            raise ValueError("The original Claude Code turn was not resumed")
+        write_json(directory / "continued-claude-source.json", {**self.tail.receipt, "reused": self.tail.restored})
+
+
+class ClaudeMathOutputPrefix(ClaudeSourcePrefix):
+    """Replay verified tool turns before a truncated first native math answer."""
+
     PROFILES = {
         "aime_claude_output_prefix": ("aime", "rrsi", ("Skill", "Glob")),
         "reasoning_claude_output_prefix": ("evoagentbench-reasoning-subset", "ahe", ("Skill",)),
@@ -278,24 +307,3 @@ class ClaudeMathOutputPrefix:
         ledger = ledger_status(database.parent)
         self.usage = {"requests": interrupted_call, "input_tokens": ledger["accounted_input"],
                       "output_tokens": ledger["accounted_output"]}
-
-    def remaining_budget(self, budget):
-        return replace(budget, **{key: getattr(budget, key) - used for key, used in self.usage.items()})
-
-    def take(self, output, payload):
-        if output.name in self.tails:
-            candidate = {**payload, "config": {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}}
-            if self.used or candidate != self.inputs:
-                raise ValueError("Native math task or seed changed before replay")
-            self.used = True
-
-    def bind(self, runtime):
-        return runtime
-
-    def worker_transport(self, provider):
-        return provider
-
-    def verify_history(self, directory):
-        if not self.used or not self.tail.resumed:
-            raise ValueError("The original Claude Code turn was not resumed")
-        write_json(directory / "continued-claude-source.json", {**self.tail.receipt, "reused": self.tail.restored})

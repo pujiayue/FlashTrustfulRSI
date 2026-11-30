@@ -13,9 +13,55 @@ from trustrsi.core.plugins import Services
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi.runtime.process import NativeProcess
 from trustrsi.integrations.flashrsi.workbench import WorkBenchTools, WorkBenchEnvironment
+from trustrsi.integrations.flashrsi.workbench_claude import WorkBenchClaudeToolPrefix, _recover_calendar_call
+from trustrsi.integrations.flashrsi.workbench_source import _CALL_HINT_RUNTIME
 
 
 class ProcessAndToolTests(unittest.TestCase):
+    def test_replay_repairs_only_the_archived_read_only_calendar_tool_alias(self):
+        truncated_name = 'mcp__trustrsi_task__wb_15'
+        tool_name = truncated_name + '_search_events'
+        arguments = {'query': 'meeting', 'time_min': '', 'time_max': ''}
+        schema = {'properties': {key: {'type': 'string'} for key in arguments}}
+        tool = {'name': tool_name, 'input_schema': schema}
+        request = {'tools': [tool]}
+        call = {'type': 'tool_use', 'name': truncated_name, 'id': 'calendar-lookup', 'input': arguments}
+        reply = {'content': [call], 'stop_reason': 'tool_use'}
+        self.assertEqual(_recover_calendar_call(request, reply),
+                         {**reply, 'content': [{**call, 'name': tool_name}]})
+        self.assertEqual(reply['content'], [call])
+        invalid_cases = (
+            ({'tools': []}, reply),
+            ({'tools': [tool, {**tool, 'name': truncated_name}]}, reply),
+            (request, {**reply, 'content': [call, call]}),
+            (request, {**reply, 'content': [{**call, 'name': 'Bash'}]}),
+            (request, {**reply, 'content': [{**call, 'input': {**arguments, 'query': []}}]}),
+        )
+        for req, response in invalid_cases:
+            with self.subTest(request=req, response=response), self.assertRaisesRegex(ValueError, 'read-only'):
+                _recover_calendar_call(req, response)
+
+    def test_source_replay_accepts_only_the_known_workbench_runtime_transition(self):
+        invocation = Path('source-000001')
+        previous, current = _CALL_HINT_RUNTIME
+        original = {'implementation_sha256': previous, 'process_sha256': 'native-process'}
+        prefix = WorkBenchClaudeToolPrefix.__new__(WorkBenchClaudeToolPrefix)
+        prefix.inputs = {'environment': original, 'config': {'source_dir': 'original'}, 'prompt': 'task'}
+        prefix.tail = NS(receipt={})
+        prefix.tails = {invocation.name: prefix.tail}
+        prefix.used = False
+        payload = {**prefix.inputs, 'config': {'source_dir': 'disposable'},
+                   'environment': {**original, 'implementation_sha256': current}}
+        for different in ({'report_remaining_calls': True}, {'process_sha256': 'other-process'},
+                          {'implementation_sha256': 'unknown-code'}):
+            with self.subTest(different=different), self.assertRaisesRegex(ValueError, 'environment'):
+                prefix.take(invocation, {**payload, 'environment': {**payload['environment'], **different}})
+        prefix.take(invocation, payload)
+        self.assertEqual(prefix.tail.receipt['workbench_runtime_implementations'], [previous, current])
+        self.assertEqual(payload['environment']['implementation_sha256'], current)
+        with self.assertRaisesRegex(ValueError, 'already consumed'):
+            prefix.take(invocation, payload)
+
     def test_native_process_does_not_receive_model_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'process.py'

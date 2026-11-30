@@ -55,14 +55,19 @@ def _invocation(directory, *, calls, status):
     return paths, inputs, process, document
 
 
-def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compatible_runtime=()):
+def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compatible_runtime=(),
+                     environment_receipt=None):
     paths, inputs, _, document = _invocation(invocation, calls=calls, status="finished")
-    path = run / "environment-workbench" / (invocation.name[7:] + ".json")
+    path = environment_receipt or run / "environment-workbench" / (invocation.name[7:] + ".json")
     archived = _read(path)
     event = archived["event"]
     snapshot = inputs["snapshot_id"]
     initial = native_adapter.snapshots.load_verified(run / "trust/initial.json", snapshot_id=snapshot)
     expected_files = {key: sha256(file.content).hexdigest() for key, file in initial.files.items()}
+    materialized_key = (
+        "ftrsi_materialized_files" if recipe["harness"] == "claude_code"
+        else "trustrsi_materialized_files"
+    )
     _require(
         event["type"] == "WorkBenchVerifier"
         and event["task_id"] == task.task_id
@@ -71,7 +76,7 @@ def _regrade_episode(run, recipe, benchmark, task, invocation, calls, *, compati
         and event["data_checksum"] == task.metadata["data_checksum"]
         and archived["snapshot_id"] == event["snapshot_id"] == snapshot
         and archived["runtime"] == inputs["environment"]
-        and document["usage"]["trustrsi_materialized_files"] == expected_files
+        and document["usage"].get(materialized_key) == expected_files
         and not infrastructure_issues(document),
         "WorkBench grade does not match the archived task and snapshot",
     )
