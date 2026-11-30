@@ -6,9 +6,22 @@ from unittest.mock import Mock, patch
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
+from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usage
 
 
 class WebResearchTests(unittest.TestCase):
+    def test_offline_judge_usage_allows_only_missing_optional_null_counters(self):
+        usage = {"completion_tokens": 224, "prompt_tokens_details": {"cached_tokens": 640}}
+        archived = {**usage, "prompt_tokens_details": {
+            **usage["prompt_tokens_details"], "image_tokens": None, "text_tokens": None
+        }}
+        self.assertTrue(_same_judge_usage(archived, usage))
+        self.assertTrue(_same_judge_usage(usage, archived))
+        self.assertFalse(_same_judge_usage(archived, {**usage, "completion_tokens": 225}))
+        self.assertFalse(_same_judge_usage(archived, {**usage, "prompt_tokens_details": {
+            **archived["prompt_tokens_details"], "image_tokens": 1
+        }}))
+
     def test_public_reader_accepts_only_this_episodes_result_urls(self):
         task = SimpleNamespace(task_id="museum")
         tools = PublicSearchTools(task)

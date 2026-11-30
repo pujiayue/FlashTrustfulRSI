@@ -21,6 +21,22 @@ def _require(condition, message):
         raise ValueError(message)
 
 
+def _same_judge_usage(archived, replayed):
+    # SDK versions emit these optional prompt counters as null or omit them.
+    def normalize(usage):
+        if not isinstance(usage, dict):
+            return usage
+        details = usage.get("prompt_tokens_details")
+        if not isinstance(details, dict):
+            return usage
+        ignored = {"image_tokens", "text_tokens"}
+        return {**usage, "prompt_tokens_details": {
+            key: value for key, value in details.items() if key not in ignored or value is not None
+        }}
+
+    return normalize(archived) == normalize(replayed)
+
+
 def replay_judge(receipts, output_limit):
     replies = {name: (request, response) for name, request, response, *_ in receipts}
 
@@ -76,7 +92,8 @@ async def verify_web_episode(run, benchmark, tasks, judge, index, invocation, ar
         )
     count = used["judge"]
     _require(
-        (wide or count == 1) and not errors and row["usage"]["benchmark_judge"] == usage
+        (wide or count == 1) and not errors
+        and _same_judge_usage(row["usage"]["benchmark_judge"], usage)
         and event == {**checked, "judge_calls": count, "judge_model": "deepseek-flash",
                       "task_id": task.task_id, "task_checksum": task.metadata["task_checksum"],
                       "snapshot_id": snapshot},
