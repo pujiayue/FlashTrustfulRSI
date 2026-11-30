@@ -110,6 +110,11 @@ class ProviderReceiptTests(unittest.TestCase):
                 self.assertEqual([row[0] for row in prefix], ["one"])
                 with self.assertRaises(ValueError):
                     list(settled(run, "chat", endpoint, witnessed_rejection="two"))
+                both = ("two", "later-but-sorts-first")
+                complete = list(settled(run, "chat", endpoint, witnessed_rejection=both))
+                self.assertEqual([row[0] for row in complete], ["one"])
+                with self.assertRaisesRegex(ValueError, "exactly one"):
+                    list(settled(run, "chat", endpoint, witnessed_rejection=both, through_rejection=True))
                 db.execute("DELETE FROM calls WHERE call_id='later-but-sorts-first'")
                 db.commit()
                 for unrelated in (None, "one"):

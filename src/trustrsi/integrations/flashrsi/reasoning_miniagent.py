@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
@@ -100,6 +101,8 @@ class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
             raise ValueError("Incomplete native GEPA prefix")
         for name, requests in targets.items():
             self.pending[name] = self._verify_source(name, requests)
+        self.later_sources, self.later_workers = self._conditional_suffix(ledger_dir, call)
+        self.reused_later_sources, self.reused_later_workers = set(), set()
         self.tail = _TruncatedAnswer(call, rejection[1], self.interrupted_input["config"]["max_turns"])
         self.tails = {self.invocation: self.tail}
         ledger = ledger_status(ledger_dir)
@@ -124,6 +127,25 @@ class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
             raise ValueError("Archived MiniAgent rollout differs from its official final reply")
         return {file: digest(invocation / file) for file in names}
 
+    def _conditional_suffix(self, ledger_dir, first):
+        second = "source-000010-0002"
+        rejection = verified_invalid_chat_reply(ledger_dir / "deepseek-debug.sqlite3", second)
+        if (rejection is None or rejection[0] != "ValueError: Empty or truncated completion"
+                or rejection[2]["finish_reason"] != "length"):
+            raise ValueError("The later GEPA rejection does not match its original truncation")
+        candidates = {f"source-{i:06d}" for i in (8, 9, 11)}
+        targets, workers = defaultdict(list), {}
+        for name, request, response, *_ in settled(self.source, "chat", _ENDPOINT,
+                                                   witnessed_rejection=(first, second)):
+            invocation = name.rsplit("-", 1)[0]
+            if invocation in candidates:
+                targets[invocation].append((name, response))
+            elif name in ("text-worker-00000004", "text-worker-00000005"):
+                workers[name] = request, response
+        if set(targets) != candidates or len(workers) != 2:
+            raise ValueError("Missing conditional GEPA suffix receipts")
+        return {name: self._verify_source(name, rows) for name, rows in targets.items()}, workers
+
     @staticmethod
     def bind(runtime):
         return runtime
@@ -134,12 +156,36 @@ class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
             config = {**payload["config"], "source_dir": expected["config"]["source_dir"]}
             if self.pending or self.workers or {**payload, "config": config} != expected:
                 raise ValueError("The first missing GEPA rollout changed task, snapshot, or prior history")
+        if self.tail.dispatched and (files := self.later_sources.get(output.name)):
+            original = self.source / "invocations" / output.name / "input.json"
+            if digest(original) != files["input.json"]:
+                raise ValueError("Archived later GEPA invocation changed")
+            expected = _read(original)
+            config = {**payload["config"], "source_dir": expected["config"]["source_dir"]}
+            if {**payload, "config": config} == expected:
+                self.pending[output.name] = files
+                self.reused_later_sources.add(output.name)
         return super().take(output, payload)
 
     def worker_transport(self, provider):
-        return text_worker_transport(provider, self.workers, self.worker_ids)
+        def continued(protocol, body, request_id=None):
+            if request_id in self.reused_later_workers:
+                raise ValueError("Duplicate GEPA worker receipt")
+            if self.tail.dispatched and protocol == "chat" and request_id in self.later_workers:
+                request, response = self.later_workers[request_id]
+                if {"stream": False, "thinking": {"type": "disabled"}, **body} == request:
+                    self.reused_later_workers.add(request_id)
+                    return response
+            return provider.invoke(protocol, body, request_id=request_id)
+
+        fallback = SimpleNamespace(budget=provider.budget, invoke=continued)
+        return text_worker_transport(fallback, self.workers, self.worker_ids)
 
     def verify_history(self, directory):
         if self.workers or not self.tail.dispatched:
             raise ValueError("The native GEPA continuation left its interruption unresolved")
         super().verify_history(directory)
+        write_json(directory / "continued-conditional-reuse.json", {
+            "source": str(self.source), "matching_rollouts": sorted(self.reused_later_sources),
+            "matching_workers": sorted(self.reused_later_workers),
+        })

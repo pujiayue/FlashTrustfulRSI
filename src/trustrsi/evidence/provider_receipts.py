@@ -36,8 +36,10 @@ def official_provider_counts(run):
 def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_state='invalid_response',
             through_rejection=False):
     """Yield original ordered requests and responses after checking provider identity and settlement."""
-    if through_rejection and not witnessed_rejection:
-        raise ValueError('A replay prefix needs its original rejection boundary')
+    rejections = ({witnessed_rejection} if isinstance(witnessed_rejection, str) and witnessed_rejection
+                  else set(witnessed_rejection or ()))
+    if through_rejection and len(rejections) != 1:
+        raise ValueError('An ordered replay prefix needs exactly one original rejection boundary')
     path = run/('provider-'+transport)/'deepseek-debug.sqlite3'
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
@@ -48,14 +50,13 @@ def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_stat
         parameters = ()
         if through_rejection:
             query += ' where rowid <= (select rowid from calls where call_id=?)'
-            parameters = (witnessed_rejection,)
+            parameters = tuple(rejections)
         rows = db.execute(query + ' order by call_id', parameters)
-        found_rejection = False
         for name, state, checksum, question, answer, input_tokens, output_tokens in rows:
             if sha256((endpoint+'\0'+question).encode()).hexdigest() != checksum:
                 raise ValueError('Unsettled or changed original provider call')
-            if name == witnessed_rejection and state == rejected_state and state in ('invalid_response', 'http_error'):
-                found_rejection = True
+            if name in rejections and state == rejected_state and state in ('invalid_response', 'http_error'):
+                rejections.remove(name)
                 continue
             if state != 'success':
                 raise ValueError('Unsettled or changed original provider call')
@@ -63,7 +64,7 @@ def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_stat
             if request['model'] != 'deepseek-flash' or response['model'] != request['model'] or min(input_tokens,output_tokens)<0:
                 raise ValueError('Missing original model or usage')
             yield name, request, response, input_tokens, output_tokens, checksum
-        if witnessed_rejection and not found_rejection:
+        if rejections:
             raise ValueError('Expected the archived provider rejection')
 
 
