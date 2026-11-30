@@ -24,6 +24,12 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def _supports_native_recovery(spec):
+    return spec["source"]["name"] == "tau2" and (
+        spec["harness"] == "opencode" or (spec["harness"], spec["algorithm"]["name"]) == ("pi", "meta_harness")
+    )
+
+
 class _ArchivedJudge(_RecordedRole):
     def __init__(self, rows, budget, failed_call, criterion):
         super().__init__(rows, budget)
@@ -62,7 +68,7 @@ async def main(source, output):
     spec = read(source / "manifest.json")
     audit, = spec["audits"]
     assert (
-        spec["harness"] == "opencode" and spec["source"]["name"] == "tau2"
+        _supports_native_recovery(spec)
         and spec["scope"] == "development_only" and not spec["runs_formal_eval"]
         and spec["upstream_commit"] == native_adapter.version(require_supported=True).commit
     )
@@ -131,7 +137,7 @@ async def main(source, output):
             {key: value for key, value in doc.items() if key != "task"}, task=None,
         )
 
-    agent = SimpleNamespace(name="opencode", snapshot=SimpleNamespace(id=snapshot), run=run_turn)
+    agent = SimpleNamespace(name=spec["harness"], snapshot=SimpleNamespace(id=snapshot), run=run_turn)
     records = []
     for task in tasks:
         trajectory = await service.run(agent, task, host_simulator=roles["simulator"], host_judge=judge)
@@ -157,7 +163,7 @@ async def main(source, output):
 
 def recover_initial_audit(source, manifest):
     """Verify archived turns before caching the incomplete initial audit."""
-    if manifest["source"]["name"] != "tau2" or manifest["harness"] != "opencode":
+    if not _supports_native_recovery(manifest):
         raise ValueError("Unsupported Retail audit recovery")
     audit, = manifest["audits"]
     benchmark = create_benchmark(audit["benchmark"])

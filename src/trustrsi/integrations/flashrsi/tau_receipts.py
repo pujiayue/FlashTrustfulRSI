@@ -89,7 +89,7 @@ def reconcile_tau_audit(run):
                          or bool(manifest.get('resume_from', {}).get('reconciled_index'))))
     first_banking_arm = (benchmark == 'tau3_banking'
                          and (manifest['algorithm']['name'], manifest['harness']) in {
-                             ('gepa', 'opencode'), ('ahe', 'hermes'),
+                             ('gepa', 'opencode'), ('ahe', 'hermes'), ('darwinx', 'pi'),
                          }
                          and manifest['scope'] == 'development_only' and not manifest['formal_data_used']
                          and not (run / 'trust' / f"{audit['name']}-initial.json").exists())
