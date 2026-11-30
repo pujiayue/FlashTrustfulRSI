@@ -318,6 +318,8 @@ async def execute(args):
                     audit_tail = None
                 target_tail = (first_call or getattr(environment_prefix, "partial_target", None)
                                if role == "source" else audit_tail)
+                if prepare_config := getattr(audit_tail, "prepare_target_config", None):
+                    config = prepare_config(config)
                 replay = prefix if role == 'source' and environment_prefix is None else None
                 finance_prefix = resume_plan.get('finance_audit_prefix') if resume_plan else None
                 if finance_prefix and role == finance_prefix.role:

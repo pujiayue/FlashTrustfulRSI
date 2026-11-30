@@ -687,6 +687,45 @@ class SpreadsheetAuditTail:
         return chat
 
 
+class SpreadsheetPiCompletionTail(SpreadsheetAuditTail):
+    """Allow one answer after replaying all settled Pi workbook turns."""
+
+    def __init__(self, files, role, rows):
+        super().__init__("pi", files, role, rows)
+        self.original_turn_limit = len(rows)
+        self.expected = f"{self.invocation}-{self.original_turn_limit + 1:04d}"
+        self.completed = False
+
+    @property
+    def used(self):
+        return super().used and self.completed
+
+    def prepare_target_config(self, config):
+        if config["max_turns"] != self.original_turn_limit:
+            raise ValueError("The Pi workbook turn limit differs from the original audit")
+        return {**config, "max_turns": self.original_turn_limit + 1}
+
+    def bind(self, out, payload, invoke):
+        config = payload["config"]
+        if config["max_turns"] != self.original_turn_limit + 1:
+            raise ValueError("Expected exactly one extra turn for workbook submission")
+        original = {**payload, "config": {**config, "max_turns": self.original_turn_limit}}
+
+        def finalize(protocol, body, request_id):
+            if protocol != "chat" or request_id != self.expected or self.completed:
+                raise ValueError("Unexpected generation after the sealed workbook turn limit")
+            instruction = {"role": "user", "content":
+                           "The workbook is already edited. Submit it now and give a concise final answer. "
+                           "Do not call any more tools."}
+            reply = invoke(protocol, {**body, "messages": [*body["messages"], instruction],
+                                      "tool_choice": "none"}, request_id=request_id)
+            self.completed = True
+            self.proof["finalization_call"] = request_id
+            return reply
+
+        return super().bind(out, original, finalize)
+
+
 def reconcile_spreadsheet_audit(run):
     """Return sealed completed arms and the next arm interrupted by a checked limit."""
     from trustrsi.core.types import AuditSchedule
@@ -701,10 +740,11 @@ def reconcile_spreadsheet_audit(run):
     (config,) = manifest["environments"]
     state = _read(run / "status.json")
     profile = manifest["algorithm"]["name"], manifest["harness"]
+    turn_limit = profile == ("skillopt", "pi")
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
             or profile not in {
                 ("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("gepa", "openclaw"),
-                ("evoprompt", "hermes"), ("evoprompt", "opencode"), ("opro", "hermes"),
+                ("evoprompt", "hermes"), ("evoprompt", "opencode"), ("opro", "hermes"), ("skillopt", "pi"),
             }
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or state["status"] != "failed"
@@ -736,7 +776,7 @@ def reconcile_spreadsheet_audit(run):
                                  rejected_state="http_error"))
     else:
         all_calls = tuple(settled(run, "chat", _CHAT))
-    if interruption is None and len(all_calls) != manifest["budget"]["requests"]:
+    if interruption is None and not turn_limit and len(all_calls) != manifest["budget"]["requests"]:
         raise ValueError("Original Spreadsheet run did not reach its request limit")
     benchmark = create_benchmark(audit["benchmark"])
     verifier = spreadsheet_witnesses(run, benchmark, config)
@@ -764,7 +804,7 @@ def reconcile_spreadsheet_audit(run):
     _, _, snapshot, stem = roles[len(completed)]
     files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
     count = process["inference_calls"]
-    tail = _matching_calls(all_calls, files[0].parent.name, count - 1)
+    tail = _matching_calls(all_calls, files[0].parent.name, count if turn_limit else count - 1)
     if interruption is not None and rejected["call_id"] != f"{files[0].parent.name}-{count:04d}":
         raise ValueError("The concurrency rejection does not belong to the next missing workbook arm")
     (failed_episode,) = (
@@ -773,14 +813,24 @@ def reconcile_spreadsheet_audit(run):
     )
     failure_path, failure = failed_episode
     error_type = "TransportError" if interruption is not None else "BudgetExceeded"
-    if (doc["status"] != "error" or process["wire_errors"] != [{"error_type": error_type, "calls": count}]
+    wire_errors = [] if turn_limit else [{"error_type": error_type, "calls": count}]
+    if (doc["status"] != "error" or process["wire_errors"] != wire_errors
             or inputs["environment"]["task_id"] != task or failure["phase"] != "harness"
             or failure["submission"] is not None
             or failure["task_checksum"] != inputs["environment"]["task_checksum"]
             or failure["task_checksum"] != native_task.metadata["task_checksum"]):
         raise ValueError("Spreadsheet continuation differs from the witnessed tool episode")
-    verify_workbook_observations(Path(native_task.env) / "environment/input.xlsx", failure["tools"])
-    tail = SpreadsheetAuditTail(manifest["harness"], files, stem, tail)
+    edited = verify_workbook_observations(Path(native_task.env) / "environment/input.xlsx", failure["tools"])
+    if turn_limit:
+        if (state["error"] != "Native trajectory failed: Pi reached max_turns"
+                or doc["error_message"] != "Pi reached max_turns"
+                or count != manifest["target"]["max_turns"] or count != inputs["config"]["max_turns"]
+                or not edited or stem != f"{name}-selected"
+                or len(completed) != 2 or manifest["formal_data_used"]):
+            raise ValueError("Expected the Pi workbook already edited at its native turn limit")
+        tail = SpreadsheetPiCompletionTail(files, stem, tail)
+    else:
+        tail = SpreadsheetAuditTail(manifest["harness"], files, stem, tail)
     return {
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "spreadsheet-budget",
         "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,

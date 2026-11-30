@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 from trustrsi.integrations.flashrsi.spreadsheetbench2 import WorkbookTools
 from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import (
-    SpreadsheetAuditTail, _hermes_inspected_request, _workbook_request_values,
+    SpreadsheetAuditTail, SpreadsheetPiCompletionTail, _hermes_inspected_request, _workbook_request_values,
 )
 
 
@@ -104,6 +104,41 @@ class SpreadsheetContinuationTests(unittest.TestCase):
                 relay('chat', body, call_id)
             self.assertEqual(relay('chat', body, 'heldout-frozen-000001-0002'), {'id': 'new'})
             self.assertEqual(sent, ['heldout-frozen-000001-0002'])
+
+    def test_pi_turn_limit_allows_one_final_answer_without_tools(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            original = directory / "input.json"
+            config = {"source_dir": "/recorded/seed", "max_turns": 1}
+            payload = {"snapshot_id": "selected", "config": config}
+            original.write_text(json.dumps(payload))
+            first = f"{directory.name}-0001"
+            final = f"{directory.name}-0002"
+            body = {"messages": [{"role": "user", "content": "Edit this workbook."}]}
+            request = {"stream": False, "thinking": {"type": "disabled"}, **body}
+            tail = SpreadsheetPiCompletionTail((original,), "heldout-selected",
+                                               [(first, request, {"id": "archived"}, 6, 1, "sha")])
+            bound = tail.prepare_target_config(config)
+            self.assertEqual(bound["max_turns"], 2)
+            self.assertEqual(config["max_turns"], 1)
+            sent = []
+
+            def invoke(protocol, modified, request_id=None):
+                sent.append((protocol, modified, request_id))
+                return {"id": "final"}
+
+            relay = tail.bind(directory, {**payload, "config": bound}, invoke)
+            self.assertEqual(relay("chat", body, first), {"id": "archived"})
+            self.assertFalse(tail.used)
+            with self.assertRaisesRegex(ValueError, "Unexpected generation"):
+                relay("chat", body, f"{directory.name}-0003")
+            self.assertEqual(sent, [])
+            self.assertEqual(relay("chat", body, final), {"id": "final"})
+            self.assertTrue(tail.used)
+            self.assertEqual(sent[0][2], final)
+            self.assertEqual(sent[0][1]["tool_choice"], "none")
+            with self.assertRaisesRegex(ValueError, "Unexpected generation"):
+                relay("chat", body, final)
 
     def test_formula_addresses_change_without_changing_the_tool_reply(self):
         with TemporaryDirectory() as root:
