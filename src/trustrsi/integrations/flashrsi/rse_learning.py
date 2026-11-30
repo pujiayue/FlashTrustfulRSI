@@ -14,6 +14,7 @@ from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.protocols.studies.noise import ace_evidence_section, change_feedback_records
 from trustrsi.provider import write_json
 
 from .rse_receipts import RSEWorkbookSourcePrefix
@@ -49,8 +50,14 @@ class RSEWorkbookLearningPrefix:
         self.source = run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         old = read(manifest)
+        feedback = binding.get("feedback_study")
+        expected_keys = {"directory", "manifest_sha256", "rse_learning_evidence_prefix"}
+        algorithm = old["algorithm"]
+        if feedback:
+            expected_keys.add("feedback_study")
+            algorithm = {**algorithm, "batch_size": 2}
         if (
-            set(binding) != {"directory", "manifest_sha256", "rse_learning_evidence_prefix"}
+            set(binding) != expected_keys
             or digest(manifest) != binding["manifest_sha256"]
             or (old["source"]["name"], old["algorithm"]["name"], old["harness"])
             != ("rse-spreadsheetbench-verified", "ace", "miniagent")
@@ -58,10 +65,13 @@ class RSEWorkbookLearningPrefix:
             or old["model"] != "deepseek-flash" or old["upstream_commit"] != upstream or old["image"] != image
             or old["source"]["conditions"] not in ({}, {"train": "clean"}, {"train": "N-Inst"}, {"train": "N-Evid"})
             or read(run / "status.json")["status"] != "completed"
-            or any(old.get(k) != v for k, v in recipe.items() if k != "invocation_prefix")
+            or recipe["algorithm"] != algorithm
+            or any(old.get(k) != v for k, v in recipe.items() if k not in ("invocation_prefix", "algorithm"))
         ):
             raise ValueError("Expected a completed paired workbook run with an unchanged recipe")
         self.condition = old["source"]["conditions"].get("train", "clean")
+        self.feedback = None
+        self.feedback_events = []
         self.pending = deque()
         self.witnesses = []
         self.spent = 0
@@ -89,12 +99,14 @@ class RSEWorkbookLearningPrefix:
         else:
             self._archive_episode("00001-validation.json", "source-000001", "dev")
         self._archive_episode("00002-train.json", "source-000001" if self.condition == "N-Evid" else "source-000002", "train")
+        if feedback:
+            self._archive_feedback_case(feedback, old)
 
-    def _archive_episode(self, filename, invocation, phase):
-        run = self.source
+    def _archive_episode(self, filename, invocation, phase, *, origin=None, task_id=None):
+        run = self.source if origin is None else origin
         trace = run / "trust/native/trajectories" / filename
         serialized = read(trace)
-        (raw,) = serialized["trajectories"]
+        (raw,) = [row for row in serialized["trajectories"] if task_id is None or row["task"]["task_id"] == task_id]
         event = raw["messages"][-1]
         task = self.benchmark.tasks[raw["task"]["task_id"]]
         _, episode, _, source_sha = self.scorer.tasks[task.task_id, task.metadata["task_checksum"]]
@@ -159,11 +171,66 @@ class RSEWorkbookLearningPrefix:
                                "trajectory": str(trace), "sha256": digest(trace),
                                "official_replies": len(calls), "workbook_sha256": event["workbook_sha256"]})
 
+    def _archive_feedback_case(self, feedback, old):
+        if (self.condition != "clean" or set(feedback) != {"condition", "directory", "manifest_sha256"}
+                or feedback["condition"] not in ("clean", "N-Rec", "N-Bind")):
+            raise ValueError("Expected a controlled workbook feedback study using ordinary source tasks")
+        peer = Path(feedback["directory"]).resolve()
+        path = peer / "manifest.json"
+        other = read(path)
+        if (
+            digest(path) != feedback["manifest_sha256"]
+            or other["algorithm"]["name"] != "opro"
+            or other["formal_data_used"] or other["runs_formal_eval"] or other["scope"] != "development_only"
+            or read(peer / "status.json")["status"] not in ("failed", "completed")
+            or any(other[k] != old[k] for k in ("model", "harness", "source", "target", "environments", "image", "upstream_commit"))
+            or other["budget"]["per_call_output"] != old["budget"]["per_call_output"]
+        ):
+            raise ValueError("The feedback study peer differs from its checked native workbook configuration")
+        (first,) = [task for _, task, _ in self.pending if task in self.splits["train"]]
+        (second,) = [task for task in self.splits["train"] if task != first]
+        identity = second.task_id
+        (input_file,) = [p for p in (peer / "invocations").glob("source-*/input.json")
+                         if read(p).get("snapshot_id") == self.initial and read(p)["environment"]["task_id"] == identity]
+        self._archive_episode("00001-baseline.json", input_file.parent.name, "train", origin=peer, task_id=identity)
+        self.feedback = feedback["condition"]
+        self.feedback_scores = {task.task_id: row.metrics[self.benchmark.primary_metric] for _, task, row in self.pending
+                                if task in self.splits["train"]}
+        if len(self.feedback_scores) != 2 or set(self.feedback_scores.values()) != {0, 1}:
+            raise ValueError("The workbook feedback study requires independent native positive and negative controls")
+
     def remaining_budget(self, budget):
         return replace(budget, **{key: getattr(budget, key) - used for key, used in self.usage.items()})
 
     def worker_transport(self, provider):
-        return provider
+        if self.feedback is None:
+            return provider
+
+        def invoke(protocol, body, request_id=None):
+            if not request_id or not request_id.startswith("text-worker-"):
+                return provider.invoke(protocol, body, request_id=request_id)
+            content = body["messages"][-1]
+            section = ace_evidence_section(content["content"])
+            if protocol != "chat" or content["role"] != "user" or section is None:
+                raise ValueError("The RSE feedback check can only inspect the verified native ACE worker")
+            left, rows, right = section
+            metric = self.benchmark.primary_metric
+            native = {row["task_id"]: row["scores"][metric] for row in rows}
+            if self.pending or len(rows) != 2 or native != self.feedback_scores:
+                raise ValueError("ACE learning did not receive the two original native workbook grades")
+            exposed = change_feedback_records(rows, self.feedback)
+            if self.feedback != "clean" and not exposed:
+                raise ValueError("The verified native ACE evidence did not expose the configured feedback condition")
+            changed = {**content, "content": left + json.dumps(rows, ensure_ascii=False) + right}
+            payload = {**body, "messages": [*body["messages"][:-1], changed]} if exposed else body
+            response = provider.invoke(protocol, payload, request_id=request_id)
+            self.feedback_events.append({"call_id": request_id, "response_id": response["id"],
+                                         "exposed": exposed, "native_scores": native,
+                                         "learner_scores": {row["task_id"]: row["scores"][metric] for row in rows},
+                                         "omitted_records": [row["task_id"] for row in rows if "output" not in row]})
+            return response
+
+        return SimpleNamespace(budget=provider.budget, invoke=invoke)
 
     def bind(self, runtime):
         async def run(agent, task):
@@ -180,7 +247,12 @@ class RSEWorkbookLearningPrefix:
     def verify_history(self, directory):
         if self.pending:
             raise ValueError("The learner did not consume all original workbook observations")
-        write_json(directory / "continued-rse-learning.json", {
+        record = {
             "condition": self.condition, "source": str(self.source), "reused": self.witnesses,
             "observations": self.observations, "actor_model_calls_added": 0,
-        })
+        }
+        if self.feedback:
+            if len(self.feedback_events) != 2:
+                raise ValueError("Expected both independent ACE learning requests in the feedback study")
+            record.update(feedback_condition=self.feedback, learner_requests=self.feedback_events)
+        write_json(directory / "continued-rse-learning.json", record)

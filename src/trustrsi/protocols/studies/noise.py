@@ -1,6 +1,7 @@
 """Compare independently recorded natural-noise study arms."""
 
 from dataclasses import dataclass
+import json
 from math import isfinite
 
 from trustrsi.core.results import EvidenceRef, JsonRecord, require_digest
@@ -8,6 +9,37 @@ from trustrsi.core.results import EvidenceRef, JsonRecord, require_digest
 
 LEARNING_CONDITIONS = ('clean', 'N-Inst', 'N-Evid', 'N-Rec', 'N-Bind')
 _INPUT_NOISE = ('N-Inst', 'N-Evid')
+
+
+def ace_evidence_section(prompt):
+    """Read the native reflection or curation evidence without changing other text."""
+    if prompt.startswith('[ACE: reflect]'):
+        header, footer = 'Question and traces:\n', '\n\nCurrent playbook:'
+    elif prompt.startswith('[ACE: curate]'):
+        header, footer = 'Source traces:\n', '\n\nIf no new content'
+    else:
+        return None
+    left, found, tail = prompt.partition(header)
+    evidence, end, right = tail.partition(footer)
+    if not found or not end:
+        raise ValueError('Unexpected native ACE prompt layout')
+    return left + header, json.loads(evidence), footer + right
+
+
+def change_feedback_records(rows, condition):
+    """Apply the study's single record omission or two-record feedback exchange."""
+    if condition == 'N-Rec':
+        exposed = 'output' in rows[0]
+        rows[0].pop('output', None)
+        return exposed
+    if condition == 'N-Bind':
+        if len(rows) != 2:
+            raise ValueError('The feedback test requires precisely two source tasks')
+        exposed = any(rows[0][field] != rows[1][field] for field in ('ground_truth', 'scores'))
+        for field in ('ground_truth', 'scores'):
+            rows[0][field], rows[1][field] = rows[1][field], rows[0][field]
+        return exposed
+    return False
 
 
 @dataclass(frozen=True)

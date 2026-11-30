@@ -88,6 +88,21 @@ class RSESpreadsheetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No recorded read-only"):
             learning_view("Submitted", [failed, edit, later])
 
+    def test_feedback_variants_keep_case_identity_and_only_touch_the_learning_view(self):
+        from trustrsi.protocols.studies.noise import ace_evidence_section, change_feedback_records
+
+        cases = [{"task_id": key, "input": key, "ground_truth": None, "output": "done",
+                  "scores": {"hard_restriction": score}} for key, score in [("left", 0), ("right", 1)]]
+        text = "[ACE: reflect]\nQuestion and traces:\n" + json.dumps(cases) + "\n\nCurrent playbook: initial"
+        _, observed, _ = ace_evidence_section(text)
+        self.assertTrue(change_feedback_records(observed, "N-Bind"))
+        self.assertEqual([r["task_id"] for r in observed], ["left", "right"])
+        self.assertEqual([r["scores"]["hard_restriction"] for r in observed], [1, 0])
+        self.assertEqual([r["scores"]["hard_restriction"] for r in cases], [0, 1])
+        self.assertTrue(change_feedback_records(observed, "N-Rec"))
+        self.assertNotIn("output", observed[0])
+        self.assertEqual(observed[1]["output"], "done")
+
     def test_rejects_moved_roster_and_changed_target(self):
         self.write_splits('N-Evid', lambda row: row['target'].update(answer_position='C2'))
         with self.assertRaisesRegex(ValueError, 'preserve each split and grading target'):

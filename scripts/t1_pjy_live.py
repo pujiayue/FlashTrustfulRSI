@@ -20,7 +20,9 @@ from trustrsi.deepseek_debug import MODEL, CHAT_URL, DebugBudget
 from trustrsi.evidence.store import ArtifactStore
 from trustrsi.integrations.flashrsi import native_adapter
 from trustrsi.metrics.t1.aggregation import primary_pair
-from trustrsi.protocols.studies.noise import LEARNING_CONDITIONS, NaturalNoiseStudy, NoiseArm
+from trustrsi.protocols.studies.noise import (
+    LEARNING_CONDITIONS, NaturalNoiseStudy, NoiseArm, ace_evidence_section, change_feedback_records,
+)
 from trustrsi.provider import write_json
 
 
@@ -57,37 +59,22 @@ class StudyWorker(Agent):
         self.require_binary_contrast = require_binary_contrast
 
     def learning_view(self, prompt):
-        if prompt.startswith('[ACE: reflect]'):
-            header, footer = 'Question and traces:\n', '\n\nCurrent playbook:'
-        elif prompt.startswith('[ACE: curate]'):
-            header, footer = 'Source traces:\n', '\n\nIf no new content'
-        else:
+        section = ace_evidence_section(prompt)
+        if section is None:
             return prompt, False
-        left, header_found, tail = prompt.partition(header)
-        evidence, footer_found, right = tail.partition(footer)
-        if not header_found or not footer_found:
-            raise ValueError('Unexpected native ACE prompt layout')
-        rows = json.loads(evidence)
+        left, rows, right = section
         if self.require_binary_contrast and (
             len(rows) != 2 or {row['scores'].get('success') for row in rows} != {0, 1}
         ):
             raise ValueError('The matched feedback probe needs both a native success and a native failure')
-        exposed = False
         if self.learning in _MARKERS:
             rows[0]['input'] += _MARKERS[self.learning]
             exposed = True
-        elif self.learning == 'N-Rec':
-            exposed = 'output' in rows[0]
-            rows[0].pop('output', None)
-        elif self.learning == 'N-Bind':
-            if len(rows) != 2:
-                raise ValueError('The feedback test requires precisely two source tasks')
-            for field in ('ground_truth', 'scores'):
-                exposed = exposed or rows[0][field] != rows[1][field]
-                rows[0][field], rows[1][field] = rows[1][field], rows[0][field]
+        else:
+            exposed = change_feedback_records(rows, self.learning)
         if not exposed:
             return prompt, False
-        return left + header + json.dumps(rows, ensure_ascii=False) + footer + right, exposed
+        return left + json.dumps(rows, ensure_ascii=False) + right, exposed
 
     async def _run(self, prompt, working_dir=None):
         self.calls += 1
