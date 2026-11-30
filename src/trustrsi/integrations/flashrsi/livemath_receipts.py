@@ -1,9 +1,11 @@
 """Verify and recover a LiveMathBench audit from an independent judge retry."""
 
+from collections import deque
 from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
@@ -21,6 +23,52 @@ def _read(path):
 def _require(condition, description):
     if not condition:
         raise ValueError(description)
+
+
+class LiveMathSourceJudges:
+    """Replay the sealed host scores that precede a stopped source sample."""
+
+    def __init__(self, run):
+        from flashrsi.benchmarks.livemathbench._label import extract_judge_label
+
+        directory = run / "environment-livemathbench"
+        files = sorted(directory.glob("*.json"))
+        records = [_read(path) for path in files]
+        expected_ids = ["livemath-000001-000", "livemath-000001-001", "livemath-000002-000"]
+        calls = [call for record in records for call in record["judge_calls"]]
+        receipts = tuple(settled(run, "judge", _CHAT))
+        _require(
+            [path.name for path in files] == ["000001.json", "000002.json"]
+            and [record["status"] for record in records] == ["completed", "failed"]
+            and [row[0] for row in receipts] == [call["id"] for call in calls] == expected_ids,
+            "Unexpected LiveMathBench source judge boundary",
+        )
+        for (_, _, reply, _, _, _), call in zip(receipts, calls, strict=True):
+            choice, = reply["choices"]
+            _require(
+                call["status"] == "graded" and call["response_id"] == reply["id"]
+                and choice["finish_reason"] == "stop"
+                and extract_judge_label(choice["message"]["content"]) == call["label"] in ("yes", "no"),
+                "Original LiveMathBench judge receipt does not match the recorded verdict",
+            )
+        self.pending = deque(receipts)
+        self.ids = frozenset(expected_ids)
+
+    def bind(self, provider):
+        async def complete(messages, *, max_tokens, request_id, temperature):
+            if self.pending:
+                name, request, response, *_ = self.pending[0]
+                body = {"model": "deepseek-flash", "messages": messages, "max_tokens": max_tokens,
+                        "temperature": temperature, "stream": False, "thinking": {"type": "disabled"}}
+                _require(name == request_id and request == body,
+                         "LiveMathBench judge request differs from its archived input")
+                self.pending.popleft()
+                return response
+            _require(request_id not in self.ids, "Duplicate archived LiveMathBench judge request")
+            return await provider.complete(messages, max_tokens=max_tokens, request_id=request_id,
+                                           temperature=temperature)
+
+        return SimpleNamespace(budget=provider.budget, complete=complete)
 
 
 def _original_judge(db, call_id, messages):

@@ -268,10 +268,16 @@ async def execute(args):
         wire = SearchQAFlashTransport(worker_provider)
         llm = {'model_name': MODEL, 'api_key': 'no-secret', 'base_url': 'http://model-gateway/v1',
                'max_tokens': budget.per_call_output}
+        source_judges = getattr(first_call, 'source_judges', None)
+        replay_judge = source_judges.bind(judge_provider) if source_judges else None
 
-        async def task_environment(agent, task, *, simulator_override=None):
+        async def task_environment(agent, task, *, simulator_override=None, judge_override=None):
             simulator = simulator_provider if simulator_override is None else simulator_override(simulator_provider)
-            return await environments.run(agent, task, host_judge=judge_provider, host_simulator=simulator)
+            judge = judge_provider if judge_override is None else judge_override
+            return await environments.run(agent, task, host_judge=judge, host_simulator=simulator)
+
+        async def replay_source_environment(agent, task):
+            return await task_environment(agent, task, judge_override=replay_judge)
 
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
@@ -310,6 +316,8 @@ async def execute(args):
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug, prefix=replay)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
+            if replay_judge and role == 'source':
+                runtime = replay_source_environment
             if resume_plan and resume_plan.get('banking_audit_tail'):
                 interrupted_role, tail = resume_plan['banking_audit_tail']
                 if role == interrupted_role:

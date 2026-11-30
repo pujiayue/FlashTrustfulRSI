@@ -5,18 +5,55 @@ import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from trustrsi.evidence.editor_tail import rebase_single_snapshot_history, relocate
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.worker_reply import _prefaced_json_review, _trailing_review_comma
+from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _last_tool_messages
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
 from trustrsi.provider import write_json
+
+
+class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_archived_scores_must_match_the_same_judge_requests(self):
+        try:
+            from flashrsi.benchmarks.livemathbench import _label  # noqa: F401
+        except ImportError:
+            self.skipTest("FlashRSI not installed")
+        names = ("livemath-000001-000", "livemath-000001-001", "livemath-000002-000")
+        messages = [{"role": "user", "content": "Frozen grading input"}]
+        body = {"model": "deepseek-flash", "messages": messages, "max_tokens": 8,
+                "temperature": 0, "stream": False, "thinking": {"type": "disabled"}}
+        reply = {"id": "original", "choices": [{"finish_reason": "stop",
+                 "message": {"content": r"\boxed{yes}"}}]}
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            directory = run / "environment-livemathbench"
+            directory.mkdir()
+            rows = [{"id": name, "status": "graded", "response_id": reply["id"], "label": "yes"}
+                    for name in names]
+            write_json(directory / "000001.json", {"status": "completed", "judge_calls": rows[:2]})
+            write_json(directory / "000002.json", {"status": "failed", "judge_calls": rows[2:]})
+            archived = [(name, body, reply, 1, 1, "sealed") for name in names]
+            with patch("trustrsi.integrations.flashrsi.livemath_receipts.settled", return_value=archived):
+                replay = LiveMathSourceJudges(run)
+        send = AsyncMock(return_value={"id": "new"})
+        bound = replay.bind(SimpleNamespace(budget=object(), complete=send))
+        with self.assertRaisesRegex(ValueError, "archived input"):
+            await bound.complete(messages, max_tokens=9, request_id=names[0], temperature=0)
+        for name in names:
+            self.assertEqual(await bound.complete(messages, max_tokens=8, request_id=name, temperature=0), reply)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            await bound.complete(messages, max_tokens=8, request_id=names[0], temperature=0)
+        send.assert_not_awaited()
+        self.assertEqual(await bound.complete(messages, max_tokens=8, request_id="new", temperature=0), {"id": "new"})
 
 
 class InvocationPrefixTests(unittest.TestCase):

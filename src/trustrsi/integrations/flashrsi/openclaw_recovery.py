@@ -19,6 +19,8 @@ _PROMPTS = {
     "evoagentbench-reasoning-subset": "Use the mathematical work already recorded. Give the final "
                                       "answer in the format requested by the problem and stop using tools.",
     "aime": r"Return the final integer in the required \boxed{...} format. Finish without using tools.",
+    "livemathbench": "Give the mathematical answer in the format requested by the original problem. "
+                     "Finish without using tools.",
 }
 _COMBINATIONS = {
     ("officeqa_pro", "evo_harness"): 48,
@@ -27,6 +29,7 @@ _COMBINATIONS = {
     ("evoagentbench-reasoning-subset", "adas"): 48,
     ("evoagentbench-reasoning-subset", "gepa"): 48,
     ("aime", "rrsi"): 32,
+    ("livemathbench", "evoprompt"): 32,
 }
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -116,10 +119,19 @@ class OpenClawTurnFinalizer:
         self.request_count = len(receipts)
         self.input_tokens = ledger["accounted_input"]
         self.output_tokens = ledger["accounted_output"]
-        self.spent = settled_spend(run, self.request_count)
         self.first = calls[0][1]
         self.seal = {"source": str(run), "native_result_sha256": digest(folder / "result.json"),
                      "archived_requests": [{"call_id": row[0], "sha256": row[5]} for row in calls]}
+        self.source_judges = None
+        if source == "livemathbench":
+            from .livemath_receipts import LiveMathSourceJudges
+
+            if old["environments"] != [{"name": "livemathbench-native-runtime"}] or previous_binding:
+                raise ValueError("Expected an original LiveMathBench source with a separate judge")
+            self.source_judges = LiveMathSourceJudges(run)
+            self.seal["archived_judges"] = [{"call_id": row[0], "sha256": row[5]}
+                                             for row in self.source_judges.pending]
+        self.spent = settled_spend(run, self.request_count + len(self.seal.get("archived_judges", ())))
         self.first_missing = f"{self.invocation}-{max_turns + 1:04d}"
         self.used = False
         self.prior = None
@@ -149,6 +161,8 @@ class OpenClawTurnFinalizer:
     def bind(self, directory, payload, invoke):
         if self.prior and (self.prior.pending or self.prior.worker_calls):
             raise ValueError("The preceding OpenClaw source and worker history has not been consumed")
+        if self.source_judges and self.source_judges.pending:
+            raise ValueError("The preceding LiveMathBench judge history has not been consumed")
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": config} != self.inputs:
             raise ValueError("The resumed OpenClaw task or snapshot changed")
