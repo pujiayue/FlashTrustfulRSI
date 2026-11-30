@@ -80,6 +80,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     spreadsheet_claude_tail = None
     workbench_claude_tail = None
     swe_mini_tail = None
+    appworld_mini_tail = None
     livemath_openclaw_tail = None
     officeqa_tail = None
     finance_prefix = None
@@ -100,7 +101,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         if digest(ref['path']) != ref['sha256']:
             raise ValueError('Reconciliation index changed')
         index = json.loads(Path(ref['path']).read_bytes())
-        if index.get('reconciler') == 'appworld-openclaw-frozen':
+        if index.get('reconciler') == 'appworld-mini-invalid':
+            from trustrsi.integrations.flashrsi.appworld_mini_audit import reconcile_appworld_mini_audit
+            expected, appworld_mini_tail = reconcile_appworld_mini_audit(source)
+            if index != expected:
+                raise ValueError('Unverified malformed MiniAgent AppWorld receipt')
+            discarded = expected['discarded']
+        elif index.get('reconciler') == 'appworld-openclaw-frozen':
             from trustrsi.integrations.flashrsi.appworld_receipts import reconcile_appworld_frozen
             if index != reconcile_appworld_frozen(source, appworld_limit):
                 raise ValueError('Unverified AppWorld frozen control receipt')
@@ -311,6 +318,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
+            'appworld_mini_audit_tail':appworld_mini_tail,
             'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
             'workbench_claude_audit_tail':workbench_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail}
@@ -372,6 +380,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('workbench_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_mini_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('appworld_mini_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('livemath_openclaw_audit_tail'):
         if not tail.used:
