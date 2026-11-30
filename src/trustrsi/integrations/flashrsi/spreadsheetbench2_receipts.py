@@ -208,8 +208,10 @@ def _source_final_text(reply, protocol):
 
 class _SpreadsheetSourceArchive:
     auxiliary = ()
+    budget_boundary = None
+    contrast_prefix = None
 
-    def __init__(self, run, recipe, filenames, rejected, count):
+    def __init__(self, run, recipe, filenames, rejected, count, *, previous_boundary=None):
         from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
         benchmark = create_benchmark(recipe["source"])
@@ -220,6 +222,11 @@ class _SpreadsheetSourceArchive:
             trace = run / "trust/native/trajectories" / filename
             data = _read(trace)
             cohorts.extend((trace, data["snapshot_id"], row) for row in data["trajectories"])
+        if previous_boundary is not None:
+            if cohorts:
+                raise ValueError("Choose one original source of spreadsheet grades")
+            cohorts = [self._completed_workbook_row(run, ordinal, tasks=(*benchmark.train, *benchmark.dev))
+                       for ordinal in range(1, count + 1)]
         tasks = {task.task_id: task for task in (*benchmark.train, *benchmark.dev)}
         protocol = "responses" if recipe["harness"] == "codex" else "chat"
         endpoint = _CHAT if protocol == "chat" else DeepSeekResponsesProvider.endpoint
@@ -238,7 +245,8 @@ class _SpreadsheetSourceArchive:
             finished = native["stop_reason"] == "completed" if native is not None else document["status"] == "finished"
             evidence, suffix_length, _ = verify(row, inputs["snapshot_id"])
             invocation = files[0].parent.name
-            calls = _matching_calls(requests, invocation, process["inference_calls"])
+            carried = previous_boundary.verified_reused_calls(files[0].parent) if previous_boundary and index == 1 else ()
+            calls = _matching_calls(requests, invocation, process["inference_calls"], carried=carried)
             if (
                 process.get("wire_errors") or row["status"] != "finished" or not finished
                 or document.get("edited_files") is not None or output != row["output"]
@@ -252,9 +260,108 @@ class _SpreadsheetSourceArchive:
             if graded.metrics != row["metrics"]:
                 raise ValueError("Original spreadsheet seed score changed")
             self.ready.append((inputs["snapshot_id"], task, graded))
-            self.calls[invocation] = len(calls)
+            self.calls[invocation] = len(calls) - len(carried)
             self.proofs.append({"task_id": task.task_id, "scores": graded.metrics,
                                 "files": {str(p.relative_to(run)): digest(p) for p in (trace, *files, *evidence)}})
+
+    def extend(self, run, recipe, _calls, extension):
+        """Regrade new Codex contrasts after verifying the inherited trace prefix."""
+        terminal = extension["terminal_editor"]
+        budget_stop = extension.get("spreadsheet_source_budget") is True
+        if (recipe["harness"] != "codex" or recipe["algorithm"]["name"] != "modular_rsi"
+                or (not budget_stop and extension.get("withhold_full_file_write") is not True)
+                or not terminal.startswith("worker-")
+                or terminal != max(path.name for path in (run / "invocations").glob("worker-*"))
+                or digest(run / "invocations" / terminal / "result.json") != extension["editor_result_sha256"]):
+            raise ValueError("Expected a sealed SpreadsheetBench2 Codex editor continuation")
+        directory = run / "trust/native/trajectories"
+        inherited = self.contrast_prefix or [
+            (Path(path).name, checksum) for proof in self.proofs
+            for path, checksum in proof["files"].items() if path.startswith("trust/native/trajectories/")
+        ]
+        contrasts = sorted(directory.glob("*-contrast.json"))
+        previous = contrasts[:len(inherited)]
+        if [(path.name, digest(path)) for path in previous] != inherited:
+            raise ValueError("The retained spreadsheet contrasts changed")
+        if budget_stop:
+            from .spreadsheet_source_budget import SpreadsheetCandidateBudgetBoundary
+
+            keys = {"directory", "manifest_sha256", "preceding", "terminal_editor", "editor_result_sha256",
+                    "spreadsheet_source_budget", "missing_native_request_sha256"}
+            prior = self.budget_boundary
+            manifest = _read(run / "manifest.json")
+            if prior is None:
+                if len(contrasts) != len(inherited) or set(extension) != keys:
+                    raise ValueError("Expected the first unbilled candidate after the spreadsheet editor chain")
+                new = SpreadsheetCandidateBudgetBoundary(run, manifest, extension)
+                if new.receipts != new.settled:
+                    raise ValueError("Unexpected graded source responses before the first continuation")
+            else:
+                required = keys | {"previous_input_limit", "terminal_source"}
+                optional = {"previous_request_limit", "limiting_resource"}
+                if not required <= set(extension) <= required | optional:
+                    raise ValueError("Expected additional graded workbooks before this spreadsheet continuation")
+                new = SpreadsheetCandidateBudgetBoundary(run, manifest, extension)
+                terminal = int(new.archive.invocation.removeprefix("source-"))
+                expected = [f"{ordinal:06d}.json" for ordinal in range(1, terminal + 1)]
+                witnesses = run / "environment-spreadsheetbench2"
+                if (terminal <= 1 or sorted(p.name for p in witnesses.glob("*.json")) != expected
+                        or _read(witnesses / expected[-1])["status"] != "failed"):
+                    raise ValueError("Missing original spreadsheet verifier receipts before the unbilled request")
+                continued = type(self)(run, recipe, (), None, terminal - 1, previous_boundary=prior)
+                if (set(continued.calls) | {new.archive.invocation}
+                        != {path.name for path in (run / "invocations").glob("source-*")}
+                        or new.archive.invocation in continued.calls
+                        or sum(continued.calls.values()) + len(new.receipts) != len(new.settled)):
+                    raise ValueError("Unmatched settled spreadsheet requests across the two continuations")
+                self.ready.extend(continued.ready)
+                self.proofs.extend({**proof, "source": str(run)} for proof in continued.proofs)
+            self.budget_boundary = new
+            self.contrast_prefix = [(path.name, digest(path)) for path in contrasts]
+            return new.settled
+        filenames = [path.name for path in contrasts[len(inherited):]]
+        if not filenames:
+            raise ValueError("Expected new spreadsheet contrasts in the editor continuation")
+        continued = type(self)(run, recipe, filenames, None, len(filenames))
+        endpoint = DeepSeekResponsesProvider.endpoint
+        receipts = tuple(settled(run, "responses", endpoint))
+        if (set(continued.calls) != {path.name for path in (run / "invocations").glob("source-*")}
+                or sum(continued.calls.values()) != len(receipts)):
+            raise ValueError("Unmatched new spreadsheet source receipts")
+        self.ready.extend(continued.ready)
+        self.proofs.extend({**proof, "source": str(run)} for proof in continued.proofs)
+        return receipts
+
+    @staticmethod
+    def intermediate_budget(original, extension):
+        input_limit = extension["previous_input_limit"]
+        requests = extension.get("previous_request_limit", original["requests"])
+        if (type(input_limit) is not int or type(requests) is not int
+                or not original["input_tokens"] < input_limit <= 90_000_000
+                or not original["requests"] <= requests <= 1800):
+            raise ValueError("Expected a bounded original spreadsheet input allowance")
+        return {**original, "input_tokens": input_limit, "requests": requests}
+
+    @staticmethod
+    def _completed_workbook_row(run, ordinal, *, tasks):
+        """Reassemble the settled first rollout of a contrast interrupted on its second rollout."""
+        from trustrsi.integrations.flashrsi import native_adapter
+        from .compatibility import native_symbol
+
+        receipt = run / "environment-spreadsheetbench2" / f"{ordinal:06d}.json"
+        witness = _read(receipt)
+        event = witness["event"]
+        snapshot = event["snapshot_id"]
+        (task,) = (row for row in tasks if row.task_id == event["task_id"])
+        _, inputs, _, raw = _snapshot_invocation(run, "source", snapshot, ordinal=ordinal)
+        if witness["status"] != "completed" or raw["task"] is not None or raw["status"] != "finished":
+            raise ValueError("The interrupted contrast has no separately graded workbook rollout")
+        config_record = native_symbol("flashrsi.core.agent", "_config_record")
+        run_config = {"type": "RunConfig", "config": config_record(inputs["config"]), "snapshot_id": snapshot}
+        row = {**raw, "task": native_adapter.records.task_record(task),
+               "messages": [run_config, *raw["messages"], *witness["tools"], event],
+               "metrics": {**raw["metrics"], **event["rewards"]}}
+        return receipt, snapshot, row
 
     def confirm_paid_invocation(self, folder, process, count):
         if count != self.calls.pop(folder.name, None):
@@ -298,6 +405,9 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
                              ("00001-baseline-train.json", "00002-baseline-dev.json"), 3, 19),
         ("meta_harness", "miniagent"): ("worker-000001", "[Meta-Harness: propose]", ("00001-baseline.json",), 1, 22),
         ("meta_harness", "opencode"): ("worker-000001", "[Meta-Harness: propose]", ("00001-baseline.json",), 1, 16),
+        ("modular_rsi", "codex"): ("worker-000004", "[ModularRSI: edit]",
+                                   ("00001-contrast.json", "00002-contrast.json", "00005-contrast.json",
+                                    "00006-contrast.json", "00009-contrast.json", "00010-contrast.json"), 6, 21),
     }
 
     def __init__(self, binding, recipe, image, upstream):
@@ -307,7 +417,7 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         method = old["algorithm"]["name"]
         case = self._CASES.get((method, old["harness"]))
         if (
-            set(binding) != {"directory", "manifest_sha256", "spreadsheet_editor_prefix", "editor_rejection"}
+            set(binding) - {"extension"} != {"directory", "manifest_sha256", "spreadsheet_editor_prefix", "editor_rejection"}
             or digest(manifest) != binding["manifest_sha256"] or case is None
             or old["source"]["name"] != "spreadsheetbench2"
             or old["scope"] != "development_only" or old["formal_data_used"] or old["runs_formal_eval"]
@@ -317,7 +427,8 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         editor_input = _read(run / "invocations" / worker / "input.json")
         if binding["editor_rejection"] != worker or not editor_input["prompt"].startswith(marker):
             raise ValueError("Spreadsheet editor stage changed")
-        self.archive = _SpreadsheetSourceArchive(run, old, filenames, f"{worker}-{rejected:04d}", count)
+        terminal = f"{worker}-{rejected:04d}"
+        self.archive = _SpreadsheetSourceArchive(run, old, filenames, None if old["harness"] == "codex" else terminal, count)
         if method == "ahe":
             self.archive.editor_checkpoint_additions = {worker: verify_added_editor_file(
                 run, worker, "tools/sheet_read.py", write_turn=16, rejected_turn=rejected)}
@@ -328,9 +439,48 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
             if old["harness"] == "miniagent":
                 self.archive.editor_checkpoint_additions = {worker: verify_added_editor_file(
                     run, worker, "runtime/task_guidance.py", write_turn=20, rejected_turn=rejected)}
+        extension = binding.get("extension")
+        budget_stop = extension is not None and extension.get("spreadsheet_source_budget") is True
+        if budget_stop:
+            previous = old["budget"]
+            budget = recipe["budget"]
+            preceding = extension.get("preceding", {})
+            repeated = preceding.get("spreadsheet_source_budget") is True
+            archived = self.archive.intermediate_budget(previous, extension) if repeated else previous
+            gained = budget["input_tokens"] - archived["input_tokens"]
+            requests = budget["requests"] - archived["requests"]
+            permitted = {**archived, "input_tokens": budget["input_tokens"], "requests": budget["requests"]}
+            if ((method, old["harness"]) != ("modular_rsi", "codex")
+                    or budget != permitted
+                    or not 0 < gained <= 12_000_000
+                    or (repeated and not 0 < requests <= 180)
+                    or (not repeated and (requests or preceding.get("withhold_full_file_write") is not True))):
+                raise ValueError("Unexpected budget changes after the sealed spreadsheet candidate stop")
+            recipe = {**recipe, "budget": previous}
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
+        if self.archive.calls:
+            raise ValueError("Spreadsheet editor continuation did not bind all source requests")
+        if budget_stop:
+            self.partial_target = self.archive.budget_boundary
+            if self.tails or self.partial_target is None:
+                raise ValueError("Spreadsheet candidate recovery did not close the original editors")
+            if repeated and self.usage["requests"] < archived["requests"]:
+                raise ValueError("The previous aggregate request allowance has not been exhausted")
+            repaired = extension
+            while repaired["preceding"].get("spreadsheet_source_budget") is True:
+                repaired = repaired["preceding"]
+            self.editor = _read(Path(repaired["directory"]) / "invocations" / repaired["terminal_editor"] / "continued-turn.json")
+            return
         tail, = self.tails.values()
-        if tail.remaining != old["worker"]["max_turns"] - (rejected - 1) or self.archive.calls:
+        if extension is not None:
+            if ((method, old["harness"]) != ("modular_rsi", "codex")
+                    or set(extension) != {"directory", "manifest_sha256", "terminal_editor",
+                                          "editor_result_sha256", "withhold_full_file_write"}
+                    or tail.edits or self.tails.keys() != {extension["terminal_editor"]}):
+                raise ValueError("Expected the next interrupted SpreadsheetBench2 Codex editor")
+            self.editor = tail.receipt
+            return
+        if tail.remaining != old["worker"]["max_turns"] - (rejected - 1):
             raise ValueError("Spreadsheet editor continuation did not bind all source requests and remaining turns")
         if method == "meta_harness":
             tail.meta_history_parent = _read(run / "trust/native/trajectories" / filenames[0])["snapshot_id"]
@@ -341,6 +491,9 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         elif method == "meta_harness":
             if tail.edits or [row["function"]["name"] for row in tail.rejected_tools] != ["edit"]:
                 raise ValueError("Expected the undeclared edit on an unchanged workbook editor checkout")
+        elif method == "modular_rsi":
+            if not tail.truncated or tail.edits or not tail.long_shell:
+                raise ValueError("Expected the sealed long-shell truncation before an editor change")
         elif method in {"adas", "arbor"}:
             if tail.edits:
                 raise ValueError("Expected an untouched checkout at the truncated editor call")
@@ -351,7 +504,27 @@ class SpreadsheetEditorPrefix(_SpreadsheetArchivedPrefix):
         self.editor = tail.receipt
 
     def verify_history(self, directory):
-        self._record_history(directory, "continued-spreadsheet-editor.json", editor=self.editor)
+        details = {"editor": self.editor}
+        if self.archive.budget_boundary is not None:
+            if not self.partial_target.used:
+                raise ValueError("The spreadsheet candidate did not consume its verified requests")
+            details["source_boundary"] = self.partial_target.proof
+        self._record_history(directory, "continued-spreadsheet-editor.json", **details)
+
+    def take(self, output, payload):
+        boundary = self.archive.budget_boundary
+        if boundary is not None and boundary.started and not boundary.used:
+            raise ValueError("Finish the archived spreadsheet candidate before invoking another agent")
+        return super().take(output, payload)
+
+    def bind(self, runtime):
+        boundary = self.archive.budget_boundary
+        async def require_candidate(agent, task):
+            if boundary is not None and boundary.started and not boundary.used:
+                raise ValueError("Finish the archived spreadsheet candidate before starting another source task")
+            return await runtime(agent, task)
+
+        return super().bind(require_candidate)
 
 
 class SpreadsheetDigestPrefix(_SpreadsheetArchivedPrefix):
@@ -425,8 +598,8 @@ def _snapshot_invocation(run, stem, snapshot, *, ordinal=1):
     return paths, inputs, process, receipt["document"]
 
 
-def _matching_calls(rows, invocation, count):
-    calls = [row for row in rows if row[0].startswith(invocation + "-")]
+def _matching_calls(rows, invocation, count, *, carried=()):
+    calls = [*carried, *(row for row in rows if row[0].startswith(invocation + "-"))]
     if count < 1 or [row[0] for row in calls] != [
         f"{invocation}-{ordinal:04d}" for ordinal in range(1, count + 1)
     ]:

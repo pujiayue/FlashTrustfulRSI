@@ -87,6 +87,90 @@ class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_codex_rebase_only_allows_the_archived_task_directory_listing(self):
+        current = "/tmp/flashrsi-codex-old/work"
+        replacement = "/tmp/flashrsi-codex-new/work"
+        listing = f"ls -la {current} /workspace 2>/dev/null"
+        item = {"type": "function_call", "name": "exec_command",
+                "arguments": json.dumps({"workdir": current, "cmd": listing})}
+        rebased = CodexResponseArchive._rebase_workdir(item, current, replacement)
+        self.assertEqual(json.loads(rebased["arguments"]), {
+            "workdir": replacement, "cmd": f"ls -la {replacement} /workspace 2>/dev/null",
+        })
+        for command in (f"pwd {current}", listing + " && pwd", f"ls -la {current}/other /workspace 2>/dev/null"):
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, "working directory"):
+                CodexResponseArchive._rebase_workdir(
+                    {**item, "arguments": json.dumps({"workdir": current, "cmd": command})}, current, replacement,
+                )
+
+    def test_codex_listing_normalization_preserves_sizes_and_file_names(self):
+        call = {"name": "exec_command", "arguments": json.dumps({
+            "cmd": "ls -la <native task> /workspace 2>/dev/null",
+        })}
+
+        def listing(root, minute, bytes_):
+            return (
+                f"Chunk ID: abc123\nWall time: 0.01 seconds\nProcess exited with code 0\n"
+                f"Original token count: 13{minute}\nOutput:\n{root}:\ntotal 0\n"
+                f"drwxr-xr-x 2 nobody nogroup 40 Nov 30 11:{minute} .\n\n"
+                f"/workspace:\n-rw-r--r-- 1 root root {bytes_} Nov 30 11:{minute} entry.py\n"
+            )
+
+        normalize = CodexResponseArchive._normalize_command_output
+        old, new = "/tmp/old/task", "/tmp/new/task"
+        self.assertEqual(normalize(call, listing(old, "10", 1747), old),
+                         normalize(call, listing(new, "32", 1747), new))
+        self.assertNotEqual(normalize(call, listing(old, "10", 1747), old),
+                            normalize(call, listing(new, "32", 1748), new))
+        archived_request = listing(old, "10", 3570).replace("entry.py", "request.json")
+        current_request = listing(new, "32", 3572).replace("entry.py", "request.json")
+        self.assertEqual(normalize(call, archived_request, old, request_size=3570),
+                         normalize(call, current_request, new, request_size=3572))
+        self.assertNotEqual(normalize(call, archived_request, old, request_size=3570),
+                            normalize(call, current_request, new, request_size=3571))
+
+    def test_codex_workbook_read_ignores_only_an_array_formula_runtime_address(self):
+        call = {"name": "exec_command", "arguments": json.dumps({
+            "cmd": "python /workspace/environment/tool.py workbook_read '{}'",
+        })}
+        before = 'E61: <openpyxl.worksheet.formula.ArrayFormula object at 0xa1>; E62: =SUM(E10:E60)'
+        after = before.replace("0xa1", "0xb2")
+        normalize = CodexResponseArchive._normalize_command_output
+        self.assertNotEqual(normalize(call, before, None), normalize(call, after, None))
+        self.assertEqual(normalize(call, before, None, request_size=3570),
+                         normalize(call, after, None, request_size=3572))
+        self.assertNotEqual(normalize(call, before, None, request_size=3570),
+                            normalize(call, after.replace("E10:E60", "E11:E60"), None, request_size=3572))
+
+    def test_codex_only_reorders_the_counters_of_parallel_workbook_reads(self):
+        read = {"name": "exec_command", "arguments": json.dumps({
+            "cmd": "python /workspace/environment/tool.py workbook_read '{}'",
+        })}
+        calls = {"a": read, "b": read}
+
+        def batch(first, second):
+            items = []
+            for key, value in zip(calls, (first, second)):
+                result = {"cells": {"E61": key}}
+                if value is not None:
+                    result["remaining_read_or_edit_operations"] = value
+                items.append({"type": "function_call_output", "call_id": key,
+                              "output": f"Original token count: {len(json.dumps(result))}\nOutput:\n"
+                                        + json.dumps(result)})
+            return items
+
+        sealed = batch(11, 12)
+        reordered = batch(12, 11)
+        missing = batch(12, 10)
+        for items in (sealed, reordered, missing):
+            CodexResponseArchive._normalize_workbook_read_counters(items, calls)
+        self.assertEqual(sealed, reordered)
+        self.assertNotEqual(sealed, missing)
+        sparse, shifted = batch(12, None), batch(None, 12)
+        for items in (sparse, shifted):
+            CodexResponseArchive._normalize_workbook_read_counters(items, calls)
+        self.assertEqual(sparse, shifted)
+
     def test_only_identical_empty_analyses_may_drop_the_sealed_note(self):
         note = "Reasoning notes (kept out of the JSON per format rules): No change is supported."
         rejection = "Extra data: line 3 column 1 (char 4)"
@@ -97,7 +181,7 @@ class InvocationPrefixTests(unittest.TestCase):
     def test_codex_archive_distinguishes_truncation_and_an_unbilled_request(self):
         endpoint = "https://api.deepseek.com/v1/responses"
         key = "source-000001-0001"
-        request = json.dumps({"model": "deepseek-flash", "max_output_tokens": 8192,
+        request = json.dumps({"model": "deepseek-flash", "max_output_tokens": 8192, "stream": False,
                               "input": [{"role": "user", "content": [{"type": "input_text",
                               "text": "<environment_context>\n<current_date>2026-11-30</current_date>"
                                       "<cwd>/tmp/flashrsi-codex-abcd1234/task</cwd>"}]}]})
@@ -129,6 +213,24 @@ class InvocationPrefixTests(unittest.TestCase):
             archive = CodexResponseArchive(run, "source-000001", 8192, pending_native_request=pending)
             self.assertEqual(archive.entries[0][1], done)
             self.assertEqual(archive.entries[1][1:], (None, digest(pending)))
+            forwarded = []
+
+            def send(protocol, body, *, request_id):
+                forwarded.append(request_id)
+                return "new response"
+
+            resume = archive.bind_transport(run, send, runtime_invocation="source-000003")
+            body = json.loads(request)
+            with self.assertRaisesRegex(ValueError, "Unexpected request"):
+                resume("responses", body, "source-000001-0001")
+            self.assertEqual(resume("responses", body, "source-000003-0001"), done)
+            self.assertEqual(forwarded, [])
+            self.assertEqual(resume("responses", {**body, "store": False}, "source-000003-0002"), "new response")
+            self.assertEqual(forwarded, ["source-000003-0002"])
+            witness = json.loads((run / "source-000003-0001-archived.json").read_bytes())
+            self.assertEqual(witness["source_request_id"], "source-000001-0001")
+            with self.assertRaisesRegex(ValueError, "Repeated or unexpected"):
+                resume("responses", body, "source-000003-0002")
 
     def test_deadline_requires_a_single_tool_and_records_missing_output(self):
         command = {"id": "call", "function": {"name": "exec", "arguments": '{"command":"example"}'}}

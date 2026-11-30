@@ -3,6 +3,7 @@
 from contextlib import closing
 from copy import deepcopy
 from hashlib import sha256
+from itertools import groupby
 import json
 import re
 import sqlite3
@@ -27,6 +28,7 @@ class CodexResponseArchive:
         self.entries = list(previous.entries[:-1]) if previous else []
         self.position = 0
         self.observed_task_root = None
+        self.native_input_sizes = (None, None)
         self.witnesses = []
         self.sessions = {}
         self.invocation = invocation
@@ -130,25 +132,35 @@ class CodexResponseArchive:
             raise ValueError("Codex temporary runtime date binding changed")
         adapter.write_text(code.replace(model, model + f'\n            settings["_current_date"] = {self.original_date!r}', 1))
 
-    def bind_transport(self, directory, send, *, source=None, resume_request=None):
+    def bind_transport(self, directory, send, *, source=None, resume_request=None, native_input_sizes=None,
+                       runtime_invocation=None):
         """Serve verified old replies and release only the new request at the boundary."""
         if self.entries[-1][1] is not None:
             raise ValueError("Expected one missing Codex request")
-        boundary = f"{self.invocation}-{len(self.entries):04d}"
+        if native_input_sizes is not None:
+            self.native_input_sizes = native_input_sizes
+        runtime_invocation = runtime_invocation or self.invocation
+        boundary = f"{runtime_invocation}-{len(self.entries):04d}"
 
         def replay(protocol, body, request_id=None):
             if self.position < len(self.entries):
-                reply = self.invoke(protocol, body, request_id)
+                turn = self.position + 1
+                if request_id != f"{runtime_invocation}-{turn:04d}":
+                    raise ValueError("Unexpected request before the archived Codex boundary")
+                original_request = f"{self.invocation}-{turn:04d}"
+                reply = self.invoke(protocol, body, original_request)
                 witness = {**self.witnesses[-1], "reused_model_reply": reply is not None}
                 if source is not None:
                     witness["source"] = str(source)
+                if original_request != request_id:
+                    witness["source_request_id"] = original_request
                 write_json(directory / f"{request_id}-archived.json", witness)
                 if reply is not None:
                     return reply
                 if resume_request is not None:
                     body = resume_request(body)
             elif (protocol != "responses" or not isinstance(request_id, str)
-                  or not request_id.startswith(self.invocation + "-") or request_id <= boundary):
+                  or not request_id.startswith(runtime_invocation + "-") or request_id <= boundary):
                 raise ValueError("Repeated or unexpected request after the sealed Codex prefix")
             return send(protocol, body, request_id=request_id)
 
@@ -160,14 +172,17 @@ class CodexResponseArchive:
         if item.get('type') != 'function_call' or 'flashrsi-codex-' not in raw:
             return item
         arguments = json.loads(raw)
+        # Codex can list its own disposable task directory explicitly while
+        # also passing it as workdir. Other shell text must stay verbatim.
+        references = 2 if arguments.get('cmd') == f'ls -la {current} /workspace 2>/dev/null' else 1
         if (
             not current or not replacement or item['name'] != 'exec_command'
             or arguments.get('workdir') != current
-            or raw.count(current) != 1
-            or 'flashrsi-codex-' in raw.replace(current, '', 1)
+            or raw.count(current) != references
+            or 'flashrsi-codex-' in raw.replace(current, '', references)
         ):
             raise ValueError('Replay can only restore the archived tool working directory')
-        return {**item, 'arguments': raw.replace(current, replacement, 1)}
+        return {**item, 'arguments': raw.replace(current, replacement, references)}
 
     @staticmethod
     def _rebase_session(item, aliases):
@@ -220,9 +235,69 @@ class CodexResponseArchive:
                     )
 
     @staticmethod
-    def _normalize_command_output(call, output, root):
+    def _is_workbook_read(call):
+        return call.get('name') == 'exec_command' and json.loads(call['arguments']).get('cmd', '').startswith(
+            'python /workspace/environment/tool.py workbook_read ',
+        )
+
+    @staticmethod
+    def _normalize_workbook_read_counters(items, commands):
+        key = 'remaining_read_or_edit_operations'
+        token_count = re.compile(r'(?m)^Original token count: \d+$')
+        for is_output, group in groupby(items, key=lambda item: item.get('type') == 'function_call_output'):
+            if not is_output:
+                continue
+            reads = []
+            for item in group:
+                call = commands.get(item.get('call_id'))
+                if call is None or not CodexResponseArchive._is_workbook_read(call):
+                    continue
+                header, _, body = item.get('output', '').partition('\nOutput:\n')
+                if not token_count.search(header):
+                    continue
+                try:
+                    result = json.loads(body)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(result, dict) and isinstance(result.get('cells'), dict) and not result.keys() - {'cells', key}:
+                    value = result.pop(key, None)
+                    if value is None or (type(value) is int and 0 <= value <= 12):
+                        reads.append((item, header, result, value))
+            values = sorted(value for _, _, _, value in reads if value is not None)
+            if len(reads) < 2 or not values:
+                continue
+            # Near the allowance threshold, a different read may first receive the same counter.
+            values.extend([None] * (len(reads) - len(values)))
+            for (item, header, result, _), value in zip(reads, values, strict=True):
+                if value is not None:
+                    result[key] = value
+                item['output'] = (token_count.sub('Original token count: <read group>', header)
+                                  + '\nOutput:\n' + json.dumps(result, ensure_ascii=False))
+
+    @staticmethod
+    def _normalize_command_output(call, output, root, *, request_size=None):
         output = re.sub(r'\AChunk ID: [0-9a-f]+\nWall time: [0-9]+(?:\.[0-9]+)? seconds\n',
                         '<native command receipt>\n', output, count=1)
+        if request_size is not None and CodexResponseArchive._is_workbook_read(call):
+            output = re.sub(r'(<openpyxl\.worksheet\.formula\.ArrayFormula object at )0x[0-9a-f]+(?=>)',
+                            r'\1<runtime address>', output)
+        if (root and call.get('name') == 'exec_command'
+                and json.loads(call['arguments']).get('cmd') == 'ls -la <native task> /workspace 2>/dev/null'
+                and f'\nOutput:\n{root}:\n' in output and '\n\n/workspace:\n' in output):
+            output = output.replace(f'\nOutput:\n{root}:\n', '\nOutput:\n<native task>:\n', 1)
+            output = re.sub(r'(?m)^Original token count: \d+(?=\nOutput:$)', 'Original token count: <listing>', output)
+            output = re.sub(
+                r'(?m)^([d-][rwxst-]{9}\s+\d+\s+(?:nobody\s+nogroup|root\s+root)\s+\d+\s+)'
+                r'[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})(?= \S+$)',
+                r'\1<listing mtime>', output,
+            )
+            if request_size is not None:
+                listing, workspace = output.split('\n\n/workspace:\n', 1)
+                workspace = re.sub(
+                    rf'(?m)^(-rw-r--r--\s+1 root root )\b{request_size}\b(?= <listing mtime> request\.json$)',
+                    r'\1<verified input size>', workspace, count=1,
+                )
+                output = '\n\n/workspace:\n'.join((listing, workspace))
         return output.replace(root + '/', '<native task>/') if root else output
 
     @staticmethod
@@ -287,13 +362,19 @@ class CodexResponseArchive:
                         and content.get('text', '').startswith('<environment_context>\n') else content
                         for content in item['content']
                     ]}
-        for d, root in ((actual, self.observed_task_root), (expected, archived_root)):
+        views = ((actual, self.observed_task_root), (expected, archived_root))
+        for (d, root), request_size in zip(views, self.native_input_sizes, strict=True):
+            normalization = {} if request_size is None else {"request_size": request_size}
             d['input'] = [self._rebase_workdir(item, root, '<native task>') for item in d['input']]
             commands = {i.get('call_id'): i for i in d['input'] if i.get('type') == 'function_call'
                         and i.get('name') in ('exec_command', 'write_stdin')}
             for item in d['input']:
                 if item.get('type') == 'function_call_output' and item.get('call_id') in commands:
-                    item['output'] = self._normalize_command_output(commands[item['call_id']], item['output'], root)
+                    item['output'] = self._normalize_command_output(
+                        commands[item['call_id']], item['output'], root, **normalization,
+                    )
+            if request_size is not None:
+                self._normalize_workbook_read_counters(d['input'], commands)
         self._match_sessions(expected, actual)
         if actual != expected:
             raise ValueError(f"Codex request differs from the sealed archive at {request_id}")

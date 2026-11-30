@@ -153,6 +153,8 @@ class InvocationPrefix:
             })
         archived_hermes_digest = bool(digest_repair and archived_source is not None
             and (old["source"]["name"], old["harness"]) in {("officeqa_pro", "hermes"), ("spreadsheetbench2", "hermes")})
+        archived_codex_editor = bool(binding.get("editor_rejection") and archived_source is not None
+            and (old["source"]["name"], old["harness"]) == ("spreadsheetbench2", "codex"))
         source_name = old.get('source', {}).get('name')
         static_math_digest = (source_name, old['harness']) == ('evoagentbench-reasoning-subset', 'miniagent')
         if digest_repair and (old['algorithm']['name']!='rrsi'
@@ -206,7 +208,7 @@ class InvocationPrefix:
             raise ValueError("Original official requests must all be settled")
         calls = Counter(c["call_id"].rsplit("-", 1)[0] for c in ledger["calls"])
         auxiliary = archived_source.auxiliary if archived_source is not None else ()
-        if self.archived_claude_source or archived_codex_analysis or archived_codex_digest:
+        if self.archived_claude_source or archived_codex_analysis or archived_codex_digest or archived_codex_editor:
             from trustrsi.deepseek_anthropic import MESSAGES_URL, validate_message
             from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider, validate_response
             from .provider_receipts import settled

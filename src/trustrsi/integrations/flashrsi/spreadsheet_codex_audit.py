@@ -20,6 +20,11 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
+def _audit_arm(name, role, repetition):
+    suffix = "" if repetition == 1 else f"-rep{repetition}"
+    return f"{name}-{role}{suffix}"
+
+
 class _WorkbookResponseArchive(CodexResponseArchive):
     @staticmethod
     def _rebase_workdir(item, current, replacement):
@@ -97,15 +102,18 @@ def reconcile_spreadsheet_codex_audit(run):
     name = audit["name"]
     method = manifest["algorithm"]["name"]
     profiles = {
-        "gepa": (False, 17, False),
-        "evo_harness": (True, 15, False),
-        "arbor": (True, 10, True),
+        "gepa": (False, 17, ("initial", 1), ()),
+        "evo_harness": (True, 15, ("initial", 1), ()),
+        "arbor": (True, 10, ("initial", 2), (("initial", 1),)),
+        "modular_rsi": (True, 15, ("frozen", 1), (
+            ("initial", 1), ("initial", 2), ("selected", 1), ("selected", 2),
+        )),
     }
     if method not in profiles:
         raise ValueError("Unsupported SpreadsheetBench2 Codex boundary")
-    output_truncated, expected_count, has_initial = profiles[method]
+    output_truncated, expected_count, pending, retained = profiles[method]
     failure_type = "TransportError" if output_truncated else "BudgetExceeded"
-    completed = {f"{name}-initial"} if has_initial else set()
+    completed = {_audit_arm(name, *arm) for arm in retained}
     if (
         (manifest["source"]["name"], manifest["harness"]) != ("spreadsheetbench2", "codex")
         or audit["benchmark"]["name"] != "spreadsheetbench2"
@@ -122,19 +130,20 @@ def reconcile_spreadsheet_codex_audit(run):
         task_id for rows in manifest["input_membership"]["source"].values() for task_id in rows
     }:
         raise ValueError("The SpreadsheetBench2 audit differs from the frozen developer split")
-    role = f"{name}-initial-rep2" if has_initial else f"{name}-initial"
+    role = _audit_arm(name, *pending)
     invocation = f"{role}-000001"
     directory = run / "invocations" / invocation
     files = tuple(directory / filename for filename in ("input.json", "process.json", "result.json"))
     inputs, process, result = map(_read, files)
-    initial = _read(trust / "selection.json")["snapshots"]["initial"]["id"]
+    snapshots = _read(trust / "selection.json")["snapshots"]
+    pending_snapshot = snapshots["initial" if pending[0] == "frozen" else pending[0]]["id"]
     (failed_file, failed), = (
         (path, episode) for path in (run / "environment-spreadsheetbench2").glob("*.json")
         if (episode := _read(path))["status"] == "failed" and episode["task_id"] == task.task_id
     )
     count = process["inference_calls"]
     if (
-        inputs["snapshot_id"] != initial or signature(inputs) != result["input_sha256"]
+        inputs["snapshot_id"] != pending_snapshot or signature(inputs) != result["input_sha256"]
         or inputs["environment"]["task_id"] != task.task_id
         or inputs["environment"]["task_checksum"] != failed["task_checksum"]
         or failed["task_checksum"] != task.metadata["task_checksum"]
@@ -149,27 +158,31 @@ def reconcile_spreadsheet_codex_audit(run):
         run, role, inputs, request, count, manifest["budget"]["per_call_output"], output_truncated=output_truncated,
     )
     audits = {}
-    if has_initial:
-        stage = f"{name}-initial"
+    original_calls = tuple(settled(run, "responses", DeepSeekResponsesProvider.endpoint,
+                                  witnessed_rejection=tail.first_missing)) if retained else ()
+    grade = spreadsheet_witnesses(run, benchmark, environment) if retained else None
+    entries = []
+    for saved_role, repetition in retained:
+        snapshot = snapshots[saved_role]["id"]
+        stage = _audit_arm(name, saved_role, repetition)
         archive = trust / f"{stage}.json"
         (row,) = _read(archive)
-        original_files, _, original_process, original = _snapshot_invocation(run, stage, initial)
-        grade = spreadsheet_witnesses(run, benchmark, environment)
-        added, suffix_length, _ = grade(row, initial)
-        original_calls = tuple(settled(run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=tail.first_missing))
+        original_files, _, original_process, original = _snapshot_invocation(run, stage, snapshot)
+        added, suffix_length, _ = grade(row, snapshot)
         calls = _matching_calls(original_calls, original_files[0].parent.name, original_process["inference_calls"])
         for _, _, reply, *_ in calls:
             validate_response(reply)
-        if (row["task"]["task_id"] != task.task_id or row["messages"][0]["snapshot_id"] != initial
+        if (row["task"]["task_id"] != task.task_id or row["messages"][0]["snapshot_id"] != snapshot
                 or original_process["wire_errors"] or original["status"] != "finished"
                 or any(row[k] != original[k] for k in ("status", "output", "usage", "error_message"))
                 or row["messages"][1:-suffix_length] != original["messages"]):
-            raise ValueError("Saved Codex workbook audit differs from the actual initial execution")
-        entry = {"role": "initial", "repetition": 1, "snapshot_id": initial, "evidence": archive.name,
-                 "sha256": digest(archive), "reused": False,
-                 "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)}
-                               for f in (*original_files, *added)]}
-        audits[name] = {"task_ids": [task.task_id], "executions": [entry]}
+            raise ValueError("Saved Codex workbook audit differs from the actual execution")
+        entries.append({"role": saved_role, "repetition": repetition, "snapshot_id": snapshot,
+                        "evidence": archive.name, "sha256": digest(archive), "reused": False,
+                        "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)}
+                                      for f in (*original_files, *added)]})
+    if entries:
+        audits[name] = {"task_ids": [task.task_id], "executions": entries}
     witnesses = (*files, failed_file) if request is None else (*files, failed_file, request)
     discarded = {"discarded": {"provider": "provider-responses", "call_id": tail.first_missing,
                                "state": "invalid_response"}} if output_truncated else {}

@@ -210,6 +210,10 @@ class EditorTail:
             call["function"]["name"] == "write_file"
             and len(call["function"]["arguments"]) > 32768 for call in rejected
         )
+        self.long_shell = (
+            len(rejected) == 1 and rejected[0]["function"]["name"] == "shell"
+            and len(rejected[0]["function"]["arguments"]) > 32768
+        )
         if not self.truncated and not budget_stop and (
             "outside the declared call contract" not in (last[4] or "")
             or not any(tc["function"]["name"] not in allowed for tc in rejected)
@@ -504,6 +508,11 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     research_stop = extension.get("unbilled_research_editor_stop") is True
     integration = extension.get("integration_finalizer") is True
     archived_budget = recipe["budget"]
+    if (extension.get("spreadsheet_source_budget") is True
+            and (preceding or {}).get("spreadsheet_source_budget") is True):
+        if archived_source is None:
+            raise ValueError("Spreadsheet budget continuation requires the original source archive")
+        archived_budget = archived_source.intermediate_budget(archived_budget, extension)
     if research_stop:
         limit = extension["previous_request_limit"]
         if archived_source is None or preceding is None or not 0 < limit - archived_budget["requests"] <= 120:
@@ -536,6 +545,10 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
     if preceding is not None:
         extend_prefix(prefix, preceding, {**recipe, "invocation_prefix": binding},
                       archived_source=archived_source)
+    if extension.get("spreadsheet_source_budget") is True and m.get("replayed_usage") != {
+        **prefix.usage, "accounted_units": prefix.spent,
+    }:
+        raise ValueError("Spreadsheet continuation usage disagrees with the original provider receipts")
     ledger = ledger_status(run / "provider-chat")
     if (
         ledger["model"] != "deepseek-flash"
@@ -640,6 +653,7 @@ def extend_prefix(prefix, extension, recipe, *, archived_source=None):
             type(previous) is EditorTail
             and extension.get("terminal_editor") == p.name
             and witness_path.is_file()
+            and extension.get("spreadsheet_source_budget") is not True
         ):
             states = calls.pop(p.name, ())
             document = p / "result.json"
