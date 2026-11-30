@@ -172,6 +172,7 @@ class InvocationPrefix:
         static_large_write = (old['algorithm']['name'] == 'modular_rsi' and archived_source is None and
                               (source_name, old['harness']) in {
                                   ('bbeh', 'miniagent'), ('triviaqa', 'hermes'), ('triviaqa', 'pi'),
+                                  ('supergpqa', 'opencode'),
                               })
         if editor_repair and ((old['harness']!='miniagent' and archived_source is None
                                and not (searchqa_editor or exported_editor or static_large_write))

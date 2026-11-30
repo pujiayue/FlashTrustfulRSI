@@ -286,6 +286,7 @@ async def execute(args):
             if spec['harness'] == 'claude_code':
                 replay = prefix if role == 'source' and getattr(prefix, 'archived_claude_source', False) else None
                 audit_tail = (resume_plan.get('swe_claude_audit_tail') or
+                              resume_plan.get('math_claude_audit_tail') or
                               resume_plan.get('bfcl_claude_audit_tail') or
                               resume_plan.get('spreadsheet_claude_audit_tail') or
                               resume_plan.get('workbench_claude_audit_tail')) if resume_plan else None

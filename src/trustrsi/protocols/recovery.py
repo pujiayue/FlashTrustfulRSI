@@ -79,6 +79,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     swe_claude_tail = None
     bfcl_claude_tail = None
     bfcl_opencode_tail = None
+    math_claude_tail = None
     spreadsheet_claude_tail = None
     workbench_claude_tail = None
     swe_mini_tail = None
@@ -253,6 +254,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 from trustrsi.integrations.flashrsi.swe_claude_audit import SweClaudeAuditTail
 
                 swe_claude_tail = SweClaudeAuditTail(source, manifest, index)
+            elif (manifest['source']['name'], manifest['algorithm']['name'], manifest['harness']) == ('aime', 'gepa', 'claude_code'):
+                from trustrsi.evidence.claude_source import ClaudeMathAuditTail
+
+                math_claude_tail = ClaudeMathAuditTail(source, manifest, index)
             if tail_spec := index.get('banking_audit_tail'):
                 from trustrsi.integrations.flashrsi.tau_receipts import load_banking_audit_tail
 
@@ -346,6 +351,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
             'bfcl_claude_audit_tail':bfcl_claude_tail,
             'bfcl_opencode_audit_tail':bfcl_opencode_tail,
+            'math_claude_audit_tail':math_claude_tail,
             'appworld_mini_audit_tail':appworld_mini_tail,
             'appworld_frozen_budget_tail':appworld_frozen_budget_tail,
             'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
@@ -405,6 +411,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('swe_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('bfcl_claude_audit_tail') or plan.get('bfcl_opencode_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('math_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('spreadsheet_claude_audit_tail'):
         tail.verify(dest)

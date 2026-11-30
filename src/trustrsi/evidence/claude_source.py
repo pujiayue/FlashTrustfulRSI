@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import closing
 from copy import deepcopy
 from dataclasses import replace
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -15,7 +16,7 @@ from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL, normalize_native_me
 from trustrsi.provider import write_json
 
 from .provenance import digest
-from .provider_receipts import settled
+from .provider_receipts import settled, text_worker_transport
 
 
 def source_messages(run, counts):
@@ -162,18 +163,29 @@ class _TruncatedSourceTurn(_ReplayClaudeSource):
                         block["input"]["path"] = "<current native workspace>"
         return body
 
-    def __init__(self, run, turns, stopped, checksum, *, answer_style):
-        self.invocation = "source-000001"
+    def __init__(self, run, turns, stopped, checksum, *, answer_style, invocation="source-000001",
+                 reason="official Messages max_tokens"):
+        self.invocation = invocation
         self.expected = [(name, self.canonical(body), response, digest_)
                          for name, body, response, _, _, digest_ in turns]
         self.boundary = self.canonical(stopped)
         self.workspace = _working_directory(stopped)
         self.answer_style = answer_style
         self.receipt = {"source": str(run), "rejected_request": f"{self.invocation}-{len(turns) + 1:04d}",
-                        "request_sha256": checksum, "reason": "official Messages max_tokens"}
+                        "request_sha256": checksum, "reason": reason}
         self.restored = []
         self.resumed = False
         self.ready = Event()
+        self.archived_workers = frozenset()
+
+    def guard_worker(self, provider, timeout):
+        guarded = super().guard_worker(provider, timeout)
+
+        def invoke(protocol, body, request_id=None):
+            target = provider if request_id in self.archived_workers else guarded
+            return target.invoke(protocol, body, request_id=request_id)
+
+        return SimpleNamespace(budget=provider.budget, invoke=invoke)
 
     def transport(self, provider, output):
         def finish(protocol, body, request_id):
@@ -238,22 +250,24 @@ class ClaudeSourcePrefix:
 
 
 class ClaudeMathOutputPrefix(ClaudeSourcePrefix):
-    """Replay verified tool turns before a truncated first native math answer."""
+    """Replay verified source observations before a truncated native math answer."""
 
     PROFILES = {
-        "aime_claude_output_prefix": ("aime", "rrsi", ("Skill", "Glob")),
-        "reasoning_claude_output_prefix": ("evoagentbench-reasoning-subset", "ahe", ("Skill",)),
+        "aime_claude_output_prefix": ("aime", "rrsi", 1, ("Skill", "Glob")),
+        "reasoning_claude_output_prefix": ("evoagentbench-reasoning-subset", "ahe", 1, ("Skill",)),
+        "aime_gepa_claude_output_prefix": ("aime", "gepa", 6, ("Skill",)),
     }
 
     def __init__(self, binding, recipe, image, upstream, profile):
         from .invocation_prefix import settled_spend, signature
 
-        benchmark, method, expected_tools = self.PROFILES[profile]
+        benchmark, method, ordinal, expected_tools = self.PROFILES[profile]
         interrupted_call = len(expected_tools) + 1
         run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
         old = json.loads(manifest.read_bytes())
-        invocation = run / "invocations/source-000001"
+        source_paths = [run / "invocations" / f"source-{i:06d}" for i in range(1, ordinal+1)]
+        *earlier, invocation = source_paths
         status = json.loads((run / "status.json").read_bytes())
         if (
             set(binding) != {"directory", "manifest_sha256", profile}
@@ -264,15 +278,17 @@ class ClaudeMathOutputPrefix(ClaudeSourcePrefix):
             or old.get("resume_from") or old.get("invocation_prefix")
             or old.get("environments") or status["status"] != "failed"
             or (run / "trust/selection.json").exists()
-            or list((run / "invocations").iterdir()) != [invocation]
+            or set((run / "invocations").iterdir()) != set(source_paths)
             or any(old.get(key) != value for key, value in recipe.items() if key != "invocation_prefix")
         ):
-            raise ValueError("Expected the original first AIME Claude Code source interruption")
+            raise ValueError("Expected the sealed Claude Code math source interruption")
         self.inputs, process, result = (json.loads((invocation / field).read_bytes()) for field in (
             "input.json", "process.json", "result.json",
         ))
         rejected = f"{invocation.name}-{interrupted_call:04d}"
-        turns = tuple(settled(run, "messages", MESSAGES_URL, witnessed_rejection=rejected))
+        original = tuple(settled(run, "messages", MESSAGES_URL, witnessed_rejection=rejected))
+        turns = tuple(row for row in original if row[0].startswith(invocation.name + "-"))
+        workers = tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions"))
         database = run / "provider-messages/deepseek-debug.sqlite3"
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             failed, = db.execute(
@@ -286,24 +302,146 @@ class ClaudeMathOutputPrefix(ClaudeSourcePrefix):
             or identifier != rejected or state != "invalid_response" or request["model"] != "deepseek-flash"
             or response["model"] != "deepseek-flash" or response["stop_reason"] != "max_tokens"
             or response["usage"]["output_tokens"] != request["max_tokens"]
+            or sha256((MESSAGES_URL + "\0" + raw).encode()).hexdigest() != checksum
             or [row[0] for row in turns] != [f"{invocation.name}-{i:04d}" for i in range(1, interrupted_call)]
-            or tuple(settled(run, "chat", "https://api.deepseek.com/chat/completions"))
+            or len(workers) != (2 if ordinal > 1 else 0)
         ):
             raise ValueError("Expected the complete settled prefix followed by the archived output truncation")
-        for _, _, reply, *_ in turns:
+        for _, _, reply, *_ in original:
             validate_message(reply)
         tools = tuple(block["name"] for _, _, reply, *_ in turns
                       for block in reply["content"] if block["type"] == "tool_use")
         if tools != expected_tools:
             raise ValueError("Original math prefix contains unexpected native tools")
+        self.run = run
+        self.archived = {}
+        earlier_names = set()
+        for folder in earlier:
+            proofs = {name: digest(folder / name) for name in ("input.json", "process.json", "result.json")}
+            previous_input, previous_process, previous_result = (
+                json.loads((folder / name).read_bytes()) for name in proofs
+            )
+            count = previous_process["inference_calls"]
+            observed = [row[0] for row in original if row[0].startswith(folder.name + "-")]
+            if (not count or previous_process["returncode"] or previous_input["editing"]
+                    or previous_result["input_sha256"] != signature(previous_input)
+                    or previous_result["document"]["status"] != "finished"
+                    or observed != [f"{folder.name}-{index:04d}" for index in range(1, count+1)]):
+                raise ValueError("Incomplete settled Claude Code source trajectory")
+            self.archived[folder.name] = proofs
+            earlier_names.update(observed)
+        if earlier_names | {row[0] for row in turns} != {row[0] for row in original}:
+            raise ValueError("Unmatched official Claude Code source receipts")
+        worker_files = sorted((run / "trust/native/trajectories").glob("*-worker.json"))
+        self.worker_rows = {}
+        for index, (path, (name, question, answer, *_)) in enumerate(zip(worker_files, workers, strict=True), 1):
+            item = json.loads(path.read_bytes())
+            if (name != f"text-worker-{index:08d}" or question["messages"][-1]["content"] != item["prompt"]
+                    or answer["choices"][0]["message"]["content"] != item["trajectory"]["output"]):
+                raise ValueError("GEPA worker output differs from its sealed native reply")
+            self.worker_rows[name] = question, answer
         self.tail = _TruncatedSourceTurn(
             run, turns, request, checksum, answer_style="numerical" if benchmark == "aime" else "final",
+            invocation=invocation.name,
         )
+        self.tail.archived_workers = frozenset(self.worker_rows)
         self.tails = {invocation.name: self.tail}
         self.used = False
-        self.spent = settled_spend(run, interrupted_call)
+        calls = len(original) + len(workers) + 1
+        self.spent = settled_spend(run, calls)
         from trustrsi.deepseek_debug import ledger_status
 
         ledger = ledger_status(database.parent)
-        self.usage = {"requests": interrupted_call, "input_tokens": ledger["accounted_input"],
-                      "output_tokens": ledger["accounted_output"]}
+        self.usage = {"requests": calls, "input_tokens": ledger["accounted_input"] + sum(row[3] for row in workers),
+                      "output_tokens": ledger["accounted_output"] + sum(row[4] for row in workers)}
+
+    def take(self, output, payload):
+        from .invocation_prefix import signature
+
+        proofs = self.archived.pop(output.name, None)
+        if proofs is None:
+            if self.archived:
+                raise ValueError("The Claude source sequence diverged before its archive was consumed")
+            return super().take(output, payload)
+        folder = self.run / "invocations" / output.name
+        if any(digest(folder / key) != checksum for key, checksum in proofs.items()):
+            raise ValueError("A settled Claude source receipt was changed")
+        original = json.loads((folder / "input.json").read_bytes())
+        rebound = {**payload, "config": {**payload["config"], "source_dir": original["config"]["source_dir"]}}
+        if rebound != original or Path(payload["config"]["source_dir"]).resolve() != output.parents[1] / "seed":
+            raise ValueError("The Claude source task or native snapshot differs from its receipt")
+        result = json.loads((folder / "result.json").read_bytes())
+        write_json(output / "input.json", payload)
+        write_json(output / "result.json", {**result, "input_sha256": signature(payload)})
+        write_json(output / "reused.json", {"source": str(self.run), "hashes": proofs})
+        return result["document"]
+
+    def worker_transport(self, provider):
+        return text_worker_transport(provider, self.worker_rows, self.tail.archived_workers)
+
+    def verify_history(self, directory):
+        if self.archived or self.worker_rows:
+            raise ValueError("Unused archived native math source or worker replies")
+        if self.tail.archived_workers:
+            events = json.loads((self.run / "trust/events.json").read_bytes())
+            current = json.loads((directory / "events.json").read_bytes())
+            if not events or current[:len(events)] != events:
+                raise ValueError("Native GEPA decisions diverged before the interrupted math task")
+        super().verify_history(directory)
+
+
+class ClaudeMathAuditTail(_TruncatedSourceTurn):
+    """Finish a frozen math rollout after a refused native shell request."""
+
+    def __init__(self, run, manifest, index):
+        from .invocation_prefix import signature
+
+        audit, = manifest["audits"]
+        self.role = f"{audit['name']}-initial-rep2"
+        invocation = f"{self.role}-000001"
+        rejected = index["discarded"]
+        if ((manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+                != ("aime", "gepa", "claude_code") or manifest.get("environments")
+                or manifest["scope"] != "development_only" or manifest["formal_data_used"]
+                or manifest.get("invocation_prefix", {}).get("aime_gepa_claude_output_prefix") is not True
+                or [row["evidence"] for row in index["audits"][audit["name"]]["executions"]]
+                != [f"{audit['name']}-initial.json"]
+                or rejected != {"provider": "provider-messages", "call_id": f"{invocation}-0002",
+                                "state": "invalid_response"}):
+            raise ValueError("Expected the sealed second initial AIME rollout")
+        root = run / "invocations" / invocation
+        self.inputs, process, result = (
+            json.loads((root / key).read_bytes()) for key in ("input.json", "process.json", "result.json")
+        )
+        rows = tuple(row for row in settled(run, "messages", MESSAGES_URL, witnessed_rejection=rejected["call_id"])
+                     if row[0].startswith(invocation + "-"))
+        ledger = run / "provider-messages/deepseek-debug.sqlite3"
+        with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+            raw, reply, checksum = db.execute(
+                "SELECT request,response,request_hash FROM calls WHERE call_id=?", (rejected["call_id"],)
+            ).fetchone()
+        request, refusal = json.loads(raw), json.loads(reply)
+        validate_message(refusal)
+        if (sha256((MESSAGES_URL + "\0" + raw).encode()).hexdigest() != checksum
+                or signature(self.inputs) != result["input_sha256"] or self.inputs["editing"]
+                or process["returncode"] or process["inference_calls"] != 2
+                or result["document"]["status"] != "error"
+                or [row[0] for row in rows] != [f"{invocation}-0001"]
+                or [block["name"] for block in refusal["content"] if block["type"] == "tool_use"] != ["Bash"]
+                or "Bash" in {tool["name"] for tool in request["tools"]}
+                or [block["name"] for block in rows[0][2]["content"] if block["type"] == "tool_use"] != ["Skill"]):
+            raise ValueError("The original math audit did not stop at its witnessed shell refusal")
+        validate_message(rows[0][2])
+        super().__init__(run, rows, request, checksum, answer_style="numerical", invocation=invocation,
+                         reason="undeclared Messages Bash request")
+        self.tails = {invocation: self}
+
+    def take(self, output, payload):
+        rebound = {**payload, "config": {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}}
+        if output.name != self.invocation or self.resumed or rebound != self.inputs:
+            raise ValueError("The resumed AIME audit changed its native task or version")
+
+    def verify(self, destination):
+        if not self.resumed or len(self.restored) != len(self.expected):
+            raise ValueError("The AIME audit did not consume its settled tool exchange")
+        write_json(destination / "continued-aime-claude-audit.json", {**self.receipt, "reused": self.restored})
