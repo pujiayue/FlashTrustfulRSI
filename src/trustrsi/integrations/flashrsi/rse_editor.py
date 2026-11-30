@@ -218,8 +218,9 @@ class RSEWorkbookEditorPrefix(InvocationPrefix):
             if tail.edits or tail.remaining != 1:
                 raise ValueError("Expected an untouched ADAS checkout at its final turn")
             tail.finish_text_only()
-        elif (method, case) == ("arbor", "openclaw") and extension is None and set(base) == prefix_keys | {"editor_rejection"}:
-            executor = "worker-000004"
+        elif (method == "arbor" and case in {"openclaw", "hermes"} and extension is None
+              and set(base) == prefix_keys | {"editor_rejection"}):
+            executor = {"openclaw": "worker-000004", "hermes": "worker-000005"}[case]
             if (binding["editor_rejection"] != executor
                     or not _read(run / "invocations" / executor / "input.json")["prompt"].startswith("[Arbor: execute]")):
                 raise ValueError("Expected the archived Arbor executor")

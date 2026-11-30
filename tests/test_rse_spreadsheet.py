@@ -52,6 +52,22 @@ class WorkbookFindingRetryTests(unittest.TestCase):
 
 
 class WorkbookSubmissionReplayTests(unittest.TestCase):
+    def test_replayed_submission_allows_only_the_declared_workbook_delivery(self):
+        from trustrsi.integrations.flashrsi.rse_audit_delivery import _checked_submit_reply
+
+        def reply(command):
+            return {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [{
+                "function": {"name": "bash", "arguments": json.dumps({"command": command})},
+            }]}}]}
+
+        absolute = "python /workspace/environment/tool.py workbook_submit '{}'"
+        relative = "cd /workspace && python environment/tool.py workbook_submit '{}'"
+        for command in (absolute, relative):
+            response = reply(command)
+            self.assertIs(_checked_submit_reply(response), response)
+        with self.assertRaisesRegex(ValueError, "declared workbook submission"):
+            _checked_submit_reply(reply(relative.replace("workbook_submit", "workbook_read")))
+
     def test_only_save_metadata_may_change_in_a_reconstructed_submission(self):
         from trustrsi.integrations.flashrsi.rse_budget import same_workbook
 

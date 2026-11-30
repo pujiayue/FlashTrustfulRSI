@@ -390,6 +390,9 @@ class SpreadsheetAuditTail:
     def used(self):
         return not self.replies
 
+    def _normalize(self, request, source_dir):
+        return _workbook_request_values(request, self.harness, source_dir)
+
     def bind(self, out, payload, invoke):
         if {**payload, "config": {**payload["config"], "source_dir": self.archive["config"]["source_dir"]}} != self.archive:
             raise ValueError("Spreadsheet audit continuation changed its task or snapshot input")
@@ -407,8 +410,8 @@ class SpreadsheetAuditTail:
             if self.harness == "opencode":
                 current, prior = checkout_request(current), checkout_request(prior)
             if (protocol != "chat" or request_id != expected
-                    or _workbook_request_values(current, self.harness, payload["config"]["source_dir"])
-                    != _workbook_request_values(prior, self.harness, self.archive["config"]["source_dir"])):
+                    or self._normalize(current, payload["config"]["source_dir"])
+                    != self._normalize(prior, self.archive["config"]["source_dir"])):
                 raise ValueError(f"Reconstructed Spreadsheet audit request differs at {expected}")
             reply = deepcopy(response)
             if self.harness == "pi":

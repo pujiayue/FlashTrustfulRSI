@@ -116,6 +116,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified Spreadsheet Codex audit receipt')
             discarded = index.get('discarded')
+        if index.get('reconciler') == 'rse-workbook-delivery':
+            from trustrsi.integrations.flashrsi.rse_audit_delivery import reconcile_rse_audit_delivery
+
+            expected, spreadsheet_tail = reconcile_rse_audit_delivery(source, index.get('prior_submission'))
+            if index != expected:
+                raise ValueError('Unverified RSE workbook submission receipt')
         if index.get('reconciler') == 'gdpval-budget':
             from trustrsi.integrations.flashrsi.gdpval_receipts import reconcile_gdpval_audit
 
@@ -212,6 +218,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     if not ledgers:raise ValueError('Resume requires original model receipts')
     if supplement or jobbench_rubric:
         ledgers['supplement:provider-judge'] = judge_ledger
+    if supplemental_submission := getattr(spreadsheet_tail, 'supplement_ledger', None):
+        ledgers['supplement:provider-chat'] = supplemental_submission
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
         ledgers.update({f'source:{key}':value for key,value in previous['ledgers'].items()})

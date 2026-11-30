@@ -23,7 +23,14 @@ def _read(path):
 def verified_rse_rollout(run, trace, invocation, benchmark, scorer, tasks, snapshot, requests, *, task_id=None):
     """Regrade a recorded workbook and bind the score to its observed actor and artifact."""
     serialized = _read(trace)
+    if serialized["snapshot_id"] != snapshot:
+        raise ValueError("RSE source trajectory changed its original snapshot")
     (raw,) = [row for row in serialized["trajectories"] if task_id is None or row["task"]["task_id"] == task_id]
+    return verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests)
+
+
+def verified_rse_row(run, raw, invocation, benchmark, scorer, tasks, snapshot, requests):
+    """Verify one graded source or holdout row against the isolated workbook and provider."""
     event = raw["messages"][-1]
     task = benchmark.tasks[raw["task"]["task_id"]]
     _, episode, _, source_sha = scorer.tasks[task.task_id, task.metadata["task_checksum"]]
@@ -48,7 +55,7 @@ def verified_rse_rollout(run, trace, invocation, benchmark, scorer, tasks, snaps
         or root / "recalculated" / "submission.xlsx" != artifact
         or any(i != f"{invocation}-{j:04d}" for j, (i, *_) in enumerate(calls, 1))
         or receipt["status"] != "completed" or receipt["verifier"] != event
-        or serialized["snapshot_id"] != snapshot or inputs["snapshot_id"] != snapshot
+        or inputs["snapshot_id"] != snapshot
         or event["snapshot_id"] != snapshot or event["judge_image"] != scorer.image
         or inputs["environment"] != identity or any(event.get(k) != v for k, v in identity.items())
         or raw["status"] != "finished" or inputs.get("editing") or process["returncode"]
