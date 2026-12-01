@@ -17,7 +17,14 @@ def non_usage_values(component, value):
     raise ValueError("Unexpected historical usage comparison")
 
 
-def attach_passive_replays(attempts, indexes):
+def attach_passive_replays(attempts, indexes, *, skip_unmatched=False):
+    """Attach sealed replays and optionally report sources invalidated by revalidation.
+
+    ``skip_unmatched`` is intended only for rebuilding a longitudinal report after
+    receipt validation becomes stricter.  Artifact corruption and conflicting
+    metrics remain hard errors.
+    """
+    skipped = []
     sources = {
         Path(a["evidence"][0]["path"]).resolve(): a
         for a in attempts
@@ -36,6 +43,10 @@ def attach_passive_replays(attempts, indexes):
             source = replay["source_result"]
             attempt = sources.get(Path(source["path"]).resolve())
             if attempt is None or attempt["evidence"][0]["sha256"] != source["sha256"]:
+                if skip_unmatched:
+                    skipped.append({"replay": ref, "source_result": source,
+                                    "reason": "source_not_currently_completed_and_online_verified"})
+                    continue
                 raise ValueError("Passive replay does not match a completed online source")
             if any(attempt[k] != replay[k] for k in ("algorithm", "harness", "source_benchmark")):
                 raise ValueError("Passive replay is for a different source combination")
@@ -66,6 +77,7 @@ def attach_passive_replays(attempts, indexes):
                 for key in values.keys() - original.keys():
                     original[key] = values[key]
                     attempt.setdefault("replayed_metrics", {}).setdefault(audit, {})[key] = ref
+    return skipped
 
 
 def attach_replay_differences(attempts, index):

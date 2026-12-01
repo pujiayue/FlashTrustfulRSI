@@ -16,12 +16,17 @@ def main():
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
     p.add_argument('--passive-replay-index', nargs='+', default=[],type=Path,help='Verified additional metrics from sealed online trajectories')
+    p.add_argument('--skip-unmatched-passive-replays', action='store_true',
+                   help='Keep revalidated incomplete sources out and record their unattached replays')
     p.add_argument('--replay-differences', type=Path, help='Verified per-audit differences from a fresh passive recalculation')
     args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     attempts=[row for root in args.batches for row in collect_batch(root)]
+    passive_replay_skips=[]
     if args.passive_replay_index:
         from trustrsi.experiments.reports.replay import attach_passive_replays
-        attach_passive_replays(attempts,args.passive_replay_index)
+        passive_replay_skips=attach_passive_replays(
+            attempts,args.passive_replay_index,
+            skip_unmatched=args.skip_unmatched_passive_replays)
     if args.replay_differences:
         from trustrsi.experiments.reports.replay import attach_replay_differences
         attach_replay_differences(attempts, args.replay_differences)
@@ -62,6 +67,7 @@ def main():
             'harness':manifest.get('harness','miniagent'),'status':'sealed_cohorts_reproduced' if complete_comparison(replay) else 'incomplete_judge_pairs','evidence':file_receipt(path),
             'comparison_kind':replay['comparison_kind'],'scores':replay,'online_calls':len(ledger['calls'])})
     result['dtap']=dtap
+    result['passive_replay_skips']=passive_replay_skips
     result['generated_at']=datetime.now(timezone.utc).isoformat()
     result['report_generator']=file_receipt(Path(__file__))
     write_json(args.output/'coverage.json',result)

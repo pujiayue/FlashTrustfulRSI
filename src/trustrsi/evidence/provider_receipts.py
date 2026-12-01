@@ -86,7 +86,11 @@ def verified_http_interruption(database, call_id, endpoint):
     if (
         sha256((endpoint + '\0' + body).encode()).hexdigest() != checksum
         or json.loads(body)['model'] != info['model'] or response['truncated']
-        or (http_status, error_type) not in {(402, 'insufficient_balance_error'), (429, 'rate_limit_error')}
+        or (http_status, error_type) not in {
+            (402, 'insufficient_balance_error'),
+            (429, 'rate_limit_error'),
+            (503, 'service_unavailable_error'),
+        }
     ):
         raise ValueError('Official request did not end at the recorded provider interruption')
     return {'http_status': http_status, 'error_type': error_type, 'request_sha256': checksum}

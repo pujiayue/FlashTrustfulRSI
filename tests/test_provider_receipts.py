@@ -47,7 +47,7 @@ class ProviderReceiptTests(unittest.TestCase):
             self.assertEqual(witness["original_call_id"], "source-000003-0001")
             self.assertTrue(witness["reused_model_reply"])
 
-    def test_http_stop_requires_an_exact_official_balance_or_rate_receipt(self):
+    def test_http_stop_requires_an_exact_official_interruption_receipt(self):
         endpoint = "https://api.deepseek.com/chat/completions"
         body = json.dumps({"model": "deepseek-flash"})
         checksum = sha256((endpoint + "\0" + body).encode()).hexdigest()
@@ -70,6 +70,11 @@ class ProviderReceiptTests(unittest.TestCase):
                     "http_status": 402, "error_type": "insufficient_balance_error",
                     "request_sha256": checksum,
                 })
+                service = {**response, "http_status": 503,
+                           "error_body": json.dumps({"error": {"type": "service_unavailable_error"}})}
+                db.execute("UPDATE calls SET response=?", (json.dumps(service),))
+                db.commit()
+                self.assertEqual(verified_http_interruption(database, "one", endpoint)["http_status"], 503)
                 db.execute("UPDATE calls SET response=?", (json.dumps({**response, "http_status": 400}),))
                 db.commit()
                 with self.assertRaises(ValueError):

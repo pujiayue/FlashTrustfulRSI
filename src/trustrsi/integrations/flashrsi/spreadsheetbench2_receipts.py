@@ -741,13 +741,20 @@ def reconcile_spreadsheet_audit(run):
     state = _read(run / "status.json")
     profile = manifest["algorithm"]["name"], manifest["harness"]
     turn_limit = profile == ("skillopt", "pi")
+    previous = None
+    if manifest.get("resume_from"):
+        from trustrsi.protocols.recovery import inspect_sealed_run
+
+        previous = inspect_sealed_run(manifest["resume_from"], manifest)
+        if previous["spreadsheet_audit_tail"] is None:
+            raise ValueError("Spreadsheet continuation is missing its verified prior tail")
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
             or profile not in {
                 ("gepa", "opencode"), ("gepa", "pi"), ("gepa", "hermes"), ("gepa", "openclaw"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"), ("opro", "hermes"), ("skillopt", "pi"),
             }
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
-            or manifest.get("resume_from") or state["status"] != "failed"
+            or state["status"] != "failed"
             or config["name"] != "spreadsheetbench2-native-runtime"):
         raise ValueError("Expected a supported native Spreadsheet development audit")
     name = audit["name"]
@@ -765,13 +772,17 @@ def reconcile_spreadsheet_audit(run):
     completed = {p.stem for p in trust.glob(f"{name}-*.json")}
     if not 0 < len(completed) < len(roles) or completed != {r[-1] for r in roles[:len(completed)]}:
         raise ValueError("Spreadsheet audit arms must form a completed prefix")
+    provider = run / "provider-chat"
+    failures = [call for call in ledger_status(provider)["calls"] if call["state"] != "success"]
     interruption = None
-    if profile == ("opro", "hermes"):
-        provider = run / "provider-chat"
-        (rejected,) = [call for call in ledger_status(provider)["calls"] if call["state"] != "success"]
+    rejected = None
+    if failures:
+        (rejected,) = failures
         interruption = verified_http_interruption(provider / "deepseek-debug.sqlite3", rejected["call_id"], _CHAT)
-        if interruption["http_status"] != 429:
-            raise ValueError("Only a settled concurrency rejection can resume this workbook")
+        allowed = (interruption["http_status"] == 503
+                   or profile == ("opro", "hermes") and interruption["http_status"] == 429)
+        if not allowed:
+            raise ValueError("Only a settled service interruption can resume this workbook")
         all_calls = tuple(settled(run, "chat", _CHAT, witnessed_rejection=rejected["call_id"],
                                  rejected_state="http_error"))
     else:
@@ -786,10 +797,22 @@ def reconcile_spreadsheet_audit(run):
     entries = []
     for role, rep, snapshot, stem in roles[:len(completed)]:
         archive = trust / f"{stem}.json"
+        key = (name, role, rep)
+        if previous is not None and key in previous["cached"]:
+            inherited = Path(previous["source"]) / "trust" / archive.name
+            if digest(archive) != digest(inherited):
+                raise ValueError("Inherited Spreadsheet audit arm changed")
+            entries.append({"role": role, "repetition": rep, "snapshot_id": snapshot,
+                            "evidence": archive.name, "sha256": digest(archive), "reused": True,
+                            "witnesses": [{"file": str(inherited), "sha256": digest(inherited)}]})
+            continue
         (row,) = _read(archive)
         files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
         added, count, _ = verifier(row, snapshot)
-        _matching_calls(all_calls, files[0].parent.name, process["inference_calls"])
+        carried = ()
+        if previous is not None and stem == previous["spreadsheet_audit_tail"].role:
+            carried = tuple(previous["spreadsheet_audit_tail"].replies)
+        _matching_calls(all_calls, files[0].parent.name, process["inference_calls"], carried=carried)
         if (row["task"]["task_id"] != task or row["messages"][0]["snapshot_id"] != snapshot
                 or any(row[key] != doc[key] for key in ("status", "output", "usage", "error_message"))
                 or doc["status"] != "finished" or process["wire_errors"]
@@ -804,7 +827,8 @@ def reconcile_spreadsheet_audit(run):
     _, _, snapshot, stem = roles[len(completed)]
     files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
     count = process["inference_calls"]
-    tail = _matching_calls(all_calls, files[0].parent.name, count if turn_limit else count - 1)
+    tail = _matching_calls(all_calls, files[0].parent.name,
+                           count if turn_limit and interruption is None else count - 1)
     if interruption is not None and rejected["call_id"] != f"{files[0].parent.name}-{count:04d}":
         raise ValueError("The concurrency rejection does not belong to the next missing workbook arm")
     (failed_episode,) = (
@@ -813,7 +837,8 @@ def reconcile_spreadsheet_audit(run):
     )
     failure_path, failure = failed_episode
     error_type = "TransportError" if interruption is not None else "BudgetExceeded"
-    wire_errors = [] if turn_limit else [{"error_type": error_type, "calls": count}]
+    wire_errors = ([] if turn_limit and interruption is None
+                   else [{"error_type": error_type, "calls": count}])
     if (doc["status"] != "error" or process["wire_errors"] != wire_errors
             or inputs["environment"]["task_id"] != task or failure["phase"] != "harness"
             or failure["submission"] is not None
@@ -821,7 +846,9 @@ def reconcile_spreadsheet_audit(run):
             or failure["task_checksum"] != native_task.metadata["task_checksum"]):
         raise ValueError("Spreadsheet continuation differs from the witnessed tool episode")
     edited = verify_workbook_observations(Path(native_task.env) / "environment/input.xlsx", failure["tools"])
-    if turn_limit:
+    if interruption is not None and state["error"] != f"Native trajectory failed: {doc['error_message']}":
+        raise ValueError("Spreadsheet provider interruption differs from the terminal run state")
+    if turn_limit and interruption is None:
         if (state["error"] != "Native trajectory failed: Pi reached max_turns"
                 or doc["error_message"] != "Pi reached max_turns"
                 or count != manifest["target"]["max_turns"] or count != inputs["config"]["max_turns"]

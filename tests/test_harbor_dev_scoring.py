@@ -163,6 +163,9 @@ class DeveloperArtifactTests(unittest.TestCase):
             record(9)
             with self.assertRaises(ValueError):
                 attach_passive_replays([source], [index])
+            skipped = attach_passive_replays([], [index], skip_unmatched=True)
+            self.assertEqual(len(skipped), 1)
+            self.assertEqual(skipped[0]["source_result"], file_receipt(original))
             record(1)
             attach_passive_replays([source], [index])
             self.assertEqual(source["replayed_metrics"]["heldout"]["B"], file_receipt(replay))
