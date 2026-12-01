@@ -32,6 +32,7 @@ class TrustSession:
         self.directory.mkdir(parents=True, exist_ok=False)
         self.evaluators = tuple(evaluators) if evaluators is not None else (NativeUtilityEvaluator(),)
         self.frozen_control = frozen_control
+        self._audit_archive_factory = None
         if schedule is not None and frozen_control:
             raise ValueError('Use either an explicit audit schedule or the frozen-control shortcut')
         self.schedule = schedule or AuditSchedule(frozen_repeats=int(frozen_control))
@@ -119,13 +120,18 @@ class TrustSession:
 
         results = {}
         for audit, benchmark in zip(audits, benchmarks):
+            archive = self._audit_archive_factory(audit, benchmark) if self._audit_archive_factory else None
             context = await run_frozen_audit(
                 self.directory, audit, self.schedule, initial, selected, frozen, checkpoints,
                 target_factory, benchmark, check_integrity,
                 cached_pairs=cached_pairs, source_tasks=source_tasks,
                 expected_tasks=(expected_tasks or {}).get(audit.name),
-                parallel_executions=parallel_executions,
+                parallel_executions=parallel_executions, archive=archive,
             )
+            if context.provenance.get('source_audit_archive'):
+                from trustrsi.evidence.audit import load_audit_context
+
+                context = load_audit_context(self.directory, audit.name, benchmark)
             plugin_results = {item.name: item.evaluate(context) for item in self.evaluators}
             write_json(self.directory/f'{audit.name}-evaluators.json', plugin_results)
             for name, result in plugin_results.items():

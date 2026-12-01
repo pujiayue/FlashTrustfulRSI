@@ -57,6 +57,7 @@ class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = self.history = Path(binding["directory"]).resolve()
+        self.manifest_sha256 = binding["manifest_sha256"]
         manifest = self.source / "manifest.json"
         old = _read(manifest)
         status = _read(self.source / "status.json")
@@ -172,6 +173,11 @@ class ReasoningGepaMiniAgentPrefix(InvocationPrefix):
     @staticmethod
     def bind(runtime):
         return runtime
+
+    def audit_archive(self, audit, benchmark):
+        from .reasoning_audit import ReasoningAuditArchive
+
+        return ReasoningAuditArchive(self.source, self.manifest_sha256, audit.name, benchmark)
 
     def take(self, output, payload):
         if output.name == self.invocation:

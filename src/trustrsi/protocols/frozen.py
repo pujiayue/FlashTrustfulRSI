@@ -20,11 +20,15 @@ def execution_plan(schedule, initial, selected, checkpoints):
 
 async def run_frozen_audit(directory, spec, schedule, initial, selected, snapshots,
                            checkpoints, target_factory, benchmark, check_integrity, *,
-                           cached_pairs=None, source_tasks=None, expected_tasks=None, parallel_executions=False):
+                           cached_pairs=None, source_tasks=None, expected_tasks=None, parallel_executions=False,
+                           archive=None):
     tasks = audit_tasks(benchmark, source_tasks or ())
     if expected_tasks is not None and tasks != expected_tasks:
         raise ValueError('Audit task definitions changed after preflight')
+    if archive is not None and (cached_pairs is not None or source_tasks is None):
+        raise ValueError('An independent audit archive requires the frozen source split and its own receipts')
     targets = []
+    witnessed = set()
     roles = [(role, repetition, snapshot)
              for role, repeats, snapshot in execution_plan(schedule, initial, selected, checkpoints)
              for repetition in range(1, repeats + 1)]
@@ -36,6 +40,10 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
         cached = cache.get((spec.name, role, repetition))
         if cached is None and repetition == 1:
             cached = cache.get((spec.name, role))
+        if archive is not None:
+            cached = archive.match(role, repetition, native_adapter.snapshots.identity(snapshot), tasks)
+            if cached is not None:
+                witnessed.add(f'{key}.json')
         if cached is not None:
             rows = tuple(cached)
             if any(row.status != 'finished' for row in rows):
@@ -80,6 +88,9 @@ async def run_frozen_audit(directory, spec, schedule, initial, selected, snapsho
                             evidence=run.evidence, sha256=files[run.evidence], reused=run.reused)
                        for run in executions],
     }
+    if witnessed:
+        manifest['source_audit_archive'] = archive.binding
+        manifest['witnessed_recovered_executions'] = sorted(witnessed)
     write_json(directory / f'{spec.name}-executions.json', manifest)
     if any(row.status != 'finished' for run in executions for row in run.rows):
         raise ValueError('Incomplete audit trajectories; see archived native rows')

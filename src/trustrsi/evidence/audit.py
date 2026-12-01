@@ -68,6 +68,11 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
     if unfinished:
         raise ValueError('Saved audit is incomplete or native scores did not reproduce')
     manifest = {k: v for k, v in manifest.items() if k != "witnessed_recovered_executions"}
+    if saved_archive := manifest.get("source_audit_archive"):
+        from trustrsi.integrations.flashrsi.reasoning_audit import ReasoningAuditArchive
+
+        witnessed = ReasoningAuditArchive.verify_saved(directory, audit, benchmark, saved_archive, executions)
+        manifest = dict(manifest, witnessed_recovered_executions=witnessed)
     if recovery_binding and (
         recovery_binding.get("reconciled_index") or recovery_binding.get("extend_audit_repeats") is True
     ):

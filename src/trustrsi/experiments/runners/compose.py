@@ -415,6 +415,7 @@ async def execute(args):
                 spec['algorithm']['name'], spec['algorithm'],
                 target=source_target, worker=worker, benchmark=benchmark(spec['source']),
             )
+            session._audit_archive_factory = getattr(prefix, 'audit_archive', None)
             result = await session.evolve(algorithm, audits, target, benchmark)
             if first_call is not None and not first_call.used:
                 raise ValueError('Native run did not consume the interrupted source request')
