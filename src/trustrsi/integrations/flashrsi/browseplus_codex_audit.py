@@ -164,16 +164,23 @@ def reconcile_browseplus_codex_audit(directory, budget):
     environment, = spec["environments"]
     name = audit["name"]
     cap = spec["budget"]["per_call_output"]
+    profile = spec["algorithm"]["name"]
+    boundaries = {
+        "ahe": ("selected", 1, 6, 2),
+        "adas": ("selected", 2, 7, 3),
+        "arbor": ("initial", 1, 6, 0),
+        "darwinx": ("initial", 1, 6, 0),
+    }
     if (
         (spec["source"]["name"], spec["harness"], environment["name"])
         != ("evoagentbench-browseplus-subset", "codex", "browseplus-native-bm25")
-        or spec["algorithm"]["name"] not in {"ahe", "adas"}
+        or profile not in boundaries
         or audit["benchmark"]["name"] != spec["source"]["name"] or state["status"] != "failed"
         or spec["scope"] != "development_only" or spec["formal_data_used"] or spec["runs_formal_eval"]
         or spec["model"] != "deepseek-flash" or spec.get("resume_from")
         or cap != 16384 or budget != {**spec["budget"], "per_call_output": 32768}
     ):
-        raise ValueError("Expected BrowseComp-Plus Codex to stop at the selected development arm")
+        raise ValueError("Expected BrowseComp-Plus Codex to stop at a witnessed development arm")
     bench = create_benchmark(audit["benchmark"])
     task, = bench.load()["test"]
     membership = spec["input_membership"]
@@ -193,25 +200,21 @@ def reconcile_browseplus_codex_audit(directory, budget):
     if completed != {_stem(name, role, repeat) for role, repeat, _ in prefix} or len(prefix) >= len(planned):
         raise ValueError("BrowseComp-Plus grades do not form an ordered audit prefix")
     version, repeat, snapshot = planned[len(prefix)]
-    expected_version, expected_repeat, count, prior_arms = {
-        "ahe": ("selected", 1, 6, 2),
-        "adas": ("selected", 2, 7, 3),
-    }[spec["algorithm"]["name"]]
+    expected_version, expected_repeat, count, prior_arms = boundaries[profile]
     if (version, repeat, len(prefix)) != (expected_version, expected_repeat, prior_arms):
         raise ValueError("BrowseComp-Plus stopped outside its witnessed Codex audit arm")
     role = _stem(name, version, repeat)
     invocation, stopped, inputs, process, output = _invocation(run, role)
     call = f"{invocation}-{count:04d}"
-    profile = spec["algorithm"]["name"]
-    archive_type = _BrowsePlusResponseArchive if profile == "adas" else CodexResponseArchive
+    archive_type = CodexResponseArchive if profile == "ahe" else _BrowsePlusResponseArchive
     archive = archive_type(run, invocation, cap, rejected_call=call, rejection="max_output_tokens")
     if (
         len(archive.entries) != count or process["inference_calls"] != count or output["status"] != "error"
         or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]
         or inputs["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
     ):
-        raise ValueError("The selected BrowseComp-Plus arm did not reach its recorded Responses cap")
-    if profile == "adas":
+        raise ValueError("The BrowseComp-Plus arm did not reach its recorded Responses cap")
+    if profile != "ahe":
         _verify_retrieval_prefix(archive)
     judge = load_judge(Path(environment["judge_source"]))
     replies = {reply["id"]: (request, reply) for _, request, reply, *_ in settled(run, "judge", _CHAT)}
@@ -223,7 +226,7 @@ def reconcile_browseplus_codex_audit(directory, budget):
     return {
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-codex-output-stop",
         "source": str(run), "manifest_sha256": digest(manifest_path), "model_calls": 0,
-        "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
+        "audits": {name: {"task_ids": [task.task_id], "executions": entries}} if entries else {},
         "discarded": {"provider": "provider-responses", "call_id": call, "state": "invalid_response"},
         "interruption": {"input_sha256": digest(stopped[0]), "settled_requests": count - 1},
     }, BrowsePlusCodexAuditTail(role, inputs, archive, str(run))
