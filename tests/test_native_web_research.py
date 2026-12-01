@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from trustrsi.integrations.flashrsi.deepsearch_audit import _sealed_operations
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
@@ -10,6 +11,14 @@ from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usa
 
 
 class WebResearchTests(unittest.TestCase):
+    def test_sealed_deepsearch_replay_rejects_undeclared_work(self):
+        reply = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
+            {"function": {"name": "exec", "arguments":
+                          '{"command":"python /workspace/environment/tool.py --describe other_tool"}'}}
+        ]}}]}
+        with self.assertRaisesRegex(ValueError, "undeclared public retrieval"):
+            _sealed_operations([("id", {}, reply, 0, 0, "checksum")], {"messages": []})
+
     def test_offline_judge_usage_allows_only_missing_optional_null_counters(self):
         usage = {"completion_tokens": 224, "prompt_tokens_details": {"cached_tokens": 640}}
         archived = {**usage, "prompt_tokens_details": {

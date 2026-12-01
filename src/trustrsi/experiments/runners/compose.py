@@ -311,6 +311,7 @@ async def execute(args):
                               resume_plan.get('jobbench_audit_tail') or
                               resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('officeqa_audit_tail') or
+                              resume_plan.get('deepsearch_audit_tail') or
                               resume_plan.get('browseplus_audit_tail') or
                               resume_plan.get('appworld_frozen_budget_tail') or
                               resume_plan.get('livemath_openclaw_audit_tail')) if resume_plan else None
@@ -338,6 +339,8 @@ async def execute(args):
                 agent = bind_miniagent(native_adapter.create_agent(spec['harness'], config), image=args.image,
                     provider=wire, artifact_dir=directory/'invocations', role=role_slug, prefix=replay)
             runtime = environment_prefix.bind(task_environment) if environment_prefix and role == 'source' else task_environment
+            if audit_tail and role == audit_tail.role and (bind_environment := getattr(audit_tail, 'bind_environment', None)):
+                runtime = bind_environment(runtime)
             if replay_judge and role == 'source':
                 runtime = replay_source_environment
             if resume_plan and resume_plan.get('banking_audit_tail'):

@@ -89,6 +89,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     appworld_frozen_budget_tail = None
     livemath_openclaw_tail = None
     officeqa_tail = None
+    deepsearch_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -188,6 +189,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, officeqa_tail = reconcile_officeqa_control(source)
             if index != expected:
                 raise ValueError('Unverified OfficeQA control receipt')
+            discarded = index['discarded']
+        elif index.get('reconciler') == 'deepsearchqa-balance-stop':
+            from trustrsi.integrations.flashrsi.deepsearch_audit import reconcile_deepsearch_audit
+
+            expected, deepsearch_tail = reconcile_deepsearch_audit(source)
+            if index != expected:
+                raise ValueError('Unverified DeepSearchQA audit receipt')
             discarded = index['discarded']
         elif index.get('reconciler') == 'widesearch-output-stop':
             from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit
@@ -372,7 +380,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'appworld_frozen_budget_tail':appworld_frozen_budget_tail,
             'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
             'workbench_claude_audit_tail':workbench_claude_tail,
-            'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail}
+            'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail,
+            'deepsearch_audit_tail':deepsearch_tail}
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
@@ -451,6 +460,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         if not tail.used:
             raise ValueError('The OfficeQA control did not consume the verified tool context')
         write_json(dest/'continued-officeqa-audit.json', tail.seal)
+    if tail := plan.get('deepsearch_audit_tail'):
+        tail.verify(dest)
     if tail := plan.get('browseplus_audit_tail'):
         if not tail.used:
             raise ValueError('BrowseComp-Plus did not continue its verified final request')
