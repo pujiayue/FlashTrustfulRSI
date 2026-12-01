@@ -7,7 +7,7 @@ import shlex
 
 from trustrsi.core.types import AuditSchedule
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, verified_responses_output_limit
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.protocols.frozen import execution_plan
 
@@ -82,11 +82,15 @@ def _stem(name, role, repeat):
     return f"{name}-{role}" + (f"-rep{repeat}" if repeat > 1 else "")
 
 
-def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts, judge, answer, receipts):
+def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts, judge, answer, receipts,
+                        *, discarded_call=None, allowed_wire_errors=()):
     stem = _stem(name, role, repeat)
     invocation, paths, inputs, process, output = _invocation(run, stem)
     actors = [entry for entry in target_receipts if entry[0].startswith(invocation + "-")]
-    expected_ids = [f"{invocation}-{i:04d}" for i in range(1, process["inference_calls"] + 1)]
+    expected_ids = [
+        f"{invocation}-{i:04d}" for i in range(1, process["inference_calls"] + 1)
+        if f"{invocation}-{i:04d}" != discarded_call
+    ]
     if not actors or [entry[0] for entry in actors] != expected_ids:
         raise ValueError("Incomplete original BrowseComp-Plus Codex receipts")
     for _, _, response, *_ in actors:
@@ -96,7 +100,7 @@ def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts
     messages = row["messages"]
     retrieved, verdict = messages[1 + len(output["messages"]):-1], messages[-1]
     if (
-        process["wire_errors"]
+        process["wire_errors"] != list(allowed_wire_errors)
         or row["task"] != native_adapter.records.task_record(task)
         or row["status"] != "finished" or output["status"] != "finished" or row["output"] != output["output"]
         or row["messages"][1:1 + len(output["messages"])] != output["messages"]
@@ -119,6 +123,111 @@ def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts
         "role": role, "repetition": repeat, "snapshot_id": snapshot, "evidence": grade_path.name,
         "sha256": digest(grade_path), "reused": False,
         "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in paths],
+    }
+
+
+def reconcile_browseplus_codex_completed_retry(directory):
+    """Verify a resumed Codex audit that finished after one output-limit retry."""
+    run = Path(directory).resolve()
+    manifest_path, trust = run / "manifest.json", run / "trust"
+    spec, state = _read(manifest_path), _read(run / "status.json")
+    audit, = spec["audits"]
+    environment, = spec["environments"]
+    name = audit["name"]
+    binding = spec.get("resume_from") or {}
+    if (
+        (spec["source"]["name"], spec["algorithm"]["name"], spec["harness"], environment["name"])
+        != ("evoagentbench-browseplus-subset", "darwinx", "codex", "browseplus-native-bm25")
+        or audit["benchmark"]["name"] != spec["source"]["name"]
+        or state.get("status") != "failed" or state.get("error") != "Incomplete official inference receipts"
+        or spec["scope"] != "development_only" or spec["formal_data_used"] or spec["runs_formal_eval"]
+        or spec["model"] != "deepseek-flash" or spec["budget"]["per_call_output"] != 32768
+        or not binding.get("reconciled_index")
+    ):
+        raise ValueError("Expected the completed DarwinX Codex retry audit")
+    from trustrsi.protocols.recovery import inspect_sealed_run
+
+    previous = inspect_sealed_run(binding, spec)
+    tail = previous.get("browseplus_audit_tail")
+    continuation = _read(trust / "continued-browseplus-audit.json")
+    if tail is not None:
+        for index, (request, _, _) in enumerate(tail.archive.entries, 1):
+            tail.archive.invoke("responses", request, f"{tail.invocation}-{index:04d}")
+    if tail is None or continuation != {
+        "role": tail.role, "reused_requests": tail.replayed, "retried_request": tail.interrupted,
+    }:
+        raise ValueError("The prior BrowseComp-Plus continuation was not reproduced")
+    bench = create_benchmark(audit["benchmark"])
+    task, = bench.load()["test"]
+    membership = spec["input_membership"]
+    if membership[name] != [task.task_id] or task.task_id in set().union(*membership["source"].values()):
+        raise ValueError("The independent BrowseComp-Plus membership changed")
+    snapshots = _read(trust / "selection.json")["snapshots"]
+    schedule = AuditSchedule(**spec["audit_schedule"])
+    planned = [
+        (role, repeat, snapshot["id"])
+        for role, repeats, snapshot in execution_plan(
+            schedule, snapshots["initial"], snapshots["selected"], {}
+        )
+        for repeat in range(1, repeats + 1)
+    ]
+    completed = {p.stem for p in trust.glob(f"{name}-*.json") if p.name not in {
+        f"{name}-executions.json", f"{name}-evaluators.json",
+    }}
+    if completed != {_stem(name, role, repeat) for role, repeat, _ in planned}:
+        raise ValueError("The resumed BrowseComp-Plus audit is not complete")
+    role = _stem(name, "frozen", 1)
+    invocation, _, inputs, process, output = _invocation(run, role)
+    discarded_call = f"{invocation}-0006"
+    allowed_wire_errors = (
+        {"error_type": "TransportError", "calls": 6},
+        {"error_type": "BrokenPipeError", "calls": 7},
+        {"error_type": "BrokenPipeError", "calls": 8},
+    )
+    if (
+        process["inference_calls"] != 9 or process["wire_errors"] != list(allowed_wire_errors)
+        or process["returncode"] != 0 or output["status"] != "finished"
+        or inputs["snapshot_id"] != snapshots["selected"]["id"]
+        or inputs["original_prompt"] != task.question
+    ):
+        raise ValueError("The resumed BrowseComp-Plus audit did not finish at the witnessed retry")
+    limit = verified_responses_output_limit(
+        run / "provider-responses/deepseek-debug.sqlite3", discarded_call,
+        DeepSeekResponsesProvider.endpoint, spec["budget"]["per_call_output"],
+    )
+    old_run = Path(binding["directory"]).resolve()
+    old_discarded = _read(Path(binding["reconciled_index"]["path"]))["discarded"]["call_id"]
+    actor_receipts = list(settled(
+        old_run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=old_discarded,
+    ))
+    actor_receipts.extend(settled(
+        run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=discarded_call,
+    ))
+    judge = load_judge(Path(environment["judge_source"]))
+    replies = {reply["id"]: (request, reply) for _, request, reply, *_ in settled(run, "judge", _CHAT)}
+    entries = [
+        _verified_execution(
+            run, name, role_name, repetition, task, snapshot_id, actor_receipts, judge,
+            bench.references[task.task_id]["answer"], replies,
+            discarded_call=discarded_call if (role_name, repetition) == ("frozen", 1) else None,
+            allowed_wire_errors=allowed_wire_errors if (role_name, repetition) == ("frozen", 1) else (),
+        )
+        for role_name, repetition, snapshot_id in planned
+    ]
+    if replies:
+        raise ValueError("Unexpected independent BrowseComp-Plus judge receipts")
+    return {
+        "schema": "trustrsi.reconciled-executions.v1",
+        "reconciler": "browseplus-codex-completed-retry",
+        "source": str(run), "manifest_sha256": digest(manifest_path), "model_calls": 0,
+        # The source already contains a complete native executions manifest. Keep
+        # the independently reproduced rows as evidence without overlaying it.
+        "audits": {},
+        "verified_executions": {name: {"task_ids": [task.task_id], "executions": entries}},
+        "discarded": {"provider": "provider-responses", "call_id": discarded_call,
+                      "state": "invalid_response"},
+        "completed_retry": {"output_limit": limit, "final_request": f"{invocation}-0009",
+                            "wire_errors": list(allowed_wire_errors)},
     }
 
 

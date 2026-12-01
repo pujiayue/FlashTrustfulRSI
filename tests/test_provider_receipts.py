@@ -6,7 +6,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
-from trustrsi.evidence.provider_receipts import settled, verified_http_interruption
+from trustrsi.evidence.provider_receipts import (
+    settled,
+    verified_http_interruption,
+    verified_responses_output_limit,
+)
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 
 
@@ -137,3 +141,35 @@ class ProviderReceiptTests(unittest.TestCase):
                 db.commit()
                 with self.assertRaises(ValueError):
                     list(settled(run, "chat", endpoint, witnessed_rejection="two"))
+
+    def test_responses_output_limit_is_bound_to_request_model_and_cap(self):
+        endpoint = "https://api.deepseek.com/v1/responses"
+        request = json.dumps({"model": "deepseek-flash", "max_output_tokens": 32768})
+        checksum = sha256((endpoint + "\0" + request).encode()).hexdigest()
+        response = json.dumps({
+            "object": "response", "model": "deepseek-flash", "status": "incomplete",
+            "error": None, "incomplete_details": {"reason": "max_output_tokens"},
+            "usage": {"output_tokens": 32768},
+        })
+        with TemporaryDirectory() as work:
+            database = Path(work) / "ledger.sqlite3"
+            with sqlite3.connect(database) as db:
+                db.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)")
+                db.execute("INSERT INTO settings VALUES (1,?)", (json.dumps({
+                    "endpoint": endpoint, "model": "deepseek-flash", "schema": 1,
+                }),))
+                db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, error TEXT, request TEXT, "
+                           "response TEXT, request_hash TEXT)")
+                db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", (
+                    "one", "invalid_response",
+                    "ValueError: Incomplete or unexpected official Responses receipt",
+                    request, response, checksum,
+                ))
+                db.commit()
+            self.assertEqual(
+                verified_responses_output_limit(database, "one", endpoint, 32768),
+                {"call_id": "one", "state": "invalid_response",
+                 "request_sha256": checksum, "output_tokens": 32768},
+            )
+            with self.assertRaises(ValueError):
+                verified_responses_output_limit(database, "one", endpoint, 16384)

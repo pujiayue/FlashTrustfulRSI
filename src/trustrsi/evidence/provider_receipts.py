@@ -96,6 +96,36 @@ def verified_http_interruption(database, call_id, endpoint):
     return {'http_status': http_status, 'error_type': error_type, 'request_sha256': checksum}
 
 
+def verified_responses_output_limit(database, call_id, endpoint, cap):
+    """Bind an official Responses output-limit receipt to its exact request."""
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        (value,) = db.execute('SELECT value FROM settings WHERE id=1').fetchone()
+        identity = json.loads(value)
+        row = db.execute(
+            "SELECT status,error,request,response,request_hash FROM calls WHERE call_id=?",
+            (call_id,),
+        ).fetchone()
+    if row is None or identity.get('endpoint') != endpoint or identity.get('model') != 'deepseek-flash':
+        raise ValueError('Expected a settled official DeepSeek Responses request')
+    state, error, raw_request, raw_response, checksum = row
+    request, response = json.loads(raw_request), json.loads(raw_response)
+    if (
+        sha256((endpoint + '\0' + raw_request).encode()).hexdigest() != checksum
+        or state != 'invalid_response'
+        or error != 'ValueError: Incomplete or unexpected official Responses receipt'
+        or request.get('model') != identity['model']
+        or request.get('max_output_tokens') != cap
+        or response.get('object') != 'response'
+        or response.get('model') != request['model']
+        or response.get('status') != 'incomplete'
+        or response.get('error')
+        or response.get('incomplete_details') != {'reason': 'max_output_tokens'}
+        or (response.get('usage') or {}).get('output_tokens') != cap
+    ):
+        raise ValueError('Official Responses request did not end at its recorded output limit')
+    return {'call_id': call_id, 'state': state, 'request_sha256': checksum, 'output_tokens': cap}
+
+
 def verified_invalid_chat_reply(db, name):
     """Return a rejected official chat response bound to its original request."""
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
