@@ -12,6 +12,19 @@ from unittest.mock import patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class BrowsePlusTest(unittest.TestCase):
+    def test_pi_prefix_accepts_only_the_frozen_search_bridge(self):
+        from trustrsi.integrations.flashrsi.browseplus_receipts import _require_search_only
+
+        def receipts(command):
+            tool = {"function": {"name": "bash", "arguments": json.dumps({"command": command})}}
+            reply = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [tool]}}]}
+            return [("id", {}, reply, 1, 1, "checksum")]
+
+        _require_search_only(receipts("python /workspace/environment/tool.py --list"))
+        _require_search_only(receipts("cd /workspace/environment && python tool.py --describe search"))
+        with self.assertRaisesRegex(ValueError, "frozen read-only search tool"):
+            _require_search_only(receipts("python /workspace/environment/tool.py --describe another_tool"))
+
     def test_pi_replay_keeps_tool_turns_and_retries_only_the_original_final_request(self):
         from trustrsi.integrations.flashrsi.browseplus_receipts import BrowsePlusPiTail
 

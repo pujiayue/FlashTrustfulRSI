@@ -4,6 +4,7 @@ from collections import Counter, deque
 import json
 from pathlib import Path
 import re
+import shlex
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
@@ -160,30 +161,43 @@ class BrowsePlusPiTail:
 
 
 def reconcile_browseplus_pi_audit(run):
-    """Keep the original initial verdict and reopen only its truncated independent repeat."""
+    """Keep completed independent grades and reopen the next truncated Pi role."""
     run = Path(run).resolve()
     manifest, trust = run / "manifest.json", run / "trust"
     spec, state = _read(manifest), _read(run / "status.json")
     audit, = spec["audits"]
     environment, = spec["environments"]
     name = audit["name"]
+    method = spec["algorithm"]["name"]
+    profiles = {
+        "ace": (("initial", 2), (("initial", 1),)),
+        "meta_harness": (("initial", 2), (("initial", 1),)),
+        "ahe": (("selected", 1), (("initial", 1), ("initial", 2))),
+        "arbor": (("initial", 1), ()),
+    }
+    def stem(role, rep):
+        return f"{name}-{role}" + (f"-rep{rep}" if rep > 1 else "")
+
     if (
         (spec["source"]["name"], spec["harness"]) != ("evoagentbench-browseplus-subset", "pi")
-        or spec["algorithm"]["name"] not in ("ace", "meta_harness")
+        or method not in profiles
         or audit["benchmark"]["name"] != spec["source"]["name"]
         or environment["name"] != "browseplus-native-bm25" or state["status"] != "failed"
         or spec["model"] != "deepseek-flash" or spec["formal_data_used"] is not False
         or spec["runs_formal_eval"] is not False or spec.get("resume_from")
-        or {p.name for p in trust.glob(f"{name}-*.json")} != {f"{name}-initial.json"}
     ):
-        raise ValueError("Expected a sealed first BrowseComp-Plus audit with one completed role")
+        raise ValueError("Expected the sealed BrowseComp-Plus audit prefix for this Pi method")
+    (pending_role, pending_rep), completed = profiles[method]
+    if {p.name for p in trust.glob(f"{name}-*.json")} != {f"{stem(*arm)}.json" for arm in completed}:
+        raise ValueError("The completed BrowseComp-Plus arms do not match the expected Pi profile")
     bench = create_benchmark(audit["benchmark"])
     task, = bench.load()["test"]
-    snapshot = _read(trust / "selection.json")["snapshots"]["initial"]["id"]
+    snapshots = _read(trust / "selection.json")["snapshots"]
+    snapshot = snapshots[pending_role]["id"]
     if (spec["input_membership"][name] != [task.task_id]
             or task.task_id in {key for ids in spec["input_membership"]["source"].values() for key in ids}):
         raise ValueError("BrowseComp-Plus holdout membership changed")
-    role = f"{name}-initial-rep2"
+    role = stem(pending_role, pending_rep)
     invocation, tail_files, inputs, process, raw = _invocation(run, role)
     count = process["inference_calls"]
     interrupted = f"{invocation}-{count:04d}"
@@ -194,42 +208,74 @@ def reconcile_browseplus_pi_audit(run):
         or raw["status"] != "error" or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]
         or inputs["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
     ):
-        raise ValueError("Expected the original truncated BrowseComp-Plus initial repeat")
+        raise ValueError("Expected the original truncated BrowseComp-Plus audit role")
     chat = list(settled(run, "chat", _CHAT, witnessed_rejection=interrupted))
     requests = [r for r in chat if r[0].startswith(invocation + "-")]
     if not requests or [r[0] for r in requests] != [f"{invocation}-{i:04d}" for i in range(1, count)]:
         raise ValueError("Original BrowseComp-Plus repeat has an incomplete paid prefix")
-    first, files, original_input, original_process, original = _invocation(run, f"{name}-initial")
-    path = trust / f"{name}-initial.json"
+    if method in {"ahe", "arbor"}:
+        _require_search_only(requests)
+    judge = load_judge(Path(environment["judge_source"]))
+    judges = {reply["id"]: (question, reply) for _, question, reply, *_ in settled(run, "judge", _CHAT)}
+    earlier = [
+        _pi_grade(run, stem(old_role, rep), old_role, rep, snapshots[old_role]["id"], task, chat,
+                  judge, bench.references[task.task_id]["answer"], judges)
+        for old_role, rep in completed
+    ]
+    return {
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-pi-output-stop",
+        "source": str(run), "manifest_sha256": digest(manifest), "model_calls": 0,
+        "audits": {name: {"task_ids": [task.task_id], "executions": earlier}} if earlier else {},
+        "discarded": {"provider": "provider-chat", "call_id": interrupted, "state": "invalid_response"},
+        "interruption": {"input_sha256": digest(tail_files[0]), "settled_requests": len(requests)},
+    }, BrowsePlusPiTail(role, invocation, inputs, requests, interrupted, record[1])
+
+
+def _require_search_only(requests):
+    bridges = ("python /workspace/environment/tool.py ", "cd /workspace/environment && python tool.py ")
+    for _, _, reply, *_ in requests:
+        choice, = reply["choices"]
+        tool, = choice["message"]["tool_calls"]
+        args = json.loads(tool["function"]["arguments"])
+        command = args["command"]
+        bridge = next((item for item in bridges if command.startswith(item)), None)
+        if (bridge is None or set(args) != {"command"} or tool["function"]["name"] != "bash"
+                or choice["finish_reason"] != "tool_calls"):
+            raise ValueError("Expected a read-only task-local retrieval command")
+        action = command[len(bridge):]
+        if action in ("--list", "--describe search"):
+            continue
+        fields = shlex.split(action)
+        if len(fields) != 2 or fields[0] != "search" or shlex.join(fields) != action:
+            raise ValueError("The sealed command must use the frozen read-only search tool")
+        query = json.loads(fields[1])
+        if set(query) != {"query"} or not isinstance(query["query"], str):
+            raise ValueError("Invalid archived search arguments")
+
+
+def _pi_grade(run, stem, role, rep, snapshot, task, chat, judge, answer, judges):
+    invoked, files, original_input, process, original = _invocation(run, stem)
+    path = run / "trust" / f"{stem}.json"
     row, = _read(path)
     messages = row["messages"]
     retrieved, verdict = messages[1 + len(original["messages"]):-1], messages[-1]
     if (
         row["task"] != native_adapter.records.task_record(task) or original_input["snapshot_id"] != snapshot
         or original_input["original_prompt"] != task.question or messages[0]["snapshot_id"] != snapshot
-        or sum(r[0].startswith(first + "-") for r in chat) != original_process["inference_calls"]
-        or original_process["wire_errors"] or original["status"] != row["status"] or row["status"] != "finished"
+        or sum(r[0].startswith(invoked + "-") for r in chat) != process["inference_calls"]
+        or process["wire_errors"] or original["status"] != row["status"] or row["status"] != "finished"
         or messages[1:1 + len(original["messages"])] != original["messages"] or row["output"] != original["output"]
         or not 0 < len(retrieved) <= SEARCH_LIMIT or any(op["type"] != "BrowsePlusSearch" for op in retrieved)
     ):
-        raise ValueError("Earlier BrowseComp-Plus initial trajectory differs from its native record")
-    judge = load_judge(Path(environment["judge_source"]))
-    request, reply = next((q, a) for _, q, a, *_ in settled(run, "judge", _CHAT)
-                          if a["id"] == verdict["judge_response_id"])
+        raise ValueError("Earlier BrowseComp-Plus trajectory differs from its native record")
+    request, reply = judges.pop(verdict["judge_response_id"])
     choice, = reply["choices"]
     grade = judge.parse_judge_response(choice["message"]["content"])
-    prompt = judge.create_judge_prompt(task.question, row["output"], bench.references[task.task_id]["answer"])
+    prompt = judge.create_judge_prompt(task.question, row["output"], answer)
     if (request["messages"] != [{"role": "user", "content": prompt}] or choice["finish_reason"] != "stop"
             or grade["parse_error"] or grade["correct"] is not verdict["correct"] or verdict["snapshot_id"] != snapshot
             or row["usage"]["benchmark_judge"] != reply["usage"]):
         raise ValueError("Earlier BrowseComp-Plus verdict did not reproduce")
-    complete = {"role": "initial", "repetition": 1, "snapshot_id": snapshot, "evidence": path.name,
-                "sha256": digest(path), "reused": False,
-                "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)} for f in files]}
-    return {
-        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-pi-output-stop",
-        "source": str(run), "manifest_sha256": digest(manifest), "model_calls": 0,
-        "audits": {name: {"task_ids": [task.task_id], "executions": [complete]}},
-        "discarded": {"provider": "provider-chat", "call_id": interrupted, "state": "invalid_response"},
-        "interruption": {"input_sha256": digest(tail_files[0]), "settled_requests": len(requests)},
-    }, BrowsePlusPiTail(role, invocation, inputs, requests, interrupted, record[1])
+    return {"role": role, "repetition": rep, "snapshot_id": snapshot, "evidence": path.name,
+            "sha256": digest(path), "reused": False,
+            "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)} for f in files]}
