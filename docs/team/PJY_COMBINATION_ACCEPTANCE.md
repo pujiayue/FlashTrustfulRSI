@@ -5,6 +5,8 @@
 
 按 **RSI 方法 × Harness × Benchmark** 去重，FlashRSI 原生源任务小跑完成 **1,923/2,730** 组。计入 7 个派生评估视图后，共完成 **2,355/3,367** 组；另有 333 组已运行待修复、596 组待首次验收、83 组结构性不适用。报告共核验 10,563 条逐题轨迹，5,600 次历史尝试中没有重复的 `(批次路径, 作业 ID)`。
 
+这里的“完成”是**组合链路开发验收**，不是 Benchmark 全量实验。2,201 个完成组合只核验 1 条冻结 case，79 个核验 2 条，75 个核验 5 条；同一 case 的初始、选中和无更新重复轨迹会分别留档。正式论文规模实验尚未启动。
+
 本轮新增或恢复的完成格包括 SpreadsheetBench2 · SkillOpt × Pi、EvoAgentBench BrowseComp-Plus · Arbor × Codex、DarwinX × Codex，以及此前已经封存但未被去重报告收入的三格。EvoPrompt × Pi × WideSearch 因新版严格回执校验未发现成功的官方模型响应，由旧版“完成”降为“待修复”；不沿用旧的宽松结论。第一阶段 FlashRSI 风格总表见 `outputs/TrustRSI_PJY_第一阶段真实实验总表_2026-12-01/`，每格显示选中分、相对初始变化和实际核验 case 数。
 
 随后完成 BrowseComp-Plus 的三个首次完整小跑：EvoHarness × MiniAgent（38 次官方调用）、EvoPrompt × Claude Code（78 次）和 OPRO × Hermes（48 次）。三项均有初始两次、选中两次和独立无更新一次的完整留出回执；原生分均为 0→0，且未产生不同快照，因此只证明组合链路可运行，不作为能力提升证据。
