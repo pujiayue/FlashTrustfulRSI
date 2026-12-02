@@ -90,8 +90,8 @@ class WebWorkerReplyPrefix(InvocationPrefix):
         restore_binding, worker = cls.worker_repair(source, binding)
         InvocationPrefix.__init__(instance, restore_binding, recipe, image, upstream, archived_source=instance.archive, **worker)
         require(not instance.archive.counts, 'Unmatched paid web source actors')
-        # The sealed repair preserves the original native payload. Do
-        # not ask a model to repeat that payload or change old worker prompts.
+        # The declared repair already handles its terminal worker. Keep original
+        # prompts and avoid a second, automatic retry of the same step.
         instance.legacy_modular_contract = False
         return instance
 

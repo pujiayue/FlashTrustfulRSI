@@ -1,0 +1,43 @@
+{
+  "scope": "development_smoke_not_full_benchmark",
+  "formal": false,
+  "cutoff": "2026-12-02T18:28:18.429548+00:00",
+  "source_report": "report-pjy-progress-v1195",
+  "native_completed": 1941,
+  "native_candidates": 2730,
+  "source_completed": 2407,
+  "source_candidates": 3367,
+  "source_grid_applicable_or_pending": 3284,
+  "workbook_distinct": 3385,
+  "any_passed": 2417,
+  "all_applicable_source_components_passed": 346,
+  "all_applicable_external_record_components_passed": 10,
+  "component_checks": 44313,
+  "passed_checks": 25161,
+  "one_component_remaining_by_sheet": {
+    "TRUST 只读统计": 48,
+    "Elicitation 尝试覆盖": 8,
+    "jobbench": 2,
+    "Rethinking 同预算对照": 1
+  },
+  "needs_fix": 342,
+  "not_verified": 533,
+  "running": 2,
+  "source_delta_since_v1137": 1,
+  "new_component_passes": 7,
+  "old_component_passes_withdrawn": 0,
+  "trace_rows": 15820,
+  "code_commit": "4b5b2fb",
+  "github_offline_ci": "https://github.com/pujiayue/TrustRSI/actions/runs/46940507808",
+  "offline_tests_native_each": {
+    "run": 555,
+    "passed": 543,
+    "skipped": 12
+  },
+  "offline_tests_minimal": {
+    "run": 555,
+    "passed": 465,
+    "skipped": 90
+  },
+  "monitor_minutes": 30
+}
