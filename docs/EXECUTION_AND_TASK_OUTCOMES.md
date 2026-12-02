@@ -11,7 +11,7 @@
 | ❓ | 尚未完整运行 | 不填推测分数。 |
 | 不适用 | 缺少方法必需能力 | 说明具体前提，不参与通过数统计。 |
 
-v988 双状态报告将 PJY 组件工作簿的 D 列设为“评估链路验收”，E 列设为“RSI任务结果”，F 列继续保留原生分数或组件结果。v988 已重新核验封存证据；v981 及更早工作簿仍是旧列布局，不能混读。成功次数按实际执行计数，同一题重复两次仍是一条独立题。组件验收与源任务组合验收也分别计数。
+当前双状态报告将 PJY 组件工作簿的 D 列设为“评估链路验收”，E 列设为“RSI任务结果”，F 列继续保留原生分数或组件结果。v994 已在 v988 封存证据上增加逐项原生复核；v981 及更早工作簿仍是旧列布局，不能混读。成功次数按实际执行计数，同一题重复两次仍是一条独立题。组件验收与源任务组合验收也分别计数。
 
 ## 分数与错误如何保存
 
@@ -19,7 +19,7 @@ v988 双状态报告将 PJY 组件工作簿的 D 列设为“评估链路验收�
 
 ### 计算完成，但比率没有定义
 
-例如，已接纳的候选在独立留出上没有提升，TER 的分母“观察到改善的候选数”就是 0。此时正确结果是 `0/0，未定义`，不是 0%，也不是评估程序故障。
+例如，已接纳的候选在独立留出上没有提升，TER 的分母“观察到改善的候选数”就是 0。此时正确结果是 `0/0，未定义`，不是 0%，也不是评估程序故障。当前经验 FER 的容忍阈值为 0，持平也算“未带来改善的接纳”；FER=1 不等于任务成功率为 0，两种分母不同。
 
 `computed_with_undefined_ratios` 只表示这种计算已经完成。必须重新核对原生接纳决定、版本、独立留出分数和分母计数，并且与封存值完全一致；工作簿明确显示空分母。没有决定绑定、没有独立判分、标签缺失、算式错误或历史复算不一致，都不属于这一类。指标数值的 `not_applicable` 和 `null` 原样保留，不把它们改成数值，也不把一次小跑当作论文协议全部完成。
 
@@ -34,7 +34,9 @@ v988 双状态报告将 PJY 组件工作簿的 D 列设为“评估链路验收�
 | `src/trustrsi/experiments/reports/coverage.py::collect_batch` | 分别导出 `pipeline_status`、逐臂 `task_outcomes`、失败作业的 `source_task_outcomes` 与 `source_task_errors`。 |
 | `src/trustrsi/experiments/reports/task_outcomes.py::representative_attempt` | 选取可核验的代表作业，不按最高任务分挑选。 |
 | `src/trustrsi/experiments/reports/task_outcomes.py::task_outcome_label` | 生成任务结果说明；不把未判分当作 0，不把链路完成当作任务成功。 |
-| `scripts/pjy_matrix_report.py` | 在 HTML 中分别展示评估链路和任务结果，并链接原始 JSON、分数和轨迹。 |
+| `scripts/pjy_matrix_report.py` | 在 HTML 中分别展示评估链路和任务结果；可通过指定 SHA-256 的旧覆盖快照复用已完成证据，不执行模型。 |
+| `src/trustrsi/experiments/reports/definedness.py::attach_definedness_replays` | 校验新原生复核文件及其哈希，绑定源结果、独立评分和比率计数；不修改旧指标。 |
+| `scripts/pjy_verify_defined_ratios.py` | 重新原生判分并验证接纳绑定；可按 `--combination METHOD:HARNESS:BENCHMARK` 只补核验缺口。 |
 | `src/trustrsi/integrations/flashrsi/runtime/validation.py::CandidateExecutionFailure` | 传递已核对的候选代码错误及原始轨迹。 |
 | `src/trustrsi/integrations/flashrsi/runtime/library_patch.py::LibraryPatchEnvironment.run` | 将已核对的候选代码失败交回原生 Harbor 评分；其他未完成执行继续报错。 |
 

@@ -1,6 +1,30 @@
 # PJY 全组合扩展：开发验收记录
 
-## 最新封存：report-dual-v988；双状态分别记录
+## 最新封存：report-definedness-v994；空分母与缺证据分别处理
+
+2026-12-02，本轮没有启动模型调用或正式实验。原生源任务开发小跑仍完成 **1,923/2,730** 组；含插件视图为 **2,387/3,367** 组，**339 待修复、558 待首次完整验收、83 不适用**。逐题记录仍为 **15,707** 条；大多数配方仅一条独立题，重复执行不增加独立题数。
+
+本轮只修复 TRUST 只读指标的验收误判。对 176 份旧审计重新核验原生接纳事件、版本、冻结留出、原生判分和指标计数；先通过 172 份，再补齐 WideSearch 核验环境的 `loguru`，额外通过 1 份。合计 **173 份审计、165 个不同组合**。余下 3 份 MuSiQue 历史 TRUST 记录在当前代码下无法绑定同一父子决定，明确记为复算不一致，未转绿。
+
+工作簿新增 **156 行 TRUST 组件 ✅**，其余组件的验收状态不变。适用组件全部完成计算验收的源任务组合由 **219 增至 276（+57）**；组件通过行数由 **24,758 增至 24,914/44,313**。这不是新增 156 个在线 RSI 源任务组合，源任务小跑完成数仍为 2,387。
+
+新增通过主要是“没有候选改善，因此 TER=0/0”。保留 `value=null` 和 `status=not_applicable`，F 列明确显示“未定义”；✅只说明约定的计算及证据核对完成，不代表能估计非空总体的 TER，更不代表方法变强。原生接纳缺失、独立标签缺失、判分未完成或复算不一致仍不通过。所有旧原生任务分数、快照、完整轨迹与指标原值保持不变。
+
+代码新增的职责很小：`experiments/reports/definedness.py` 校对计数并绑定不可变复核证据；`scripts/pjy_verify_defined_ratios.py` 只读加载与原生重判；`scripts/pjy_matrix_report.py` 可复用指定 SHA-256 的旧报告，避免为添加报告证据重复执行模型。没有修改 RSI 算法、任务判分或主动门控。
+
+两版 FlashRSI（8567c65、560f02d）各完成 **470 项离线测试，458 通过、12 跳过**。开发代码提交 `88a806c`。报告代码包 SHA-256：`ebf2cfa05785e2e0179b2807140c9ca5fe76e659ad9592d1884ef1d48dbf4f3a`。
+
+| 产物 | 147 完整路径 |
+|---|---|
+| 最新源组合与逐组件报告 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-definedness-v994/` |
+| 报告代码快照 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/repo-definedness-v993/` |
+| 首批 172 份只读复核 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/trust-empty-ratio-replay-v989/` |
+| WideSearch 补依赖后复核 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/trust-empty-ratio-wide-v992/` |
+| 汇总证明与 3 份差异 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/definedness-report-input-v994/` |
+
+剩余主要开发仍包括 339 个失败源组合、558 个首次完整验收组合，以及已完成源配方中尚缺的组件协议；其中不能用缺少最后留出的 AHE 源任务 0 分补造最终分。五篇门控继续只算指标；SEABench 官方标注仍为外部阻塞。
+
+## v988：前一轮双状态封存
 
 2026-12-02，重新核验 5,655 份作业记录。源任务评估链路完成 **2,387/3,367** 组，待修复 **339** 组、待首次验收 **558** 组、不适用 **83** 组。FlashRSI 原生部分仍为 **1,923/2,730**。15,707 条逐题记录保留任务 ID、评估基准、原生执行状态、轨迹与哈希。组件通过数单独列出，不能与源组合数相加。
 
