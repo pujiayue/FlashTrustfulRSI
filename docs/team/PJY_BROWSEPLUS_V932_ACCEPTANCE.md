@@ -48,7 +48,9 @@ ModularRSI × Pi 随后在 `pjy-native-context-browseplus-pi-v975` 完成真实�
 
 本地 27 项相关离线测试通过，147 的三项恢复边界测试通过。零调用预检确认可复用六次源任务、八次 Worker 执行和原有 115 次请求用量。错误题目、错误快照、被修改的证据文件和缺失的调用记录会拒绝恢复。
 
-147 运行目录为 `pjy-native-context-browseplus-candidate-v980`，实现快照为 `repo-browseplus-candidate-v1`。已真实进入旧前缀之后的执行；截至本次记录，新账本有 199 次成功调用并仍在运行，旧八份 Worker 回复均有 `reused.json`。整格尚未验收，不计为 ✅。作业终态须核对 `runner.exit`、独立留出各臂和 `continued-browseplus-candidate.json` 中的原生历史一致性证明。
+147 运行目录为 `pjy-native-context-browseplus-candidate-v980`，实现快照为 `repo-browseplus-candidate-v1`。作业已完成，`v980-results.json` 严格核验一项通过、零项失败，新增 **260** 次成功官方调用（其中 245 次目标／Worker 调用、15 次独立裁判调用）。`continued-browseplus-candidate.json` 核对六次源任务，`continued-prefix.json` 证明前 20 条原生事件完全一致、八次旧 Worker 执行被复用。原有 115 次请求没有重新提交。
+
+该组合现为 **✅ 一条开发留出题的完整链路通过**。原生算法选中了不同于初始版的快照，并执行 initial×2、selected×2、frozen×1、checkpoint-1×1，共六次执行；各次 success、retrieval_recall、gold_recall 均为 0。不同快照证明更新与选版确实发生，但这个小样本没有能力提升证据。六次执行不是六条独立题。
 
 终态后的只读核验和报告合并已排队在 `report-v981-pipeline.log`，等待确切的恢复进程结束后执行；该流水线不提交任何模型请求。
 
@@ -56,7 +58,7 @@ ModularRSI × Pi 随后在 `pjy-native-context-browseplus-pi-v975` 完成真实�
 
 核对确认 AHE × OpenClaw × DeepSWE 的两份历史配方均未启动、没有模型调用。v982 零调用预检发现缺少 Harbor；保留该失败回执，v983 改用项目既有 `spreadsheet-deps-v1` 中的 Harbor 0.23.0 后预检通过。没有安装或改写其他用户的环境。
 
-`pjy-native-context-deepswe-ahe-openclaw-v983` 已启动首次开发小跑，当前为运行中。使用独立源题、选版题和留出题，沿用原生补丁提交及判分，官方 DeepSeek `deepseek-flash`，单请求输出上限 32,768。仍须等实际提交、原生判分和各留出回执齐全后才能计为 ✅。
+`pjy-native-context-deepswe-ahe-openclaw-v983` 首次小跑已失败，保持 ❌。源任务第一轮正常完成，候选随后把 `tools.py` 改出语法错误（第 831 行字典缺冒号）；`source-000002` 在模型调用前失败，环境包装层报 `Library task target did not finish`。已保存一次源任务、三次 Worker 执行和失败候选，后续需处理候选失败的原生评分／回退，并从这些封存证据恢复，不能整轮重复提交。此次仍为开发数据、官方 DeepSeek `deepseek-flash`，未启动正式实验。
 
 ## 报告合并
 
