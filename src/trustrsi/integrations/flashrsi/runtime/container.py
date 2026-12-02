@@ -13,7 +13,7 @@ from trustrsi.legacy.native_container import InferenceSocket, NativeSandbox
 from trustrsi.provider import write_json
 from . import SNAPSHOT_HARNESSES, prompt_with_tool_contract
 from .trajectory_wire import decode_trajectory
-from .validation import infrastructure_issues,preflight_native_image,isolated_candidate_error
+from .validation import infrastructure_issues,preflight_native_image,isolated_candidate_error,CandidateExecutionFailure
 
 
 def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, role, prefix=None, first_call=None):
@@ -124,9 +124,11 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
                                             'document': document})
         witnessed = (failed_candidate is not None and not wire.calls and not wire.errors
                      and failed_candidate.matches(instance.snapshot.id, document))
-        witnessed = witnessed or isolated_candidate_error(document, role=role,
+        isolated = isolated_candidate_error(document, role=role,
             snapshot=instance.snapshot.id, initial_snapshot=initial_snapshot,
             calls=wire.calls, wire_errors=wire.errors)
+        if isolated:
+            raise CandidateExecutionFailure(checked_trajectory(instance, document, witnessed_candidate_failure=True))
         return checked_trajectory(instance, document, witnessed_candidate_failure=witnessed)
 
     async def run(instance, prompt, working_dir=None):

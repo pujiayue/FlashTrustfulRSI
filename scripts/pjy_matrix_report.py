@@ -100,7 +100,7 @@ def main():
             'source_recipe_completed':'源任务小跑完成','running':'正在运行','needs_fix':'失败待修复','not_verified':'尚未验证'}
     for cell in result['cells']:
         rows.append('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in
-            (cell['algorithm'],cell['benchmark'],cell['harness'],labels[cell['status']],cell['transfer_only_completed']))+'</tr>')
+            (cell['algorithm'],cell['benchmark'],cell['harness'],labels[cell['status']],cell['task_outcome'],cell['transfer_only_completed']))+'</tr>')
     details=''.join('<details><summary>'+html.escape(a['job_id']+'：'+a['state']['status'])+'</summary><pre>'+html.escape(json.dumps(a,ensure_ascii=False,indent=2))+'</pre></details>' for a in attempts if a['state']['status']!='not_started')
     dtap_html='<h2>DTap：公开CRM场景的独立验证</h2><p>使用 HotpotQA 更新后冻结的快照做风险探针；不是在 DTap 上训练。独立列出，不冒充原生Benchmark网格已覆盖。同快照只记重复波动，不归因为进化。不完整 Judge 配对不能算在线验收通过。</p>'
     for row in dtap:
@@ -110,7 +110,7 @@ def main():
 <h1>PJY 组合开发验收</h1><p><b>尚未全部完成。不启动正式实验。</b>“源任务小跑完成”只代表该冻结配方；迁移审计不等于在目标数据集上训练。五篇门控只计算指标。完整循环复跑、同预算协议、插件专属环境另需证据。</p>
 <p><a href="metrics-long.csv">全部指标字段CSV（含分母、空值和不适用原因）</a> · <a href="scores.csv">主要得分CSV</a> · <a href="coverage.json">组合、逐组件状态与证据JSON</a></p>
 <p>原生候选组合：{{SIZE}}。包括新增插件的状态统计：{{COUNTS}}。</p>
-<input id="filter" placeholder="筛选方法、任务、Harness 或状态"><table><thead><tr><th>方法</th><th>任务</th><th>Harness</th><th>源任务状态</th><th>仅迁移完成次数</th></tr></thead><tbody>{{ROWS}}</tbody></table>
+<input id="filter" placeholder="筛选方法、任务、Harness 或状态"><table><thead><tr><th>方法</th><th>任务</th><th>Harness</th><th>评估链路状态</th><th>RSI任务结果（已有回执）</th><th>仅迁移完成次数</th></tr></thead><tbody>{{ROWS}}</tbody></table>
 {{DTAP}}<h2>完整运行回执与全部指标</h2>{{DETAILS}}
 <script>document.querySelector('#filter').oninput=e=>{let words=e.target.value.toLowerCase().split(/\s+/);document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!words.every(w=>r.textContent.toLowerCase().includes(w)))}</script>'''
     (args.output/'coverage.html').write_text(page.replace('{{SIZE}}',str(result['native_grid_size'])).replace('{{COUNTS}}',html.escape(json.dumps(result['counts'],ensure_ascii=False))).replace('{{ROWS}}',''.join(rows)).replace('{{DETAILS}}',details).replace('{{DTAP}}',dtap_html))

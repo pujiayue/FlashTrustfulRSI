@@ -11,6 +11,7 @@ from uuid import uuid4
 from .docker_task import docker
 from .library_files import SourceFiles, checkout
 from .tools import run_with_tools
+from .validation import CandidateExecutionFailure
 
 
 class LibraryPatchEnvironment(ABC):
@@ -56,7 +57,13 @@ class LibraryPatchEnvironment(ABC):
         with checkout(image) as c:
             tools = SourceFiles(c, task, self.extensions)
             self.prepare_checkout(tools)
-            row = await run_with_tools(agent, task.question, tools)
+            try:
+                row = await run_with_tools(agent, task.question, tools)
+            except CandidateExecutionFailure as error:
+                # The native Harbor grader already assigns reward=0 to an
+                # error trajectory. Keep that evidence for the next native
+                # evolution step; no submission or verifier success is forged.
+                return error.trajectory
             if row.status != "finished":
                 raise ValueError("Library task target did not finish")
             patch = self.collect(tools, cfg)

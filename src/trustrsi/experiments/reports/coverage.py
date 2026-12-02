@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from trustrsi.core.applicability import source_score_incompatibility
 from trustrsi.evidence.provider_receipts import official_provider_counts as unfinished_provider_counts
+from .task_outcomes import representative_attempt, task_outcome_label
 
 
 def read(path):
@@ -57,7 +58,7 @@ def collect_batch(root):
         if state['status']=='not_started' and launcher.get('exit_code'):
             state={'status':'failed','reason':(root/(job['job_id']+'.log')).read_text()}
         row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0,
-             'online_verified':False}
+             'online_verified':False,'task_outcomes':{},'source_task_errors':[]}
         if state['status']=='not_started' and not run.exists() and (
                 launcher.get('preflight_exit') == 0 and launcher.get('executed') is False):
             row['preflight_ready'] = True
@@ -100,6 +101,11 @@ def collect_batch(root):
                         artifact=file_receipt(path)
                         if artifact['sha256']!=execution['sha256']:raise ValueError('Audit receipt changed')
                         row['evidence'].append(artifact)
+                        row['task_outcomes'].setdefault(audit,[]).extend({
+                            'role':execution['role'],'repetition':execution['repetition'],
+                            'task_id':record['task']['task_id'],'native_status':record['status'],
+                            'metrics':record['metrics'],'error_message':record.get('error_message'),
+                        } for record in read(path))
             if not row['online_verified']:
                 row['state']={'status':'incomplete','reason':'Missing successful official model receipts'}
             if job['harness']=='codex':
@@ -118,6 +124,22 @@ def collect_batch(root):
                 if any(ledger['insufficient_balance'] for ledger in ledgers):
                     row['provider_blocker']='official_deepseek_insufficient_balance'
                 row['online_calls']=sum(ledger['counts'].get('success',0) for ledger in ledgers)
+        if run.is_dir() and state['status']=='failed':
+            row['source_task_outcomes']=[]
+            for path in sorted((run/'trust/native/trajectories').glob('*.json')):
+                recorded=read(path)
+                for outcome in recorded.get('trajectories',()):
+                    row['source_task_outcomes'].append({
+                        'snapshot_id':recorded['snapshot_id'],'task_id':outcome['task']['task_id'],
+                        'native_status':outcome['status'],'metrics':outcome['metrics'],
+                        'error_message':outcome.get('error_message'),'evidence':file_receipt(path)})
+            latest = next(iter(sorted((run/'invocations').glob('source-*/result.json'),reverse=True)),None)
+            if latest is not None:
+                document = read(latest)['document']
+                if document.get('status')=='error':
+                    row['source_task_errors'].append({'error_message':document.get('error_message'),
+                        'metrics':document.get('metrics',{}),'evidence':file_receipt(latest)})
+        row['pipeline_status']=row['state']['status']
         rows.append(row)
     return rows
 
@@ -130,7 +152,7 @@ def grid(inventory, attempts, extra_benchmarks=()):
         source=[a for a in matches if a['source_benchmark']==benchmark]
         transfer=[a for a in matches if a['source_benchmark']!=benchmark and benchmark in a['audit_benchmarks']]
         completed=[a for a in source if a['state']['status']=='completed' and a.get('online_verified')
-                   and not a.get('frozen_evaluation_only')]
+                   and not a.get('frozen_evaluation_only') and not a.get('fixed_retry_only')]
         ready = any(a.get('preflight_ready') for a in source)
         failed = any(a['state']['status'] in ('failed', 'incomplete', 'invalid')
                      or (a['state']['status']=='preflight_failed' and not ready) for a in source)
@@ -150,7 +172,8 @@ def grid(inventory, attempts, extra_benchmarks=()):
             status = 'needs_fix'
         cells.append({'algorithm':method,'benchmark':benchmark,'harness':harness,
             'benchmark_origin':'FlashRSI' if benchmark in native else 'TrustRSI plugin',
-            'status':status,
+            'status':status,'pipeline_status':status,
+            'task_outcome':task_outcome_label(representative_attempt(source)),
             **({'source_incompatibility': source_contract} if source_contract else {}),
             'source_attempts':[str(Path(a['batch'])/'runs'/a['job_id'])
                                for a in source if a['state']['status']!='not_started'],

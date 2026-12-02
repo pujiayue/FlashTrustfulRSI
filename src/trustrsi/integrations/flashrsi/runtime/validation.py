@@ -3,6 +3,13 @@ import subprocess
 import re
 
 
+class CandidateExecutionFailure(ValueError):
+    """An authenticated pre-inference child-code error, with its native trajectory."""
+    def __init__(self, trajectory):
+        super().__init__(trajectory.error_message)
+        self.trajectory = trajectory
+
+
 def isolated_candidate_error(document, *, role, snapshot, initial_snapshot, calls, wire_errors):
     """Keep pre-inference child-code errors available to native screening.
 

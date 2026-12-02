@@ -206,6 +206,7 @@ class InvocationPrefix:
         bfcl_digest = binding.get('bfcl_digest_prefix') is True and archived_source is not None and (
             old['source']['name'], old['algorithm']['name'], old['harness']) == ('bfcl', 'rrsi', 'pi')
         if not (final_only or skill_path or editor_repair or digest_repair or rrsi_digest or self.failed_candidate
+                or getattr(archived_source, 'candidate_error', False)
                 or terminal_worker
                 or self.archived_claude_source or archived_codex_analysis or archived_mini_analysis
                 or archived_mini_review or bfcl_digest) and (

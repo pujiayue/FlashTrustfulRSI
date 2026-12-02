@@ -24,6 +24,16 @@ from .runtime.pi_replay import relocate_arguments as _relocate_arguments, replac
 from .spreadsheetbench2 import SpreadsheetBench2Environment, WorkbookTools
 
 
+def _inherited_execution(manifests, name, archive, inherited):
+    matches = [entry for entry in manifests[name]['executions'] if entry['evidence']==archive.name]
+    if len(matches)!=1 or digest(archive)!=digest(inherited) or matches[0]['sha256']!=digest(archive):
+        raise ValueError('Inherited Spreadsheet audit arm changed')
+    # Preserve the original execution identity, including its reused flag.
+    # Inheritance is a new provenance edge, not a replacement execution.
+    return {**{key:value for key,value in matches[0].items() if key not in ('witnesses','inherited')},
+            'inherited':True}
+
+
 def spreadsheet_witnesses(run, benchmark, config, *, splits=("test",)):
     membership = benchmark.load()
     tasks = {task.task_id: task for split in splits for task in membership[split]}
@@ -742,10 +752,14 @@ def reconcile_spreadsheet_audit(run):
     profile = manifest["algorithm"]["name"], manifest["harness"]
     turn_limit = profile == ("skillopt", "pi")
     previous = None
+    previous_manifests = {}
     if manifest.get("resume_from"):
+        from trustrsi.evidence.audit import load_reconciled_manifests
         from trustrsi.protocols.recovery import inspect_sealed_run
 
         previous = inspect_sealed_run(manifest["resume_from"], manifest)
+        parent = Path(manifest['resume_from']['directory']).resolve()
+        previous_manifests = load_reconciled_manifests(manifest['resume_from'],parent,[audit['name']])
         if previous["spreadsheet_audit_tail"] is None:
             raise ValueError("Spreadsheet continuation is missing its verified prior tail")
     if (manifest["source"]["name"] != "spreadsheetbench2" or audit["benchmark"]["name"] != "spreadsheetbench2"
@@ -800,11 +814,7 @@ def reconcile_spreadsheet_audit(run):
         key = (name, role, rep)
         if previous is not None and key in previous["cached"]:
             inherited = Path(previous["source"]) / "trust" / archive.name
-            if digest(archive) != digest(inherited):
-                raise ValueError("Inherited Spreadsheet audit arm changed")
-            entries.append({"role": role, "repetition": rep, "snapshot_id": snapshot,
-                            "evidence": archive.name, "sha256": digest(archive), "reused": True,
-                            "witnesses": [{"file": str(inherited), "sha256": digest(inherited)}]})
+            entries.append(_inherited_execution(previous_manifests,name,archive,inherited))
             continue
         (row,) = _read(archive)
         files, inputs, process, doc = _snapshot_invocation(run, stem, snapshot)
