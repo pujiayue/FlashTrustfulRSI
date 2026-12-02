@@ -62,6 +62,10 @@ class _BankingEpisodeWindow:
         self.retried = False
         self.used = False
 
+    @property
+    def verified_target_invocations(self):
+        return tuple(row['invocation'] for row in self.proof['target'])
+
     def bind(self, runtime):
         async def run(agent, task):
             return await self.run(runtime, agent, task)

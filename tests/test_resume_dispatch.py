@@ -56,6 +56,17 @@ class ResumeDispatchTests(unittest.TestCase):
         self.assertIn('heldout-initial-rep2-000001',found)
         self.assertEqual(found,('heldout-initial-rep2-000001','heldout-selected-000001'))
 
+    def test_verified_multiturn_tail_only_releases_its_recorded_turns(self):
+        tail = SimpleNamespace(verified_target_invocations=('heldout-frozen-000001',
+                                                           'heldout-frozen-000002', 'bad-prefix'))
+        plan = self.plan('heldout-frozen-000001-0001', 'heldout-frozen-000002-0001')
+        plan['replayable_invocations'] = replayable_invocations([('heldout-frozen', tail)])
+        spec = {**self.spec, 'audit_schedule': {'frozen_repeats': 1}}
+        require_reconciled_dispatch(plan, spec)
+        plan['ledgers']['chat']['calls'].append({'call_id': 'heldout-frozen-000003-0001', 'state': 'success'})
+        with self.assertRaisesRegex(ValueError, 'do not repeat inference'):
+            require_reconciled_dispatch(plan, spec)
+
 
 @unittest.skipUnless(importlib.util.find_spec('flashrsi'),'Optional native FlashRSI')
 class NativeResumeDispatchTests(unittest.IsolatedAsyncioTestCase):

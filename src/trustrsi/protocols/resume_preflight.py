@@ -18,6 +18,9 @@ def replayable_invocations(tails):
         invocation=getattr(value,'invocation',None)
         if isinstance(invocation,str) and re.fullmatch(r'[a-z][a-z0-9-]*-\d{6}',invocation):
             found.add(invocation)
+        verified = getattr(value, 'verified_target_invocations', ())
+        found.update(name for name in verified if isinstance(name, str)
+                     and re.fullmatch(r'[a-z][a-z0-9-]*-\d{6}', name))
         nested=getattr(value,'tails',{})
         if isinstance(nested,dict):
             found.update(key for key in nested if isinstance(key,str) and
