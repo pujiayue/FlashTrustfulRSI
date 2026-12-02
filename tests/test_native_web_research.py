@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from trustrsi.integrations.flashrsi.browsecomp_chat_audit import _normalize_hermes_paths, _terminal_output
 from trustrsi.integrations.flashrsi.deepsearch_audit import _sealed_operations
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
@@ -47,6 +48,27 @@ class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WebResearchTests(unittest.TestCase):
+    def test_hermes_replay_normalizes_only_the_three_temporary_directories(self):
+        def request(tag, question):
+            banner = ("Active Hermes profile: default. Other profiles (if any) live under "
+                      f"/tmp/checkout-{tag}/profiles/<name>/.\n"
+                      f"Current working directory: /tmp/flashrsi-hermes-{tag}/work\n"
+                      f"Scratch directory: /tmp/flashrsi-hermes-shell-{tag}/scratch (TMPDIR points here)")
+            return {"messages":[{"role":"system","content":banner},{"role":"user","content":question}]}
+
+        original = _normalize_hermes_paths(request("abc12345","Find the museum."))
+        self.assertEqual(original,_normalize_hermes_paths(request("def23456","Find the museum.")))
+        self.assertNotEqual(original,_normalize_hermes_paths(request("def23456","Find the address.")))
+
+    def test_hermes_replay_requires_complete_successful_shell_output(self):
+        result = {"matches":[{"url":"https://example.org/museum"}]}
+        envelope = {"output":json.dumps(result),"exit_code":0,"error":None}
+        self.assertEqual(_terminal_output(json.dumps(envelope)),result)
+        with self.assertRaisesRegex(ValueError,"successful local shell result"):
+            _terminal_output(json.dumps({**envelope,"exit_code":1}))
+        with self.assertRaises(ValueError):
+            _terminal_output(json.dumps({**envelope,"output":"{"}))
+
     def test_archived_codex_observation_needs_the_read_only_bridge_and_complete_output(self):
         root = "/tmp/isolated-task"
         command = 'python /workspace/environment/tool.py public_search \'{"query":"museum"}\''

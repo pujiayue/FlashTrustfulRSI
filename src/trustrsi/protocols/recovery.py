@@ -106,7 +106,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     appworld_frozen_budget_tail = None
     livemath_openclaw_tail = None
     officeqa_tail = None
-    deepsearch_tail = None
+    public_web_chat_tail = None
     finance_prefix = None
     if finance_audit:
         from trustrsi.integrations.flashrsi.finance_audit import FinanceAuditPrefix
@@ -210,9 +210,16 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         elif index.get('reconciler') == 'deepsearchqa-balance-stop':
             from trustrsi.integrations.flashrsi.deepsearch_audit import reconcile_deepsearch_audit
 
-            expected, deepsearch_tail = reconcile_deepsearch_audit(source)
+            expected, public_web_chat_tail = reconcile_deepsearch_audit(source)
             if index != expected:
                 raise ValueError('Unverified DeepSearchQA audit receipt')
+            discarded = index['discarded']
+        elif index.get('reconciler') == 'browsecomp-empty-answer':
+            from trustrsi.integrations.flashrsi.browsecomp_chat_audit import reconcile_browsecomp_empty_answer
+
+            expected, public_web_chat_tail = reconcile_browsecomp_empty_answer(source)
+            if index != expected:
+                raise ValueError('Unverified BrowseComp empty answer receipt')
             discarded = index['discarded']
         elif index.get('reconciler') == 'widesearch-output-stop':
             from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_audit
@@ -435,7 +442,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'workbench_claude_audit_tail':workbench_claude_tail,
             'web_claude_audit_tail':web_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail,
-            'deepsearch_audit_tail':deepsearch_tail}
+            'public_web_chat_audit_tail':public_web_chat_tail}
     from .resume_preflight import replayable_invocations
     result['replayable_invocations']=replayable_invocations(
         value for key,value in result.items() if key.endswith('_tail') or key=='finance_audit_prefix')
@@ -525,7 +532,7 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         if not tail.used:
             raise ValueError('The OfficeQA control did not consume the verified tool context')
         write_json(dest/'continued-officeqa-audit.json', tail.seal)
-    if tail := plan.get('deepsearch_audit_tail'):
+    if tail := plan.get('public_web_chat_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('browseplus_audit_tail'):
         if not tail.used:

@@ -25,16 +25,16 @@ from .web_research_receipts import replay_judge, verify_web_episode
 _BRIDGE = "python /workspace/environment/tool.py"
 
 
-def _sealed_operations(replies, terminal):
+def _checked_public_observations(replies, terminal, *, shell_name, decode_output):
     visits = []
     seen_urls = set()
     for row, following in zip(replies, [r[1] for r in replies[1:]] + [terminal], strict=True):
         choice, = row[2]["choices"]
         tool, = choice["message"]["tool_calls"]
         command = json.loads(tool["function"]["arguments"])
-        if (choice["finish_reason"] != "tool_calls" or tool["function"]["name"] != "exec"
+        if (choice["finish_reason"] != "tool_calls" or tool["function"]["name"] != shell_name
                 or set(command) != {"command"}):
-            raise ValueError("Expected a recorded task-local DeepSearchQA tool command")
+            raise ValueError("Expected a recorded task-local public tool command")
         command = command["command"]
         if command in (f"{_BRIDGE} --list", f"{_BRIDGE} --describe public_search; {_BRIDGE} --describe read_result"):
             continue
@@ -46,7 +46,7 @@ def _sealed_operations(replies, terminal):
         observation, = (m for m in following["messages"] if m.get("tool_call_id") == tool["id"])
         if observation["role"] != "tool":
             raise ValueError("Expected the original public tool observation")
-        result = json.loads(observation["content"])
+        result = decode_output(observation["content"])
         if name == "public_search":
             if set(args) != {"query"} or not isinstance(args["query"], str):
                 raise ValueError("Invalid archived public search request")
@@ -55,18 +55,26 @@ def _sealed_operations(replies, terminal):
               or (args["url"] not in seen_urls and result != {"error": "ValueError"})):
             raise ValueError("Archived read lacks a returned search URL or its original rejection")
         visits.append({"tool": name, "arguments": args, "result": result})
+    return visits
+
+
+def _sealed_operations(replies, terminal):
+    visits = _checked_public_observations(replies,terminal,shell_name="exec",decode_output=json.loads)
     if [v["tool"] for v in visits] != ["public_search", "public_search", "read_result"]:
         raise ValueError("Unexpected set of archived DeepSearchQA retrievals")
     return visits
 
 
-class DeepSearchAuditTail:
-    """Reuse five paid target replies and three public observations before answering."""
+class PublicChatAuditTail:
+    """Reuse a complete set of paid replies and public observations before answering."""
 
-    def __init__(self, role, invocation, inputs, replies, interruption, terminal):
+    def __init__(self, role, invocation, inputs, replies, interruption, terminal, *, operations,
+                 benchmark, normalize_request=None):
         self.role, self.invocation, self.inputs = role, invocation, inputs
         self.replies, self.interruption, self.terminal = deque(replies), interruption, terminal
-        self.operations = deque(_sealed_operations(replies, terminal))
+        self.operations = deque(operations)
+        self.benchmark = benchmark
+        self.normalize_request = normalize_request
         self.replayed = []
         self.observed = 0
         self.finished = False
@@ -78,7 +86,7 @@ class DeepSearchAuditTail:
     def bind_environment(self, runtime):
         async def run(agent, task):
             if agent.snapshot.id != self.inputs["snapshot_id"] or task.question != self.inputs["original_prompt"]:
-                raise ValueError("The resumed DeepSearchQA task or snapshot changed")
+                raise ValueError("The resumed public research task or snapshot changed")
             token = archived_public_tools.set(self._tools)
             try:
                 return await runtime(agent, task)
@@ -89,7 +97,7 @@ class DeepSearchAuditTail:
     def _tools(self, task):
         tools = PublicSearchTools(task)
         if tools.identity != self.inputs["environment"]:
-            raise ValueError("DeepSearchQA archived public environment changed")
+            raise ValueError("Archived public research environment changed")
 
         def read(body):
             if not self.operations:
@@ -107,21 +115,27 @@ class DeepSearchAuditTail:
     def bind(self, output, payload, invoke):
         rebased = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": rebased} != self.inputs:
-            raise ValueError("DeepSearchQA continuation changed its frozen input")
+            raise ValueError("Public research continuation changed its frozen input")
 
         def relay(protocol, body, request_id=None):
             original = {"thinking": {"type": "disabled"}, "stream": False, **body}
+            current = self.normalize_request(original) if self.normalize_request else original
             if protocol != "chat" or self.finished:
-                raise ValueError("Unexpected inference after the DeepSearchQA interruption")
+                raise ValueError("Unexpected inference after the public research interruption")
             if self.replies:
                 name, request, answer, _, _, checksum = self.replies[0]
-                if request_id != name or original != request:
-                    raise ValueError("Native DeepSearchQA request differs from its sealed reply")
+                expected = self.normalize_request(request) if self.normalize_request else request
+                if request_id != name or current != expected:
+                    raise ValueError("Native public research request differs from its sealed reply")
                 self.replies.popleft()
-                self.replayed.append({"call_id": name, "request_sha256": checksum})
+                witness = {"call_id": name, "request_sha256": checksum}
+                if self.normalize_request:
+                    witness["normalized_request_sha256"] = signature(current)
+                self.replayed.append(witness)
                 return answer
-            if request_id != self.interruption["call_id"] or original != self.terminal or self.operations:
-                raise ValueError("The first missing DeepSearchQA request changed")
+            terminal = self.normalize_request(self.terminal) if self.normalize_request else self.terminal
+            if request_id != self.interruption["call_id"] or current != terminal or self.operations:
+                raise ValueError("The first missing public research request changed")
             note = {"role": "user", "content":
                     "Use the public evidence already retrieved and return the requested final answer. Do not call more tools."}
             result = invoke(protocol, {**body, "messages": [*body["messages"], note], "tool_choice": "none"},
@@ -133,11 +147,17 @@ class DeepSearchAuditTail:
 
     def verify(self, destination):
         if not self.used:
-            raise ValueError("DeepSearchQA did not complete its witnessed interruption")
-        write_json(destination / "continued-deepsearchqa-audit.json", {
+            raise ValueError("The public research audit did not complete its witnessed interruption")
+        write_json(destination / f"continued-{self.benchmark}-audit.json", {
             "role": self.role, "reused_requests": self.replayed,
             "reused_public_observations": self.observed, "original_rejection": self.interruption,
         })
+
+
+class DeepSearchAuditTail(PublicChatAuditTail):
+    def __init__(self, role, invocation, inputs, replies, interruption, terminal):
+        super().__init__(role,invocation,inputs,replies,interruption,terminal,
+                         operations=_sealed_operations(replies,terminal),benchmark="deepsearchqa")
 
 
 def reconcile_deepsearch_audit(source):
