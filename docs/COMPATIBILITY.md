@@ -31,6 +31,8 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 
 2026-12-02 的新增边界见[源循环恢复验收](team/PJY_RECOVERY_V1050_ACCEPTANCE.md)：WideSearch × DarwinX × MiniAgent 已验证“候选删除原有模块函数”的源任务错误观测与原生筛选；该证明不自动覆盖其他 Python 异常、Harness 或冻结留出。SWE-bench Pro 通过 `SWEProEnvironment` 的可选只读钩子核对补丁、命名测试与原生判分，六份真实留出回执一致。其他环境仍使用各自验证器；缺回执不补造证书。最终选中初始版时，缺少独立候选效果的 TRUST/REUSE 指标仍是验收缺口。
 
+恢复时还要区分“旧证据可核对”和“可以再发请求”。`resume_from` 的运行及零调用预检都会通过 `protocols/resume_preflight.py::require_reconciled_dispatch` 检查：某个角色已有成功请求，却没有完整判分单元或可验证的对话续跑器时，配置被拒绝。缺评分 JSON 不能当作从未执行；这类拒绝要求补齐回执，不表示 RSI 方法本身不适用。完整单元直接复用，第二次重复与其他任务不能借用第一次的续跑权限。
+
 HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为上述原生技能组件限制。MuSiQue、AIME、BBEH、SuperGPQA、MATH、NQ、TriviaQA和2Wiki继续按固定开发配方扩展。逐格状态、原始失败与后续补跑见[全组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。下面各行说明组件的使用条件，早期列举的方法不代表全部当前覆盖。
 
 - 二元标签指标不能用于金融连续收益、GDPVal连续rubric分或F1。得分差可以跨这些任务复用，但必须沿用各自的原生判分及方向。

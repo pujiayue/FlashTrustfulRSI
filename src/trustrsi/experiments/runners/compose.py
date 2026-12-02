@@ -82,6 +82,8 @@ async def execute(args):
             raise ValueError('Sealed continuation cannot be mixed with frozen/cache overrides')
         from trustrsi.protocols.recovery import inspect_sealed_run
         resume_plan=inspect_sealed_run(spec['resume_from'],spec)
+        from trustrsi.protocols.resume_preflight import require_reconciled_dispatch
+        require_reconciled_dispatch(resume_plan,spec)
     retry_requested = 'fixed_retry' in spec
     evaluators = (() if retry_requested else
                   audit_plugins(spec.get('evaluators',['native-paired-utility']),Path('.'),component_root=args.root))

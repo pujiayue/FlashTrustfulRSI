@@ -375,7 +375,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             cached.update({(name, e.role, e.repetition): e.rows for e in verified})
         else:
             complete.append(name)
-    return {'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
+    result={'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'extension_binding':binding if extended_repeats else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
@@ -391,6 +391,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'workbench_claude_audit_tail':workbench_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail,
             'deepsearch_audit_tail':deepsearch_tail}
+    from .resume_preflight import replayable_invocations
+    result['replayable_invocations']=replayable_invocations(
+        value for key,value in result.items() if key.endswith('_tail') or key=='finance_audit_prefix')
+    return result
 
 
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
