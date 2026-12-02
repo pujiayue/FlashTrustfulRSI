@@ -30,6 +30,8 @@ def _composition_digest():
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
                package / 'legacy/composition_recovery.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
+               package / 'integrations/flashrsi/source_recovery.py',
+               package / 'integrations/flashrsi/library_checkout.py',
                package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
                *sorted((package / 'metrics/t1').glob('*.py')),
                *sorted((package / 'evidence').glob('*.py')),
