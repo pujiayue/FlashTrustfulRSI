@@ -33,6 +33,7 @@ def _composition_digest():
                package / 'integrations/flashrsi/source_recovery.py',
                package / 'integrations/flashrsi/library_checkout.py',
                package / 'integrations/flashrsi/library_audit.py',
+               package / 'integrations/flashrsi/library_tool_audit.py',
                package / 'integrations/flashrsi/web_editor.py',
                package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
                *sorted((package / 'metrics/t1').glob('*.py')),
@@ -341,6 +342,7 @@ async def execute(args):
                           ) if role == 'source' else None
                 audit_tail = (resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('appworld_mini_audit_tail') or
+                              resume_plan.get('library_audit_tail') or
                               resume_plan.get('swe_mini_audit_tail')) if resume_plan else None
                 if audit_tail and audit_tail.role == role:
                     replay = audit_tail

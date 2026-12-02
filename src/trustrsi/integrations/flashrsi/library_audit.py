@@ -21,6 +21,32 @@ def audit_role(filename, audit):
     return role, int(repetition or 1)
 
 
+def verify_library_row(source, benchmark, environment, config, task, row, folder, calls, snapshot, role, repetition):
+    """Bind a complete MiniAgent rollout to its original patch and independent tests."""
+    inputs, process, result = (read(folder / n) for n in ('input.json', 'process.json', 'result.json'))
+    native = result['document']['native_result']
+    verify_conversation(native, calls, folder.name)
+    require(inputs['snapshot_id'] == snapshot and inputs['prompt'] == task.question
+            and inputs['editing'] is False and signature(inputs) == result['input_sha256']
+            and process['returncode'] == 0 and not process.get('wire_errors')
+            and process['inference_calls'] == len(calls) > 0
+            and row['task'] == native_adapter.records.task_record(task) and row['status'] == 'finished'
+            and row['messages'][1:-1] == native['messages'] and row['output'] == native['answer']
+            and source_config_matches(row, inputs, 'miniagent'), 'Native library audit execution changed')
+    proof = environment.verify_submission(row, dict(role=role, repetition=repetition, snapshot_id=snapshot), source, config)
+    require(proof is not None and proof['status'] == 'verified', 'Original library submission proof is required')
+    trajectory = native_adapter.records.decode({k:v for k,v in row.items() if k != 'task'}, task=task)
+    measured, = benchmark.grade((trajectory,))
+    require(dict(measured.metrics) == row['metrics'], 'Library native heldout score did not reproduce')
+    refs = [folder / n for n in ('input.json', 'result.json', 'process.json')]
+    refs.extend(Path(ref['path']) for ref in proof['evidence'])
+    witnesses = []
+    for ref in refs:
+        ref = ref.resolve(); require(ref.is_relative_to(source), 'Original library receipt must remain inside its run')
+        witnesses.append(dict(file=str(ref.relative_to(source)), sha256=digest(ref)))
+    return witnesses
+
+
 def reconcile_library_audit(source):
     """All earlier paid audit actors must have sealed, independently graded rows."""
     source = Path(source).resolve()
@@ -59,27 +85,9 @@ def reconcile_library_audit(source):
         slug = execution_role_slug(path.stem)
         for ordinal, (row, task) in enumerate(zip(records, tasks, strict=True), 1):
             folder = source / 'invocations' / f'{slug}-{ordinal:06d}'
-            inputs, process, result = (read(folder / n) for n in ('input.json', 'process.json', 'result.json'))
             observed = [c for c in calls if c[0].startswith(folder.name + '-')]
-            native = result['document']['native_result']
-            verify_conversation(native, observed, folder.name)
-            require(inputs['snapshot_id'] == snapshot and inputs['prompt'] == task.question
-                    and inputs['editing'] is False and signature(inputs) == result['input_sha256']
-                    and process['returncode'] == 0 and not process.get('wire_errors')
-                    and process['inference_calls'] == len(observed) > 0
-                    and row['task'] == native_adapter.records.task_record(task) and row['status'] == 'finished'
-                    and row['messages'][1:-1] == native['messages'] and row['output'] == native['answer']
-                    and source_config_matches(row, inputs, 'miniagent'), 'Native library audit execution changed')
-            proof = environment.verify_submission(row, dict(role=role, repetition=repetition, snapshot_id=snapshot), source, config)
-            require(proof is not None and proof['status'] == 'verified', 'Original library submission proof is required')
-            trajectory = native_adapter.records.decode({k:v for k,v in row.items() if k != 'task'}, task=task)
-            measured, = benchmark.grade((trajectory,))
-            require(dict(measured.metrics) == row['metrics'], 'Library native heldout score did not reproduce')
-            refs = [folder / n for n in ('input.json', 'result.json', 'process.json')]
-            refs.extend(Path(ref['path']) for ref in proof['evidence'])
-            for ref in refs:
-                ref = ref.resolve(); require(ref.is_relative_to(source), 'Original library receipt must remain inside its run')
-                witnesses.append(dict(file=str(ref.relative_to(source)), sha256=digest(ref)))
+            witnesses.extend(verify_library_row(source, benchmark, environment, config, task, row, folder,
+                                                observed, snapshot, role, repetition))
             require(not consumed.intersection(c[0] for c in observed), 'A paid actor was reused across audit units')
             consumed.update(c[0] for c in observed)
         entries.append(dict(role=role, repetition=repetition, snapshot_id=snapshot, evidence=path.name,

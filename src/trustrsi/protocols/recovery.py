@@ -85,6 +85,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     spreadsheet_claude_tail = None
     workbench_claude_tail = None
     swe_mini_tail = None
+    library_tail = None
     appworld_mini_tail = None
     appworld_frozen_budget_tail = None
     livemath_openclaw_tail = None
@@ -266,6 +267,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified WorkBench calendar holdout receipt')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'library-declared-tool-stop':
+            from trustrsi.integrations.flashrsi.library_tool_audit import reconcile_library_tool_audit
+
+            expected, library_tail = reconcile_library_tool_audit(source)
+            if index != expected:
+                raise ValueError('Unverified library tool-interruption receipts')
+            discarded = index['discarded']
         elif index.get('reconciler') == 'library-complete-checkout-stop':
             from trustrsi.integrations.flashrsi.library_audit import reconcile_library_audit
 
@@ -387,6 +395,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
             'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
+            'library_audit_tail':library_tail,
             'bfcl_claude_audit_tail':bfcl_claude_tail,
             'bfcl_opencode_audit_tail':bfcl_opencode_tail,
             'math_claude_audit_tail':math_claude_tail,
@@ -465,6 +474,8 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     if tail := plan.get('workbench_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_mini_audit_tail'):
+        tail.verify(dest)
+    if tail := plan.get('library_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('appworld_mini_audit_tail'):
         tail.verify(dest)
