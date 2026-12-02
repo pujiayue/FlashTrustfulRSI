@@ -10,6 +10,7 @@ import sqlite3
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
+from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 _ENVIRONMENTS = {"tau2": "tau2-retail", "tau3_banking": "tau3-banking"}
@@ -224,17 +225,25 @@ def reconcile_tau_audit(run):
     }
 
 
-def snapshot_turn(run, invocation, snapshot, *, expected_errors=()):
+def snapshot_turn(run, invocation, snapshot, *, expected_errors=(), native_messages=False):
     files = tuple(
         run / "invocations" / invocation / name
         for name in ("input.json", "process.json", "result.json")
     )
     inputs, process, result = map(_load, files)
+    if native_messages:
+        valid_process = (
+            not expected_errors and set(process) == {'returncode', 'stderr', 'inference_calls'}
+            and isinstance(inputs.get('original_prompt'), str)
+        )
+    else:
+        errors = process.get('wire_errors')
+        valid_process = isinstance(errors, list) and tuple(errors) == expected_errors
     _require(
         inputs["snapshot_id"] == snapshot
         and signature(inputs) == result["input_sha256"]
         and process["returncode"] == 0
-        and tuple(process["wire_errors"]) == expected_errors,
+        and valid_process,
         "Snapshot harness turn does not match its sealed request",
     )
     return files, process, result["document"]
@@ -274,7 +283,8 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
     )
     for index, turn in enumerate(turns[len(reused_targets):], 1):
         invocation = prefix + f"{index:06d}"
-        files, process, document = snapshot_turn(run, invocation, snapshot)
+        files, process, document = snapshot_turn(run, invocation, snapshot,
+                                                  native_messages=endpoint == MESSAGES_URL)
         provider_rows = db.execute(
             "SELECT call_id,status,request_hash,request,response FROM calls "
             "WHERE substr(call_id,1,?)=? ORDER BY call_id",

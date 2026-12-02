@@ -8,9 +8,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.integrations.flashrsi.tau2 import TauRetailEnvironment
 from trustrsi.integrations.flashrsi.tau_bank_tail import BankingRejectedToolTail
+from trustrsi.integrations.flashrsi.tau_receipts import snapshot_turn
 
 
 @dataclass
@@ -60,6 +62,29 @@ class TauRoleUsageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BankingSimulatorReplayTests(unittest.TestCase):
+    def test_messages_snapshot_turn_requires_its_own_process_schema(self):
+        with TemporaryDirectory() as temp:
+            run = Path(temp)
+            invocation = 'heldout-selected-000001'
+            path = run / 'invocations' / invocation
+            path.mkdir(parents=True)
+            inputs = {'snapshot_id': 'frozen-snapshot', 'original_prompt': 'Continue.'}
+            process = {'returncode': 0, 'stderr': '', 'inference_calls': 2}
+            document = {'status': 'finished'}
+            (path / 'input.json').write_text(json.dumps(inputs))
+            (path / 'process.json').write_text(json.dumps(process))
+            (path / 'result.json').write_text(json.dumps({
+                'input_sha256': signature(inputs), 'document': document,
+            }))
+            _, observed_process, observed_document = snapshot_turn(
+                run, invocation, 'frozen-snapshot', native_messages=True)
+            self.assertEqual(observed_process, process)
+            self.assertEqual(observed_document, document)
+            with self.assertRaisesRegex(ValueError, 'sealed request'):
+                snapshot_turn(run, invocation, 'frozen-snapshot')
+            with self.assertRaisesRegex(ValueError, 'sealed request'):
+                snapshot_turn(run, invocation, 'different-snapshot', native_messages=True)
+
     def test_rejected_holdout_keeps_its_native_invocation_namespace(self):
         module = 'trustrsi.integrations.flashrsi.tau_bank_tail'
         failure = {'task_id': 'q', 'task_checksum': 'task', 'snapshot_id': 'snapshot',
