@@ -7,6 +7,7 @@ import unittest
 
 from trustrsi.experiments.reports.definedness import verified_empty_trust_ratio, verified_empty_ratio, attach_definedness_replays
 from trustrsi.experiments.reports.coverage import component_measurements, file_receipt
+from trustrsi.metrics.t1.evolution_validity import TransitionAudit
 from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit, SageAudit
 from trustrsi.gates.statistical import sage_statistics
 
@@ -17,6 +18,29 @@ def sage_result():
 
 
 class MetricDefinednessTests(unittest.TestCase):
+    def test_transition_empty_regression_requires_independent_frozen_gain(self):
+        value = {
+            'gain': {'status': 'ok', 'higher_is_better': True, 'pairs': 1,
+                     'before': 0.0, 'after': 1.0, 'delta': 1.0},
+            'binary_regression': {'status': 'not_applicable', 'task_ids': [],
+                                  'numerator': 0, 'denominator': 0, 'value': None},
+            'regression_from': 'initial',
+            'no_update_noise': {'status': 'ok', 'diagnostic_only': True, 'frozen_executions': 1,
+                                'frozen_scores': [0.0, 1.0], 'range': 1.0,
+                                'gain_minus_frozen_gain': 0.0, 'above_observed_range': False},
+        }
+        self.assertTrue(verified_empty_ratio(TransitionAudit.name, value))
+        for field, edits in (
+            ('no_update_noise', {'status': 'not_applicable'}),
+            ('no_update_noise', {'gain_minus_frozen_gain': 1.0}),
+            ('binary_regression', {'value': 0}),
+            ('gain', {'before': 1.0}),
+        ):
+            wrong = deepcopy(value)
+            wrong[field].update(edits)
+            with self.subTest(edits=edits):
+                self.assertFalse(verified_empty_ratio(TransitionAudit.name, wrong))
+
     def result(self, delta=0):
         return dict(status='ok', native_accepted=True, independent_delta=delta,
                     **TrustAudit().evaluate((PromotionObservation('a'*64, True, delta),)))

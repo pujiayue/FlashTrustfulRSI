@@ -16,6 +16,7 @@ from trustrsi.evidence.provider_receipts import official_provider_counts
 from trustrsi.experiments.reports.coverage import file_receipt, read, verified_calls
 from trustrsi.experiments.reports.definedness import verified_empty_ratio
 from trustrsi.integrations.flashrsi import create_benchmark
+from trustrsi.metrics.t1.evolution_validity import TransitionAudit
 from trustrsi.metrics.t1.gate_audit import NativePromotionMetric, TrustAudit, SageAudit
 from trustrsi.protocols.holdout import audit_tasks
 from trustrsi.provider import write_json
@@ -54,7 +55,17 @@ def verify(attempt, audit, component=TrustAudit.name):
     benchmark = create_benchmark(benchmark_config)
     audit_tasks(benchmark, (*source['train'], *source['dev']))
     context = load_audit_context(run/'trust', audit, benchmark, recovery_binding=manifest.get('resume_from'))
-    evaluator = SageAudit() if component == SageAudit.name else NativePromotionMetric(run/'trust', TrustAudit())
+    if component == TransitionAudit.name:
+        witnessed = context.provenance.get('witnessed_recovered_executions', ())
+        if not context.provenance.get('source_split_checked') or any(
+            execution.reused and execution.evidence not in witnessed for execution in context.executions
+        ):
+            raise ValueError('Transition regrade requires independently witnessed checkpoints and controls')
+        evaluator = TransitionAudit()
+    elif component == SageAudit.name:
+        evaluator = SageAudit()
+    else:
+        evaluator = NativePromotionMetric(run/'trust', TrustAudit())
     observed = json_value(evaluator.evaluate(context))
     original = attempt['audits'][audit][component]
     if observed != original or not verified_empty_ratio(component, observed):
@@ -77,7 +88,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--coverage', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--component', choices=(TrustAudit.name, SageAudit.name), default=TrustAudit.name)
+    parser.add_argument('--component', choices=(TrustAudit.name, SageAudit.name, TransitionAudit.name),
+                        default=TrustAudit.name)
     parser.add_argument('--combination', action='append', default=[], metavar='METHOD:HARNESS:BENCHMARK',
                         help='Recheck only named gaps, preserving earlier independent replay results')
     parser.add_argument('--combinations-file',type=Path,help='JSON list of METHOD:HARNESS:BENCHMARK filters')

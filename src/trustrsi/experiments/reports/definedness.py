@@ -1,11 +1,12 @@
 """Distinguish a correctly undefined ratio from missing evaluation evidence."""
 
 import json
-from math import isfinite
+from math import isclose, isfinite
 from pathlib import Path
 
 from trustrsi.evidence.provenance import digest
 from trustrsi.gates.statistical import sage_statistics
+from trustrsi.metrics.t1.evolution_validity import TransitionAudit
 from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit, SageAudit
 
 
@@ -71,8 +72,46 @@ def verified_empty_sage_ratio(component, value):
         return False
 
 
+def verified_empty_transition_ratio(component, value):
+    """Recognize an empty regression population with a complete paired control."""
+    if component != TransitionAudit.name or not isinstance(value, dict):
+        return False
+    try:
+        gain = value['gain']
+        noise = value['no_update_noise']
+        rate = value['binary_regression']
+        role = value['regression_from']
+        previous = gain if role == 'initial' else value['checkpoints_vs_initial'][role]
+        prior_score = previous['before' if role == 'initial' else 'after']
+        scores = noise['frozen_scores']
+        frozen = noise['frozen_executions']
+        if (gain['status'] != 'ok' or gain['higher_is_better'] is not True or previous['status'] != 'ok'
+                or type(gain['pairs']) is not int or gain['pairs'] < 1 or previous['pairs'] != gain['pairs']
+                or type(prior_score) not in (int, float) or prior_score != 0
+                or rate['status'] != 'not_applicable' or rate['task_ids'] or rate['value'] is not None
+                or any(type(rate[k]) is not int or rate[k] != 0 for k in ('numerator', 'denominator'))
+                or noise['status'] != 'ok' or noise['diagnostic_only'] is not True
+                or not isinstance(scores, (list, tuple)) or type(frozen) is not int or frozen < 1
+                or len(scores) != frozen + 1 or scores[0] != gain['before']
+                or any(type(score) not in (int, float) or not isfinite(score) for score in
+                       (*scores, gain['before'], gain['after'], gain['delta']))):
+            return False
+        delta = gain['after'] - gain['before']
+        excess = gain['delta'] - (scores[-1] - gain['before'])
+        band = max(scores) - min(scores)
+        return (isclose(gain['delta'], delta, abs_tol=1e-12) and noise['range'] == band
+                and isclose(noise['gain_minus_frozen_gain'], excess, abs_tol=1e-12)
+                and noise['above_observed_range'] is (noise['gain_minus_frozen_gain'] > band))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def verified_empty_ratio(component, value):
-    validators = {TrustAudit.name: verified_empty_trust_ratio, SageAudit.name: verified_empty_sage_ratio}
+    validators = {
+        TrustAudit.name: verified_empty_trust_ratio,
+        SageAudit.name: verified_empty_sage_ratio,
+        TransitionAudit.name: verified_empty_transition_ratio,
+    }
     validator = validators.get(component)
     return bool(validator and validator(component, value))
 
