@@ -124,7 +124,7 @@ class InvocationPrefix:
                 or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
                                           "prefaced_fenced_review", "trailing_review_comma", "rrsi_digest_suffix",
                                           "modular_repeated_empty_analysis", "terminal_json_review",
-                                          "missing_analysis_list_opening")
+                                          "missing_analysis_list_opening", "extra_review_target")
         ):
             raise ValueError("Unknown sealed worker output correction")
         office_review = correction and correction["rule"] == "trailing_review_comma"
@@ -144,9 +144,12 @@ class InvocationPrefix:
             and old["source"]["name"] == "rse-spreadsheetbench-verified"
         )
         archived_environment_analysis = bool(
-            correction and correction["rule"] == "missing_analysis_list_opening"
+            correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target")
             and getattr(archived_source, "worker_reply_rule", None) == correction["rule"]
         )
+        environment_review = archived_environment_analysis and correction["rule"] == "extra_review_target"
+        self.archived_claude_source |= bool(environment_review and old["harness"] == "claude_code")
+        archived_codex_analysis |= bool(environment_review and old["harness"] == "codex")
         archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
             old["source"]["name"], old["algorithm"]["name"], old["harness"]
         ) == ("evopath-finance-subset", "modular_rsi", "codex")
@@ -160,7 +163,7 @@ class InvocationPrefix:
             and (old["source"]["name"], old["algorithm"]["name"], old["harness"])
             == ("evoagentbench-reasoning-subset", "modular_rsi", "miniagent")
         )
-        final_only = final_only and not (archived_mini_analysis or archived_mini_review)
+        final_only = final_only and not (archived_mini_analysis or archived_mini_review or environment_review)
         rrsi_digest = bool(correction and correction["rule"] == "rrsi_digest_suffix"
                            and old["algorithm"]["name"] == "rrsi" and old["harness"] == "openclaw")
         skill_path = (binding.get('repair_skill_path') is True and old['harness']=='pi'
@@ -209,7 +212,7 @@ class InvocationPrefix:
                 or getattr(archived_source, 'candidate_error', False)
                 or terminal_worker
                 or self.archived_claude_source or archived_codex_analysis or archived_mini_analysis
-                or archived_mini_review or bfcl_digest) and (
+                or archived_mini_review or bfcl_digest or environment_review) and (
             old["algorithm"]["name"] != "modular_rsi"
             or old["harness"]
             not in (
@@ -254,6 +257,7 @@ class InvocationPrefix:
                     raise ValueError(f"Noncontiguous {source_label} source requests")
                 validate(response)
                 calls[role] += 1
+        auxiliary = (*auxiliary, *getattr(archived_source, "additional_auxiliary", ()))
         self.usage = dict(requests=len(ledger['calls'])+len(auxiliary),
                           input_tokens=ledger['accounted_input']+sum(row[3] for row in auxiliary),
                           output_tokens=ledger['accounted_output']+sum(row[4] for row in auxiliary))

@@ -53,6 +53,8 @@ class SealedWorkerReply:
             normalized = _missing_list_opening(raw, rejection)
         elif rule == "extra_review_assessment" and marker == "[ModularRSI: review]":
             normalized = _review_assessment(raw, rejection)
+        elif rule == "extra_review_target" and marker == "[ModularRSI: review]":
+            normalized = _review_target(raw, rejection, request["prompt"])
         elif rule == "prefaced_fenced_review" and marker == "[ModularRSI: review]":
             normalized = _prefaced_fenced_review(raw, rejection)
         elif rule == "prefaced_json_review" and marker == "[ModularRSI: review]":
@@ -158,6 +160,45 @@ def _review_assessment(raw, rejection):
         or review["assessment"] != "consistent with requested scope"
     ):
         raise ValueError("Expected the archived review with its redundant assessment")
+    return json.dumps({"accept": review["accept"], "reason": review["reason"]}, ensure_ascii=False)
+
+
+def _review_target(raw, rejection, prompt):
+    """Remove only a target duplicated by the one finding and actual diff.
+
+    The original decision and its complete reason remain unchanged. This never
+    supplies missing decision fields or repairs a target that disagrees with
+    the native review context.
+    """
+    from pathlib import PurePosixPath
+
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_fields)
+    review = json.loads(raw, object_pairs_hook=_unique_fields)
+    if (rejection != "ModularRSI review requires boolean accept and non-empty reason"
+            or type(review) is not dict or review.keys() != {"accept", "reason", "target"}
+            or type(review["accept"]) is not bool or not isinstance(review["reason"], str)
+            or not review["reason"].strip() or not isinstance(review["target"], str)
+            or not review["target"] or PurePosixPath(review["target"]).is_absolute()
+            or ".." in PurePosixPath(review["target"]).parts
+            or str(PurePosixPath(review["target"])) != review["target"]
+            or not prompt.startswith("[ModularRSI: review]\n")):
+        raise ValueError("Expected an otherwise valid review with one redundant target")
+    _, separator, context = prompt.partition("\nFindings: ")
+    if not separator:
+        raise ValueError("Native review findings are missing")
+    findings, end = decoder.raw_decode(context)
+    tail = context[end:]
+    marker = "\nProposed source changes: "
+    if not tail.startswith(marker):
+        raise ValueError("Native review changes are missing")
+    changes, _ = decoder.raw_decode(tail[len(marker):])
+    if (not isinstance(findings, list) or len(findings) != 1
+            or not isinstance(changes, list) or len(changes) != 1
+            or not isinstance(findings[0], dict) or not isinstance(changes[0], dict)
+            or findings[0].get("target") != review["target"]
+            or changes[0].get("path") != review["target"]
+            or not isinstance(changes[0].get("diff"), str) or not changes[0]["diff"].strip()):
+        raise ValueError("The redundant review target differs from its finding or proposed diff")
     return json.dumps({"accept": review["accept"], "reason": review["reason"]}, ensure_ascii=False)
 
 
