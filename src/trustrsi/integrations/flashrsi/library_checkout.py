@@ -21,9 +21,12 @@ def checkout_stop(state, images):
     """Recognize only a private, unmounted library checkout startup timeout."""
     error = state.get('error', '')
     require(state.get('status') == 'failed' and state.get('error_type') == 'TimeoutExpired'
-            and error.startswith('Command ') and error.endswith(' timed out after 90 seconds'),
+            and error.startswith("Command '") and error.endswith("' timed out after 90 seconds"),
             'Expected the original bounded container-start failure')
-    command = ast.literal_eval(error[len('Command '):-len(' timed out after 90 seconds')])
+    try:
+        command = ast.literal_eval(error[len("Command '"):-len("' timed out after 90 seconds")])
+    except (SyntaxError, ValueError):
+        raise ValueError('Invalid original checkout timeout command') from None
     require(isinstance(command, list) and len(command) > 7
             and command[:4] == ['docker', 'run', '-d', '--name']
             and re.fullmatch(r'trustrsi-library-[0-9a-f]{32}', command[4])

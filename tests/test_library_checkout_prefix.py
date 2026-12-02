@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+import subprocess
 
 from trustrsi.integrations.flashrsi.library_checkout import LibraryCheckoutPrefix, checkout_stop
 from trustrsi.integrations.flashrsi.runtime.library_files import LIMITS
@@ -10,7 +11,7 @@ from trustrsi.integrations.flashrsi.runtime.library_files import LIMITS
 
 class LibraryCheckoutPrefixTests(unittest.IsolatedAsyncioTestCase):
     def state(self, command):
-        return dict(status='failed', error_type='TimeoutExpired', error=f'Command {command!r} timed out after 90 seconds')
+        return dict(status='failed', error_type='TimeoutExpired', error=str(subprocess.TimeoutExpired(command,90)))
 
     def test_only_unmounted_declared_task_start_timeout_is_replayable(self):
         name='trustrsi-library-'+'a'*32
