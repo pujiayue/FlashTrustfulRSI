@@ -130,7 +130,10 @@ async def execute(args):
         capability_pools[audit['name']]=tuple(splits['test'])
     schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
     frozen_source = None
-    if (spec.get('frozen') or {}).get('source_run'):
+    frozen_reference = spec.get('frozen') or {}
+    if 'banking_audit_max_steps' in frozen_reference and not frozen_reference.get('source_run'):
+        raise ValueError('Extended Banking audits require a sealed source run')
+    if frozen_reference.get('source_run'):
         from trustrsi.protocols.recovery import verify_frozen_source
         frozen_source = verify_frozen_source(spec, membership, args.image,
                                              native_adapter.version(require_supported=True).commit)

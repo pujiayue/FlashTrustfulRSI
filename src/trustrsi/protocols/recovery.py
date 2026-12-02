@@ -516,6 +516,29 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
     return {'snapshots':json.loads((dest/'selection.json').read_text())['snapshots'],'audits':results,'events':len(events)}
 
 
+def _frozen_environment_condition(original, spec):
+    """Allow a declared, uniform Banking audit limit while preserving the original fit."""
+    prior = original.get('environments')
+    current = spec.get('environments')
+    frozen = spec['frozen']
+    if 'banking_audit_max_steps' not in frozen:
+        if prior != current:
+            raise ValueError('Frozen audit changed the native task environments')
+        return None
+    override = frozen['banking_audit_max_steps']
+    if (spec.get('fixed_retry') or spec.get('cached_audits') or spec['source']['name'] != 'tau3_banking'
+            or not spec['audits'] or any(a['benchmark']['name'] != 'tau3_banking' for a in spec['audits'])
+            or not isinstance(prior, list) or len(prior) != 1
+            or not isinstance(prior[0], dict)
+            or prior[0].get('name') != 'tau3-banking-native-runtime'
+            or type(prior[0].get('max_steps')) is not int or type(override) is not int
+            or not 0 < prior[0]['max_steps'] < override <= 96
+            or current != [{**prior[0], 'max_steps': override}]):
+        raise ValueError('Banking audit may only increase the common native simulator turn limit')
+    return {'benchmark': 'tau3_banking', 'native_source_max_steps': prior[0]['max_steps'],
+            'frozen_audit_max_steps': override}
+
+
 def verify_frozen_source(spec, membership, image, upstream):
     """Bind a new independent holdout to a completed native run and its exact training files."""
     frozen = spec['frozen']
@@ -529,10 +552,11 @@ def verify_frozen_source(spec, membership, image, upstream):
     result = json.loads((source/'result.json').read_bytes())
     if (old['runs_formal_eval'] or old.get('frozen') or result['status'] != 'completed'
             or old['model'] != 'deepseek-flash' or old['image'] != image or old['upstream_commit'] != upstream
-            or any(old.get(k) != spec.get(k) for k in ('source','algorithm','harness','target','model','environments'))
+            or any(old.get(k) != spec.get(k) for k in ('source','algorithm','harness','target','model'))
             or old['input_membership']['source'] != membership['source']
             or Path(frozen['seed_dir']).resolve() != source/'seed'):
         raise ValueError('Frozen audit changed the native source run or training membership')
+    audit_condition = _frozen_environment_condition(old, spec)
     data = old['source'].get('data_path')
     source_files = list(data.values()) if isinstance(data,dict) else old['source'].get('input_files',[])
     if not source_files or any(old['data_sha256'].get(f) != spec['data_sha256'].get(f)
@@ -551,5 +575,8 @@ def verify_frozen_source(spec, membership, image, upstream):
                 or selected[role] != {'sha256':digest(path),'id':native[role]}
                 or result['result']['snapshots'][role] != selected[role]):
             raise ValueError('Frozen version differs from the completed native selection')
-    return {'source_run':str(source),'source_manifest_sha256':reference['manifest_sha256'],
-            'selection_sha256':reference['selection_sha256'],'result_sha256':reference['result_sha256']}
+    evidence = {'source_run':str(source),'source_manifest_sha256':reference['manifest_sha256'],
+                'selection_sha256':reference['selection_sha256'],'result_sha256':reference['result_sha256']}
+    if audit_condition:
+        evidence['audit_condition'] = audit_condition
+    return evidence
