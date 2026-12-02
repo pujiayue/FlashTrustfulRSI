@@ -12,7 +12,7 @@ from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.integrations.flashrsi.tau2 import TauRetailEnvironment
 from trustrsi.integrations.flashrsi.tau_bank_tail import BankingRejectedToolTail
-from trustrsi.integrations.flashrsi.tau_receipts import snapshot_turn
+from trustrsi.integrations.flashrsi.tau_receipts import _messages_turn_receipts, snapshot_turn
 
 
 @dataclass
@@ -62,6 +62,27 @@ class TauRoleUsageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BankingSimulatorReplayTests(unittest.TestCase):
+    def test_only_the_recorded_local_sdk_token_check_can_explain_a_gap(self):
+        with TemporaryDirectory() as temp:
+            run = Path(temp)
+            receipts = run/'provider-messages'
+            receipts.mkdir()
+            prefix = 'heldout-selected-000001'
+            first = receipts/f'{prefix}-native-0001.json'
+            second = receipts/f'{prefix}-native-0002.json'
+            body = {'model':'deepseek-flash','messages':[{'role':'user','content':'Continue.'}]}
+            first.write_text(json.dumps({'path':'/v1/messages','body':body}))
+            provider_body = {**body,'system':[],'stream':False,'max_tokens':12,
+                             'thinking':{'type':'disabled'}}
+            paid = [(f'{prefix}-0001','success','hash',json.dumps(provider_body),'response')]
+            rejected = {'path':'/v1/messages/count_tokens?beta=true','error_type':'ValueError',
+                        'error':'Only native Messages inference is exposed'}
+            second.write_text(json.dumps(rejected))
+            self.assertEqual(_messages_turn_receipts(run,prefix,2,12,paid),[first,second])
+            second.write_text(json.dumps({**rejected,'path':'/v1/messages'}))
+            with self.assertRaisesRegex(ValueError,'documented local token count rejection'):
+                _messages_turn_receipts(run,prefix,2,12,paid)
+
     def test_messages_snapshot_turn_requires_its_own_process_schema(self):
         with TemporaryDirectory() as temp:
             run = Path(temp)

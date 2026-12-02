@@ -10,7 +10,7 @@ import sqlite3
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
-from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL
+from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL, native_inference_payload
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 _ENVIRONMENTS = {"tau2": "tau2-retail", "tau3_banking": "tau3-banking"}
@@ -254,6 +254,29 @@ def _arm_name(name, role, repetition):
     return f"{name}-{role}{suffix}"
 
 
+def _messages_turn_receipts(run, invocation, count, cap, provider_rows):
+    """Account for paid Messages and SDK token counts explicitly rejected on the host."""
+    by_id = {row[0]:row for row in provider_rows}
+    receipts = []
+    for index in range(1, count+1):
+        path = run/'provider-messages'/f'{invocation}-native-{index:04d}.json'
+        native = _load(path)
+        call = by_id.pop(f'{invocation}-{index:04d}', None)
+        if call is None:
+            _require(native == {
+                'path': '/v1/messages/count_tokens?beta=true', 'error_type': 'ValueError',
+                'error': 'Only native Messages inference is exposed',
+            }, 'Missing provider request is not a documented local token count rejection')
+        else:
+            _require(native.get('path','').split('?',1)[0] == '/v1/messages'
+                     and set(native) == {'path','body'}, 'Unexpected native Messages request receipt')
+            request, _ = native_inference_payload(native['body'],cap)
+            _require(request == json.loads(call[3]), 'Native Messages request differs from the official ledger')
+        receipts.append(path)
+    _require(not by_id and bool(provider_rows), 'Unexpected official Messages calls in this target turn')
+    return receipts
+
+
 def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt,
                             *, tail=None, endpoint=_CHAT):
     stem = _arm_name(name, role, repetition)
@@ -281,6 +304,7 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
                 for turn, doc in zip(turns[:len(reused_targets)], reused_targets, strict=True)),
         "Incomplete or changed saved snapshot arm",
     )
+    messages_cap = _load(run/'manifest.json')['budget']['per_call_output'] if endpoint == MESSAGES_URL else None
     for index, turn in enumerate(turns[len(reused_targets):], 1):
         invocation = prefix + f"{index:06d}"
         files, process, document = snapshot_turn(run, invocation, snapshot,
@@ -290,15 +314,20 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
             "WHERE substr(call_id,1,?)=? ORDER BY call_id",
             (len(invocation) + 1, invocation + "-"),
         ).fetchall()
+        if messages_cap is not None:
+            witness_paths.extend(_messages_turn_receipts(
+                run,invocation,process['inference_calls'],messages_cap,provider_rows))
+        else:
+            _require(process['inference_calls'] == len(provider_rows) > 0 and all(
+                row[0] == f'{invocation}-{i:04d}' for i,row in enumerate(provider_rows,1)),
+                'Snapshot turn does not match the official provider sequence')
         _require(
-            process["inference_calls"] == len(provider_rows) > 0
-            and all(
-                call == f"{invocation}-{i:04d}"
-                and state == "success"
+            all(
+                state == "success"
                 and sha256((endpoint + "\0" + request).encode()).hexdigest() == signature_
                 and json.loads(request)["model"] == json.loads(response)["model"]
                 == "deepseek-flash"
-                for i, (call, state, signature_, request, response) in enumerate(provider_rows, 1)
+                for _,state,signature_,request,response in provider_rows
             )
             and _same_snapshot_turn(turn, document, snapshot),
             "A saved snapshot turn does not match its official responses",
