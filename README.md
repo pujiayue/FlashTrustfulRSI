@@ -8,6 +8,8 @@
 
 验收分别记录 **评估链路状态** 与 **RSI 任务结果**。链路完成时，原生任务分数仍可能为 0 或发生退化；没有完成判分则留空。真实失败、指标分母和完整轨迹都保留。详见[双状态与失败观测口径](docs/EXECUTION_AND_TASK_OUTCOMES.md)。 比率分母为 0 时明确显示“未定义”；只有原生接纳记录、独立判分和算式都重新核对后，才记为计算链路通过，不把空值改成 0%。
 
+2026-12-02 开发验收截止 `report-native-library-v1003`：FlashRSI 原生源组合 **1,924/2,730**，含扩展视图 **2,388/3,367**；所有适用组件计算验收齐备的源组合 **331**。大多数仅核验一条独立题，**不是全量正式实验成绩**。例如 DeepSWE × OPRO × Hermes 链路完成，同一留出题五次执行均 0 分。详见[逐组合证据与剩余缺口](docs/team/PJY_COMBINATION_ACCEPTANCE.md)。
+
 开发版 `0.5.0a3`，Python ≥3.12。当前固定 FlashRSI `8567c65`；另以 `560f02d` 做兼容回归。**上游有注册项、接口可适配、离线通过、在线通过是四件不同的事。** 具体组合以验收报告为准。全任务网格仍在推进；旧Codex镜像中发现过终端依赖缺失，含工具错误的回执已撤回通过状态并单独复验。最新数量、具体配方和剩余缺口见组合验收报告。
 
 [安装](#installation安装) · [快速开始](#quick-start快速开始) · [运行参数](#run-options运行参数) · [可信组件](#supporting-trustworthy-methods可信组件) · [RSI 方法](#supporting-rsi-methods原生进化算法) · [Harness](#supporting-harnesses运行框架) · [Benchmark](#supporting-benchmarks评测任务)
