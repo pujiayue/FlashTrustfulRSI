@@ -100,7 +100,7 @@ def verify_javascript_rejection(container, verifier):
         return None
     stderr = path.read_text(errors="replace")
     failures = re.findall(
-        r"(?m)^\s*Exception during run: /app/(src/[A-Za-z0-9_./-]+\.js):([1-9][0-9]*)$", stderr,
+        r"(?m)^(?:\s*Exception during run: )?/app/(src/[A-Za-z0-9_./-]+\.js):([1-9][0-9]*)$", stderr,
     )
     if len(failures) != 1 or "SyntaxError:" not in stderr:
         return None

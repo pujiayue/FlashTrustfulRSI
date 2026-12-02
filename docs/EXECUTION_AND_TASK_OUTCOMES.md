@@ -29,6 +29,8 @@ SAGE 的“旧版答对题中的退步率”也遵循相同规则：旧版一道
 
 SWE-bench Pro 的 Mocha `before all` 失败可能被原版解析器记成一条钩子失败，但没有执行任何任务命名用例。适配器保留原版 0 分；只有同题、同镜像的作者 gold patch 在原版判分器下通过，才把这种失败认作有效任务观测。命名用例观察数仍是 0，gold 成绩仅作评分环境健康证明，不计入模型成绩，也不把 gold 代码传给模型。原生 RSI 选版和完整独立留出仍须另行完成，不能仅凭评分器重判就给源任务组合打勾。
 
+JavaScript 语法错误还必须对提交中实际改动的源文件运行独立 `node --check`。原生 Node 直接输出的错误位置和 Mocha 添加 `Exception during run:` 前缀的位置均可识别；仅有错误文字、文件未改动或编译检查成功，都不构成 0 分见证。
+
 ### 评分修复后如何复用已付费的源执行
 
 `integrations/flashrsi/library_source.py::LibraryGradingPrefix` 用于已经完成模型执行、仅原生评分中断的场景。首个验证范围是 SWE-bench Pro × GEPA × MiniAgent 的 baseline/train 两段；范围外报不适配。它先核对原任务、初始版本、完整官方请求、每轮上下文和最终回复，再使用 `runtime/library_replay.py` 在一次性冻结镜像中逐条重做原文件操作，要求得到与封存提交完全相同的补丁。独立原生复判及同题 gold 健康对照分别以路径和哈希绑定。

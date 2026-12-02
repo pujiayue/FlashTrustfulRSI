@@ -57,7 +57,8 @@ def main(argv=None):
         return
     if not args.config:
         parser.error('--config required')
-    if args.action in ('run', 'evaluate') and not re.fullmatch(r'dev-dsflash-compose-[a-z0-9-]{1,32}', args.job_id or ''):
+    requires_job_id = args.action in ('run','evaluate') or (args.action=='plan' and args.job_id is not None)
+    if requires_job_id and not re.fullmatch(r'dev-dsflash-compose-[a-z0-9-]{1,32}',args.job_id or ''):
         parser.error('A development-only job ID is required')
     try:
         return asyncio.run(execute(args))
