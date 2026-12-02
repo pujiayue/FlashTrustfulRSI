@@ -3,8 +3,10 @@
 from contextlib import contextmanager
 from hashlib import sha256
 import json
-from pathlib import PurePosixPath
+import logging
+from pathlib import Path, PurePosixPath
 import re
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .docker_task import docker
@@ -25,13 +27,39 @@ LIMITS = (
 @contextmanager
 def checkout(image, *mounts):
     name = "trustrsi-library-" + uuid4().hex
-    docker(
-        "run", "-d", "--name", name, "--pull=never", *LIMITS, *mounts, "--entrypoint", "sleep", image, "1800"
-    )
-    try:
-        yield name
-    finally:
-        docker("rm", "-f", name)
+    # Docker may create a container before its start request times out. A private
+    # CID file proves which container this attempt owns, including that case.
+    # Never remove by name after a failed create (the name could already exist).
+    with TemporaryDirectory(prefix="trustrsi-library-owner-") as directory:
+        cidfile = Path(directory) / "container.id"
+        failed = False
+        try:
+            docker("run", "-d", "--name", name, "--cidfile", cidfile,
+                   "--pull=never", *LIMITS, *mounts, "--entrypoint", "sleep", image, "1800", timeout=180)
+            if not cidfile.is_file():
+                raise RuntimeError("Docker did not record checkout ownership; refusing to use the container")
+            yield name
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            if cidfile.exists():
+                container = cidfile.read_text().strip()
+                if not re.fullmatch(r"[0-9a-f]{64}", container):
+                    error = ValueError("Invalid private checkout container ID; refusing cleanup by name")
+                    if not failed:
+                        raise error
+                    logging.getLogger(__name__).warning("%s (%s)", error, name)
+                else:
+                    try:
+                        docker("rm", "-f", container)
+                    except Exception:
+                        if not failed:
+                            raise
+                        logging.getLogger(__name__).warning(
+                            "Checkout cleanup failed for owned container %s; preserving the original failure", container,
+                            exc_info=True,
+                        )
 
 
 def source_path(path, extensions=(".go", ".js", ".ts", ".mjs")):
