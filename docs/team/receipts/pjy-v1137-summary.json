@@ -1,0 +1,38 @@
+{
+  "scope": "developer_smoke_not_full_benchmark",
+  "formal": false,
+  "cutoff": "2026-12-02T16:47:07.437071+00:00",
+  "report": "report-pjy-progress-v1137",
+  "source_completed": 2406,
+  "source_candidates": 3367,
+  "native_completed": 1940,
+  "native_candidates": 2730,
+  "needs_fix": 339,
+  "not_verified": 539,
+  "source_delta_since_v1085": 8,
+  "component_passed": 25154,
+  "component_rows": 44313,
+  "new_component_passes": 74,
+  "changed_component_rows": 86,
+  "old_passes_withdrawn": 0,
+  "all_source_components_complete": 345,
+  "trace_rows": 15815,
+  "new_physical_successful_calls": 1426,
+  "new_invalid_paid_responses": 2,
+  "verified_fixed_retry_runs": 6,
+  "rethinking_view_rows_newly_passed": 7,
+  "offline_tests_each_native_revision": {
+    "run": 539,
+    "passed": 527,
+    "skipped": 12
+  },
+  "code_commit": "d6b21037c42b5d60c36df35be3397f0c26208013",
+  "github_offline_ci": "https://github.com/pujiayue/TrustRSI/actions/runs/46921042084",
+  "original_completed_observations_unchanged": true,
+  "code_scope": "Latest recovery framework; each run retains its own frozen code-files.json",
+  "terminal_proof_archive": {
+    "name": "pjy-terminal-proof-pack-v1144.tar.gz",
+    "sha256": "3f412573a8c7e23b9fafc2496947bf09f9c5799d8fbdafeeff532a18594b3e6d",
+    "bytes": 91715590
+  }
+}
