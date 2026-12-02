@@ -6,7 +6,9 @@ from dataclasses import replace
 from hashlib import sha256
 from itertools import count
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
+import tarfile
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
@@ -148,7 +150,70 @@ def judge_submission(provider, episode, image, submission, logs, has_output):
 
 
 class JobBenchEnvironment:
+    benchmark = "jobbench"
     requires_host_judge = True
+
+    @classmethod
+    def verify_submission(cls, record, execution, run, config):
+        """Verify sealed deliverables and native rubric values using only saved files."""
+        events = [event for event in record['messages'] if event.get('type') == 'HarborVerifier']
+        if record['status'] != 'finished' or len(events) != 1:
+            raise ValueError('A completed JobBench task needs one host rubric receipt')
+        event, = events
+        task = record['task']
+        case = Path(task['env']).name
+        boundary = (Path(run) / 'environment-jobbench').resolve()
+        judge = Path(event['verifier_directory']).resolve()
+        if execution.get('reused') and not judge.is_relative_to(boundary):
+            return None
+        if (not judge.is_relative_to(boundary) or judge.name != 'judge'
+                or event['task_id'] != task['task_id'] or event['snapshot_id'] != execution['snapshot_id']
+                or event['task_checksum'] != task['metadata']['task_checksum']
+                or event['task_checksum'] != CASES.get(case)
+                or event['images'] != config['built_images'].get(case)
+                or set(event['images']) != {'environment', 'tests'}
+                or any(not re.fullmatch(r'sha256:[0-9a-f]{64}', image) for image in event['images'].values())
+                or event['judge_model'] != 'deepseek-flash'):
+            raise ValueError('JobBench submission task, image, snapshot or verifier boundary changed')
+        archive = judge.parent / 'submission.tar'
+        verification, reward, details = (judge / f for f in (
+            'verification.json', 'reward.json', 'judge-details.json'))
+        files = (archive, verification, reward, details)
+        if event['judge_calls'] == 0 or not details.is_file():
+            return None  # No independent rubric evidence was retained for this arm.
+        if any(not f.resolve().is_relative_to(boundary) for f in files):
+            raise ValueError('JobBench receipt file is outside its task directory')
+        evidence = [{'path': str(f), 'sha256': sha256(f.read_bytes()).hexdigest()} for f in files]
+        if evidence[0]['sha256'] != event['submission_sha256']:
+            raise ValueError('JobBench submitted archive changed')
+        with tarfile.open(archive) as sealed:
+            submitted = 0
+            for member in sealed:
+                name = PurePosixPath(member.name)
+                if name.is_absolute() or '..' in name.parts or not (member.isdir() or member.isfile()):
+                    raise ValueError('JobBench archive includes an invalid member')
+                submitted += int(member.isfile() and member.size > 0)
+        if submitted != event['submitted_files']:
+            raise ValueError('JobBench archive file count differs from the receipt')
+        verdict = json.loads(verification.read_bytes())
+        scores = json.loads(reward.read_bytes())
+        grades = json.loads(details.read_bytes())
+        rubrics = grades['rubrics']
+        available = sum(row['weight'] for row in rubrics)
+        earned = sum(row['result']['score'] for row in rubrics)
+        if (verdict['status'] != 'ok' or verdict['reward'] != scores['reward']
+                or scores != event['rewards'] or scores != record['metrics']
+                or grades['judge_model'] != 'deepseek-flash' or len(rubrics) != event['judge_calls']
+                or available <= 0 or not 0 <= earned <= available
+                or available != grades['max_score'] or earned != grades['total_score']
+                or round(earned / available, 4) != scores['reward']
+                or (not submitted and earned != 0)):
+            raise ValueError('JobBench receipt disagrees with the original rubric scores')
+        return {
+            'status': 'verified', 'role': execution['role'], 'repetition': execution['repetition'],
+            'task_id': event['task_id'], 'snapshot_id': execution['snapshot_id'], 'scores': scores,
+            'submitted_files': submitted, 'judge_calls': event['judge_calls'], 'evidence': evidence,
+        }
 
     def __init__(self, services):
         self.task_environments = tuple(

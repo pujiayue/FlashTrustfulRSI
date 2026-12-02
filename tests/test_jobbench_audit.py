@@ -10,10 +10,43 @@ import unittest
 from unittest.mock import patch
 
 from trustrsi.evidence.provenance import digest
+from trustrsi.integrations.flashrsi.jobbench import CASES, JobBenchEnvironment
 from trustrsi.integrations.flashrsi.jobbench_audit import JobBenchAuditTail, _replay_verifier, verify_empty_jobbench_arm
 
 
 class JobBenchRubricReplayTests(unittest.TestCase):
+    def test_submission_receipt_preserves_empty_judged_zero(self):
+        with TemporaryDirectory() as root:
+            run = Path(root)
+            judge = run / 'environment-jobbench/episode/judge'
+            judge.mkdir(parents=True)
+            archive = judge.parent / 'submission.tar'
+            with tarfile.open(archive, 'w') as sealed:
+                sealed.addfile(tarfile.TarInfo('empty.txt'))
+            case, checksum = next(iter(CASES.items()))
+            images = {role: 'sha256:' + digit * 64 for role, digit in (
+                ('environment', '1'), ('tests', '2'))}
+            event = {'type': 'HarborVerifier', 'task_id': 'task', 'task_checksum': checksum,
+                     'snapshot_id': 'frozen', 'images': images, 'verifier_directory': str(judge),
+                     'judge_model': 'deepseek-flash', 'judge_calls': 1, 'submitted_files': 0,
+                     'submission_sha256': digest(archive), 'rewards': {'reward': 0}}
+            record = {'status': 'finished', 'metrics': {'reward': 0}, 'messages': [event],
+                      'task': {'env': case, 'task_id': 'task', 'metadata': {'task_checksum': checksum}}}
+            execution = {'role': 'initial', 'repetition': 1, 'snapshot_id': 'frozen'}
+            config = {'built_images': {case: images}}
+            (judge / 'verification.json').write_text('{"status":"ok","reward":0}')
+            (judge / 'reward.json').write_text('{"reward":0}')
+            details = judge / 'judge-details.json'
+            grades = {'judge_model': 'deepseek-flash', 'total_score': 0, 'max_score': 10,
+                      'rubrics': [{'weight': 10, 'result': {'score': 0}}]}
+            details.write_text(json.dumps(grades))
+            receipt = JobBenchEnvironment.verify_submission(record, execution, run, config)
+            self.assertEqual((receipt['status'], receipt['submitted_files'], receipt['scores']),
+                             ('verified', 0, {'reward': 0}))
+            details.write_text(json.dumps({**grades, 'total_score': 10}))
+            with self.assertRaisesRegex(ValueError, 'original rubric scores'):
+                JobBenchEnvironment.verify_submission(record, execution, run, config)
+
     def test_holdout_replay_accepts_listing_metadata_only_and_uses_next_request(self):
         payload = {"config": {"source_dir": "/recorded/seed"}}
         fresh = {"config": {"source_dir": "/new/seed"}}
