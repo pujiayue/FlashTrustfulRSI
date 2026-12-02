@@ -90,7 +90,7 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
         self.assertEqual(paid[1], ("source-000001-0002", body))
 
     def test_hermes_retries_only_the_same_rejected_tool_boundary(self):
-        invocation = "source-000007"
+        invocation = "source-000001"
 
         def body(checkout, task):
             messages = [
@@ -113,8 +113,8 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
             failure, {**original, "tools": [{"function": {"name": "bash"}}]}, bad_tool,
         )))
         payload = {"config": {"source_dir": "/first"}, "prompt": "Prepare a memo."}
-        requests = [(f"{invocation}-0001", original, {"id": "archived"}, None, None, "archived-sha")]
-        tail = JobBenchToolContractTail(invocation, payload, requests, blocked)
+        requests = [("source-000007-0001", original, {"id": "archived"}, None, None, "archived-sha")]
+        tail = JobBenchToolContractTail(payload, requests, blocked)
         paid = []
 
         def provider(protocol, request, *, request_id):

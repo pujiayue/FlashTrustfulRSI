@@ -316,10 +316,8 @@ class JobBenchToolContractTail(JobBenchAuditTail):
 
     rejected_tool_contract = True
 
-    def __init__(self, invocation, inputs, requests, rejected_request):
+    def __init__(self, inputs, requests, rejected_request):
         super().__init__("source", inputs, requests)
-        self.invocation = invocation
-        self.next_request = f"{invocation}-{len(requests) + 1:04d}"
         self.rejected_request = rejected_request
 
     def prepare_boundary(self, protocol, body, payload):

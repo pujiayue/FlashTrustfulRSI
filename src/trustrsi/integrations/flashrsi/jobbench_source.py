@@ -318,7 +318,7 @@ class JobBenchSourcePrefix:
         if tool_rejection:
             from .jobbench_audit import JobBenchToolContractTail
 
-            self.partial_target = JobBenchToolContractTail(pending, inputs, requests, rejected_request)
+            self.partial_target = JobBenchToolContractTail(inputs, requests, rejected_request)
         else:
             # A truncated full-file write starts a new episode when strict Hermes replay was not recorded.
             self.partial_target = JobBenchTargetTail(
@@ -411,6 +411,7 @@ class JobBenchSourcePrefix:
         if self.partial_target.rejected_tool_contract:
             _require(self.partial_target.dispatched, "The sealed tool-contract boundary was not consumed")
             continuation["replaced_rejected_request"] = self.missing
+            continuation["resumed_request"] = self.partial_target.next_request
         write_json(trust/"continued-prefix.json", {
             "source": str(self.source), "reused_episodes": self.proof,
             "reused_partial_requests": self.partial_target.replayed,
