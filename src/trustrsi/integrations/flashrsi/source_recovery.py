@@ -87,6 +87,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if 'library_grading_prefix' in binding:
+        from .library_source import LibraryGradingPrefix
+
+        return LibraryGradingPrefix(binding, recipe, image, upstream)
     if binding.get('library_candidate_prefix') is True:
         from .library_candidate import LibraryCandidatePrefix
 
