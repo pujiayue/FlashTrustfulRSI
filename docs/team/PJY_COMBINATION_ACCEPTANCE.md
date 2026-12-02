@@ -9,6 +9,12 @@
 最新报告位于`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1137/public/`。真实分数、回放边界、源码入口与后续队列见[本版验收与开发交接](PJY_RECOVERY_V1137_ACCEPTANCE.md)。357个普通未开始配方仅先预检，排队不算✅。半小时只读监控保持启用，只用官方DeepSeek Flash，不启动正式实验，五篇门控只算指标。
 
 
+### 封存后公共修复与续跑
+
+`bc9602b`修复Codex每个目标角色重复进行Docker镜像依赖探针而偶发30秒超时的问题。成功结果仅按完整不可变ID在本进程内缓存；错误镜像、短ID、标签继续拒绝，失败不缓存。两版FlashRSI各542项离线测试：530通过、12跳过；GitHub CI通过。147真实零调用探针确认合格镜像只检查一次，缺依赖旧镜像连续两次拒绝。
+
+新的MetaHarness/Codex/DeepSearchQA作业已核验88次旧请求和两次初始版评分，使用通用封存缓存接口，不新增算法专属调度分支；`pjy-native-web-preflight-recovery-v1161/`只补缺失留出，尚待终态，不提前计入封存通过数。
+
 ### 封存后补充诊断
 
 WorkBench × OPRO × Pi 的固定版虽然触及48次工具上限，但零调用重放后发现，那道开发题的真实原生状态分为correct=1、exact_match=1、无副作用。完整重试对照仍缺后续步骤，不标✅。另有一次原始工具网关ValueError继续保留。详见[任务状态与链路状态分别记录](PJY_WORKBENCH_CONTROL_BUDGET.md)。
