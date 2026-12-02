@@ -1,5 +1,6 @@
 """Formatting recovery must preserve findings and enforce native task/file scope."""
 import json
+from importlib.util import find_spec
 import unittest
 from trustrsi.evidence.worker_reply import _prefaced_json_analysis
 
@@ -10,6 +11,7 @@ PROMPT = ('[ModularRSI: analyze]\nEditable module files: ["runtime/loop.py"]'
           '\nContrastive task evidence: [{"task_id":"current"}]\nReturn JSON only.')
 
 
+@unittest.skipUnless(find_spec("flashrsi"), "optional native FlashRSI")
 class AnalysisPrefaceTests(unittest.TestCase):
     def test_keeps_exact_original_json_and_every_finding_value(self):
         payload = json.dumps([FINDING], ensure_ascii=False)
