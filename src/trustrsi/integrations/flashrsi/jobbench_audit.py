@@ -16,7 +16,7 @@ from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_r
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .jobbench import judge_submission, unpack_submission
-from .jobbench_source import JobBenchTargetTail
+from .jobbench_source import JobBenchTargetTail, _chat_payload
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -272,6 +272,14 @@ def _hermes_listing_request(request, transport_size):
     return {**request, "messages": messages}
 
 
+def _same_hermes_jobbench_request(actual, expected, payload, original):
+    def normalize(request, inputs):
+        size = len(json.dumps(inputs, ensure_ascii=False, indent=2, default=dict).encode())
+        return _hermes_listing_request(request, size)
+
+    return normalize(actual, payload) == normalize(expected, original)
+
+
 class JobBenchAuditTail(JobBenchTargetTail):
     """Match a sealed Hermes tool prefix before the first unbilled holdout request."""
 
@@ -284,21 +292,45 @@ class JobBenchAuditTail(JobBenchTargetTail):
         self.dispatched = False
 
     def same_request(self, actual, expected, payload):
-        def compare(request, inputs):
-            size = len(json.dumps(inputs, ensure_ascii=False, indent=2, default=dict).encode())
-            return _hermes_listing_request(request, size)
+        return _same_hermes_jobbench_request(actual, expected, payload, self.inputs)
 
-        return compare(actual, payload) == compare(expected, self.inputs)
+    def prepare_boundary(self, protocol, body, payload):
+        return body
 
     def bind(self, directory, payload, invoke):
         def dispatch(protocol, body, request_id):
             if not self.dispatched:
                 _require(request_id == self.next_request, "Unexpected first unbilled JobBench holdout request")
+                body = self.prepare_boundary(protocol, body, payload)
                 self.dispatched = True
+            else:
+                _require(request_id != self.next_request, "Cannot repeat the JobBench continuation boundary")
             _require(request_id not in self.sealed_ids, "Cannot bill a sealed JobBench holdout request")
-            return invoke(protocol, body, request_id)
+            return invoke(protocol, body, request_id=request_id)
 
         return super().bind(directory, payload, dispatch)
+
+
+class JobBenchToolContractTail(JobBenchAuditTail):
+    """Replay the source prefix and replace only its rejected tool-name reply."""
+
+    rejected_tool_contract = True
+
+    def __init__(self, invocation, inputs, requests, rejected_request):
+        super().__init__("source", inputs, requests)
+        self.invocation = invocation
+        self.next_request = f"{invocation}-{len(requests) + 1:04d}"
+        self.rejected_request = rejected_request
+
+    def prepare_boundary(self, protocol, body, payload):
+        _require(protocol == "chat" and self.same_request(
+            _chat_payload(body), self.rejected_request, payload,
+        ), "Rebuilt JobBench request differs at the rejected tool boundary")
+        return {**body, "messages": [*body["messages"], {
+            "role": "user",
+            "content": "Use only the declared tools. If a shell is needed, use the terminal tool. "
+                       "If the requested files are ready, return the final response.",
+        }]}
 
 
 def reconcile_jobbench_budget_audit(source):

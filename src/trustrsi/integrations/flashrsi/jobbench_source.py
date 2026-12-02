@@ -34,6 +34,27 @@ def _require(condition, message):
         raise ValueError(message)
 
 
+def _chat_payload(body):
+    request = {"thinking": {"type": "disabled"}, "stream": False, **body}
+    if "max_completion_tokens" in request:
+        request["max_tokens"] = request.pop("max_completion_tokens")
+    return request
+
+
+def rejected_hermes_tool(receipt):
+    """Recognize a settled tool-name rejection without exposing its arguments."""
+    if receipt is None:
+        return None
+    error, request, choice = receipt
+    available = {item["function"]["name"] for item in request.get("tools", ())}
+    names = tuple(item["function"]["name"] for item in choice["message"].get("tool_calls") or ())
+    if (error == "ValueError: Provider returned a tool outside the declared call contract"
+            and choice.get("finish_reason") == "tool_calls" and names == ("bash",)
+            and "terminal" in available and "bash" not in available):
+        return request
+    return None
+
+
 class _JobBenchCodexArchive(CodexResponseArchive):
     _WORKSPACE_LIST = (
         "ls -la / && printf '\\n--- /workspace ---\\n' && ls -la /workspace 2>&1 || true "
@@ -155,6 +176,7 @@ class JobBenchTargetTail:
     """Restore the missing source episode in a fresh isolated task workspace."""
 
     invocation = "source-000001"
+    rejected_tool_contract = False
 
     def __init__(self, inputs, requests, *, restart=False, output_cap=None):
         self.inputs = inputs
@@ -192,9 +214,7 @@ class JobBenchTargetTail:
                 return invoke(protocol, {**body, "messages": messages}, request_id=request_id)
             name, expected, response, _, _, checksum = self.requests[0]
             ordinal = name.rsplit("-", 1)[-1]
-            actual = {"thinking": {"type": "disabled"}, "stream": False, **body}
-            if "max_completion_tokens" in actual:
-                actual["max_tokens"] = actual.pop("max_completion_tokens")
+            actual = _chat_payload(body)
             _require(protocol == "chat" and request_id == f"{self.invocation}-{ordinal}"
                      and self.same_request(actual, expected, payload),
                      f"Rebuilt JobBench request differs at {name}")
@@ -211,13 +231,20 @@ class JobBenchSourcePrefix:
         manifest = run / "manifest.json"
         old = _read(manifest)
         truncated = binding.get("jobbench_truncated_submission") is True
+        tool_rejection = binding.get("jobbench_tool_contract") is True
         method, harness = old["algorithm"]["name"], old["harness"]
-        allowed = (method in {"gepa", "ace"} and harness == "hermes"
-                   if truncated else (method, harness) == ("gepa", "opencode"))
+        if tool_rejection:
+            allowed = (method, harness) == ("evoprompt", "hermes") and set(binding) == {
+                "directory", "manifest_sha256", "jobbench_source_prefix", "jobbench_tool_contract",
+            }
+        else:
+            allowed = (method in {"gepa", "ace"} and harness == "hermes"
+                       if truncated else (method, harness) == ("gepa", "opencode"))
         _require(digest(manifest) == binding["manifest_sha256"]
                  and old["image"] == image and old["upstream_commit"] == upstream
                  and allowed
                  and old["source"]["name"] == "jobbench" and old["worker"]["type"] == "llm"
+                 and old["scope"] == "development_only" and old["formal_data_used"] is False
                  and old["runs_formal_eval"] is False and old["model"] == "deepseek-flash"
                  and not old.get("invocation_prefix") and not (run / "trust/selection.json").exists()
                  and _read(run / "status.json")["status"] == "failed",
@@ -230,6 +257,8 @@ class JobBenchSourcePrefix:
                 _require(old["budget"]["per_call_output"] == 8192 and output_cap == 16384
                          and {**budget, "per_call_output": 8192} == old["budget"],
                          "Only double the per-call output cap for the witnessed truncation")
+        elif tool_rejection:
+            _require(budget == old["budget"], "Tool-contract recovery must retain the original budget")
         else:
             _require({**old["budget"], "requests": budget["requests"], "input_tokens": budget["input_tokens"]}
                      == budget and budget["requests"] > old["budget"]["requests"]
@@ -240,16 +269,20 @@ class JobBenchSourcePrefix:
 
         ledger = ledger_status(run / "provider-chat")
         rejected = None
-        receipt = None
-        if truncated:
+        rejected_request = None
+        if truncated or tool_rejection:
             stopped, = (row for row in ledger["calls"] if row["state"] != "success")
             rejected = stopped["call_id"]
             receipt = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", rejected)
+        if truncated:
             _require(receipt is not None and receipt[0] == "ValueError: Empty or truncated completion"
                      and receipt[2]["finish_reason"] == "length"
                      and any(call["function"]["name"] == "write_file" and len(call["function"]["arguments"]) > 32768
                              for call in receipt[2]["message"].get("tool_calls") or ()),
                      "Expected a sealed, truncated full-file write")
+        if tool_rejection:
+            rejected_request = rejected_hermes_tool(receipt)
+            _require(rejected_request is not None, "Expected the sealed undeclared Hermes tool request")
         chat = list(settled(run, "chat", _ENDPOINT, witnessed_rejection=rejected))
         judge = list(settled(run, "judge", _ENDPOINT))
         self.usage = {"requests": len(ledger["calls"]), "input_tokens": ledger["accounted_input"],
@@ -277,15 +310,19 @@ class JobBenchSourcePrefix:
         inputs, process, result = self._invocation(location, requests, expected_status="error")
         count = len(requests) + 1
         self.missing = f"{pending}-{count:04d}"
-        expected_error = "TransportError" if truncated else "BudgetExceeded"
+        expected_error = "TransportError" if truncated or tool_rejection else "BudgetExceeded"
         _require(process["inference_calls"] == count and (rejected is None or rejected == self.missing)
                  and process["wire_errors"] == [{"error_type": expected_error, "calls": count}],
                  "JobBench source did not stop before its next request")
-        # Hermes directory listings expose fresh sandbox files. Only complete
-        # source episodes can be reused when those tool observations differ.
         self.pending = pending
-        self.partial_target = JobBenchTargetTail(
-            inputs, () if truncated else requests, restart=truncated, output_cap=output_cap)
+        if tool_rejection:
+            from .jobbench_audit import JobBenchToolContractTail
+
+            self.partial_target = JobBenchToolContractTail(pending, inputs, requests, rejected_request)
+        else:
+            # A truncated full-file write starts a new episode when strict Hermes replay was not recorded.
+            self.partial_target = JobBenchTargetTail(
+                inputs, () if truncated else requests, restart=truncated, output_cap=output_cap)
 
     @staticmethod
     def _invocation(folder, requests, *, expected_status):
@@ -371,6 +408,9 @@ class JobBenchSourcePrefix:
                         if self.partial_target.restart else {"first_unbilled_request": self.missing})
         if self.partial_target.output_cap is not None:
             continuation["new_per_call_output_cap"] = self.partial_target.output_cap
+        if self.partial_target.rejected_tool_contract:
+            _require(self.partial_target.dispatched, "The sealed tool-contract boundary was not consumed")
+            continuation["replaced_rejected_request"] = self.missing
         write_json(trust/"continued-prefix.json", {
             "source": str(self.source), "reused_episodes": self.proof,
             "reused_partial_requests": self.partial_target.replayed,
