@@ -40,8 +40,6 @@ ModularRSI × OpenCode 的 `source-000007` 返回 `name '_OBSERVATION_LIMIT' is 
 
 ModularRSI × Pi 随后在 `pjy-native-context-browseplus-pi-v975` 完成真实验收。`runner.exit=0`，`v975-results.json` 严格核验一项完成、零项失败，313 次成功官方调用。初始、选中和无更新共五份独立执行回执，覆盖一条留出题，原生 success 都为 0；选中快照与初始快照相同。本项尚未计入 v974 的截止总数。
 
-## 报告合并
-
 ## v980：保留已完成源任务的候选失败恢复
 
 恢复入口为 `src/trustrsi/integrations/flashrsi/browseplus_candidate.py::BrowsePlusCandidatePrefix`，继承已有 `InvocationPrefix`；环境路由在 `source_recovery.py::prepare_environment_prefix` 注册。恢复配置增加 `invocation_prefix.browseplus_candidate_prefix=true`，同时必须提供旧目录与 manifest SHA-256。当前仅接受已封存的 BrowseComp-Plus × ModularRSI × OpenCode 开发作业，不满足前提的组合直接报 invalid。
@@ -50,6 +48,16 @@ ModularRSI × Pi 随后在 `pjy-native-context-browseplus-pi-v975` 完成真实�
 
 本地 27 项相关离线测试通过，147 的三项恢复边界测试通过。零调用预检确认可复用六次源任务、八次 Worker 执行和原有 115 次请求用量。错误题目、错误快照、被修改的证据文件和缺失的调用记录会拒绝恢复。
 
-147 运行目录为 `pjy-native-context-browseplus-candidate-v980`，实现快照为 `repo-browseplus-candidate-v1`。已真实进入旧前缀之后的执行；截至本次记录，新账本有 24 次成功调用并仍在运行。整格尚未验收，不计为 ✅。正式终态须核对 `runner.exit`、独立留出各臂和 `continued-browseplus-candidate.json` 中的原生历史一致性证明。
+147 运行目录为 `pjy-native-context-browseplus-candidate-v980`，实现快照为 `repo-browseplus-candidate-v1`。已真实进入旧前缀之后的执行；截至本次记录，新账本有 199 次成功调用并仍在运行，旧八份 Worker 回复均有 `reused.json`。整格尚未验收，不计为 ✅。作业终态须核对 `runner.exit`、独立留出各臂和 `continued-browseplus-candidate.json` 中的原生历史一致性证明。
+
+终态后的只读核验和报告合并已排队在 `report-v981-pipeline.log`，等待确切的恢复进程结束后执行；该流水线不提交任何模型请求。
+
+## DeepSWE 另一项首次验收
+
+核对确认 AHE × OpenClaw × DeepSWE 的两份历史配方均未启动、没有模型调用。v982 零调用预检发现缺少 Harbor；保留该失败回执，v983 改用项目既有 `spreadsheet-deps-v1` 中的 Harbor 0.23.0 后预检通过。没有安装或改写其他用户的环境。
+
+`pjy-native-context-deepswe-ahe-openclaw-v983` 已启动首次开发小跑，当前为运行中。使用独立源题、选版题和留出题，沿用原生补丁提交及判分，官方 DeepSeek `deepseek-flash`，单请求输出上限 32,768。仍须等实际提交、原生判分和各留出回执齐全后才能计为 ✅。
+
+## 报告合并
 
 v930 和 v972 来自独立的报告分支，不能只按版本号或文件修改时间选一个当作完整进度。`report-union-v974` 已合并两边的批次路径，并加入本批 v932 后重新读取原始回执；失败历史不删除，已完成组合按方法、Harness、源 Benchmark 去重。截止该版共 2,385 项开发小跑完成、339 项待修复、560 项待首次验收、83 项不适用。该版没有包含刚完成的 v975，不能把批次通过数重复加进总数。
