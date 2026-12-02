@@ -38,8 +38,8 @@ ModularRSI × OpenCode 的 `source-000007` 返回 `name '_OBSERVATION_LIMIT' is 
 
 修复位于 `src/trustrsi/integrations/flashrsi/runtime/validation.py::isolated_candidate_error` 和 `runtime/container.py::bind_snapshot_harness`：只有源任务中不同于初始快照的候选，在调用模型前失败、没有输出、没有网关或已识别的环境错误时，才把原始 `status=error` 轨迹交回原生算法评分。初始版、留出评测、发生过模型调用的异常和预算错误继续阻止验收。该改动不会修改候选代码、伪造成功轨迹或改变原生判分。新回归测试与现有相关测试本地共 25 项通过；147 的 `repo-v976` 也通过新边界测试。此项目前仅完成离线修复，仍需封存前缀安全恢复和真实在线留出验收，不能改为 ✅。
 
-另一个尚未首次验收的 ModularRSI × Pi 已用同一冻结数据通过零模型调用预检，批次为 `pjy-native-context-browseplus-pi-v975`。启动时进程为 625934；动态终态以该目录的 `status.json`、`runner.exit` 和官方回执为准。预检通过或进程存在均不计为 ✅。
+ModularRSI × Pi 随后在 `pjy-native-context-browseplus-pi-v975` 完成真实验收。`runner.exit=0`，`v975-results.json` 严格核验一项完成、零项失败，313 次成功官方调用。初始、选中和无更新共五份独立执行回执，覆盖一条留出题，原生 success 都为 0；选中快照与初始快照相同。本项尚未计入 v974 的截止总数。
 
 ## 报告合并
 
-v930 和 v972 来自独立的报告分支，不能只按版本号或文件修改时间选一个当作完整进度。`report-union-v974` 合并两边的批次路径，并加入本批 v932 后重新读取原始回执；失败历史不删除，已完成组合按方法、Harness、源 Benchmark 去重。此报告完成后再更新全局总数。
+v930 和 v972 来自独立的报告分支，不能只按版本号或文件修改时间选一个当作完整进度。`report-union-v974` 已合并两边的批次路径，并加入本批 v932 后重新读取原始回执；失败历史不删除，已完成组合按方法、Harness、源 Benchmark 去重。截止该版共 2,385 项开发小跑完成、339 项待修复、560 项待首次验收、83 项不适用。该版没有包含刚完成的 v975，不能把批次通过数重复加进总数。
