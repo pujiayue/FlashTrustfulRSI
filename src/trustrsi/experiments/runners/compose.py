@@ -15,7 +15,7 @@ from trustrsi.experiments.configs.compose import load_spec
 from trustrsi.experiments.outcomes import audit_outcome, ExecutionFailure
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter, native_inventory
 from trustrsi.protocols.session import TrustSession
-from trustrsi.integrations.flashrsi.runtime import SNAPSHOT_HARNESSES, CONTEXT_HARNESSES, target_config
+from trustrsi.integrations.flashrsi.runtime import SNAPSHOT_HARNESSES, CONTEXT_HARNESSES, target_config, execution_role_slug
 from trustrsi.integrations.flashrsi.runtime.container import bind_snapshot_harness
 from trustrsi.provider import write_json
 
@@ -24,7 +24,8 @@ def _composition_digest():
     package = Path(__file__).resolve().parents[2]
     sources = (Path(__file__), package / 'experiments/commands.py', package / 'experiments/configs/compose.py',
                package / 'experiments/runners/fixed_retry.py',
-               package / 'protocols/session.py', package / 'protocols/recovery.py', package / 'metrics/component.py',
+               package / 'protocols/session.py', package / 'protocols/recovery.py',
+               package / 'protocols/resume_preflight.py', package / 'metrics/component.py',
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
@@ -293,7 +294,7 @@ async def execute(args):
 
         def target(role):
             # Native container names have a bounded slug; preserve legacy names when they fit.
-            role_slug = role if len(role) <= 21 else f'{role[:8]}-{hashlib.sha256(role.encode()).hexdigest()[:12]}'
+            role_slug = execution_role_slug(role)
             config = target_config(spec['harness'], seed, llm, spec.get('target'))
             if spec['harness'] == 'claude_code':
                 replay = prefix if role == 'source' and getattr(prefix, 'archived_claude_source', False) else None

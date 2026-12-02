@@ -1,6 +1,9 @@
 """Separate receipt verification from permission to repeat model work."""
 import re
 
+from trustrsi.core.types import AuditSchedule
+from trustrsi.integrations.flashrsi.runtime import execution_role_slug
+
 
 def replayable_invocations(tails):
     """Read invocation identities exposed by already verified replay adapters."""
@@ -34,20 +37,29 @@ def require_reconciled_dispatch(plan,spec):
     """
     cached=set(plan['cached'])
     replayable=set(plan.get('replayable_invocations',()))
+    schedule=AuditSchedule(**spec.get('audit_schedule',{'frozen_repeats':int(spec.get('frozen_control',False))}))
+    roles=[('initial',schedule.repeats),('selected',schedule.repeats),('frozen',schedule.frozen_repeats)]
+    roles.extend((f'checkpoint-{index}',1) for index in schedule.checkpoint_indices
+                 if f'checkpoint-{index}' in plan.get('snapshots',{}))
     for audit in spec['audits']:
         name=audit['name']
         if name in plan['complete']:continue
-        role_prefix=re.compile(r'^'+re.escape(name)+r'-(?:initial|selected|frozen|checkpoint-\d+)(?:-|$)')
-        identity=re.compile(r'^'+re.escape(name)+
-            r'-(initial|selected|frozen|checkpoint-\d+)(?:-rep([1-9]\d*))?-(\d{6})-')
+        identities={}
+        for role,count in roles:
+            for repeat in range(1,count+1):
+                slug=execution_role_slug(f'{name}-{role}'+('' if repeat==1 else f'-rep{repeat}'))
+                if slug in identities:raise ValueError('Audit role labels collide')
+                identities[slug]=(name,role,repeat)
+        patterns={slug:re.compile(r'^'+re.escape(slug)+r'-(\d{6})-') for slug in identities}
         for ledger in plan['ledgers'].values():
             for call in ledger['calls']:
                 ident=call.get('call_id','')
-                if call['state']!='success' or not role_prefix.match(ident):continue
-                match=identity.match(ident)
-                if match:
-                    role,repeat,_=match.groups()
-                    if (name,role,int(repeat or 1)) in cached:continue
-                    if ident[:match.end()-1] in replayable:continue
+                if call['state']!='success':continue
+                match=next(((slug,matched) for slug,pattern in patterns.items()
+                            if (matched:=pattern.match(ident))),None)
+                if match is not None:
+                    slug,matched=match
+                    if identities[slug] in cached or ident[:matched.end()-1] in replayable:continue
+                elif not any(ident.startswith(slug+'-') for slug in identities):continue
                 raise ValueError('Successful target calls lack a sealed audit or verified replay tail: '+name+
                                  '. Reconcile existing receipts before dispatch; do not repeat inference.')

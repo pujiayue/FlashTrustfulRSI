@@ -20,13 +20,22 @@ class ResumeDispatchTests(unittest.TestCase):
     def test_a_cached_first_repeat_never_covers_second_repeat(self):
         plan=self.plan('heldout-initial-000001-0001','heldout-initial-rep2-000001-0001')
         plan['cached']={('heldout','initial',1):'verified full task cohort'}
+        spec={**self.spec,'audit_schedule':{'repeats':2}}
         with self.assertRaisesRegex(ValueError,'Reconcile existing receipts'):
-            require_reconciled_dispatch(plan,self.spec)
+            require_reconciled_dispatch(plan,spec)
         plan['replayable_invocations']=('heldout-initial-rep2-000001',)
-        require_reconciled_dispatch(plan,self.spec)
+        require_reconciled_dispatch(plan,spec)
         plan=self.plan('heldout-initial-rep10-000001-0001')
         plan['cached']={('heldout','initial',10):'verified full task cohort'}
-        require_reconciled_dispatch(plan,self.spec)
+        require_reconciled_dispatch(plan,{**self.spec,'audit_schedule':{'repeats':10}})
+
+    def test_historical_shortened_role_requires_its_own_exact_replay(self):
+        plan=self.plan('hotpotqa-56b42d7cc16a-000001-0001')
+        spec={'audits':[{'name':'hotpotqa'}],'audit_schedule':{'repeats':2}}
+        plan['cached']={('hotpotqa','selected',1):'verified first repeat'}
+        with self.assertRaises(ValueError):require_reconciled_dispatch(plan,spec)
+        plan['replayable_invocations']=('hotpotqa-56b42d7cc16a-000001',)
+        require_reconciled_dispatch(plan,spec)
 
     def test_one_replay_tail_never_covers_a_different_task_or_role(self):
         for ident in ('heldout-initial-000002-0001','heldout-selected-000001-0001'):

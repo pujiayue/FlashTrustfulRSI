@@ -7,6 +7,13 @@ CONTEXT_HARNESSES = SNAPSHOT_HARNESSES | {'miniagent', 'claude_code'}
 TOOL_REMINDER_HARNESSES = SNAPSHOT_HARNESSES | {'claude_code'}
 
 
+def execution_role_slug(role):
+    """Preserve the historical bounded runtime label, including long audit roles."""
+    from hashlib import sha256
+
+    return role if len(role)<=21 else f'{role[:8]}-{sha256(role.encode()).hexdigest()[:12]}'
+
+
 def prompt_with_tool_contract(prompt, config):
     if not config.get('_trust_tool_contract_reminder'):
         return prompt
