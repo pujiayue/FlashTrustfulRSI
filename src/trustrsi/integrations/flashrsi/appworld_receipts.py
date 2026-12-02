@@ -418,6 +418,7 @@ def reconcile_appworld_frozen(run, target_turns):
 def completed_appworld_holdout_arms(run, manifest, audit):
     """Check the two complete grades without constructing a new frozen control."""
     name = audit["name"]
+    turns = manifest["target"]["max_turns"]
     benchmark = create_benchmark(audit["benchmark"])
     (task,) = benchmark.load()["test"]
     _require(manifest["input_membership"][name] == [task.task_id]
