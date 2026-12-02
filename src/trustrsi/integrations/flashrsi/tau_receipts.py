@@ -102,7 +102,15 @@ def reconcile_tau_audit(run):
                              ('ahe', 'openclaw'), ('arbor', 'pi'),
                          }
                          and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
-    banking_tail = hermes_retry or first_banking_arm or codex_banking or later_banking_arm
+    banking_audit_condition = (manifest.get('verified_frozen_source') or {}).get('audit_condition', {})
+    frozen_banking_tail = (
+        benchmark == 'tau3_banking' and manifest['harness'] == 'hermes'
+        and (manifest.get('frozen') or manifest.get('resumed_frozen_audit') is True)
+        and banking_audit_condition.get('benchmark') == 'tau3_banking'
+        and banking_audit_condition.get('frozen_audit_max_steps') == config.get('max_steps')
+        and manifest['scope'] == 'development_only' and not manifest['formal_data_used']
+    )
+    banking_tail = hermes_retry or first_banking_arm or codex_banking or later_banking_arm or frozen_banking_tail
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")

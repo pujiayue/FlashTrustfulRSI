@@ -94,7 +94,7 @@ def collect_batch(root):
             result=read(result_path);row['evidence'].append(file_receipt(result_path))
             manifest=run/'manifest.json'
             config = read(manifest)
-            row['frozen_evaluation_only'] = bool(config.get('frozen'))
+            row['frozen_evaluation_only'] = bool(config.get('frozen') or config.get('resumed_frozen_audit'))
             row['audit_benchmarks_by_name']={entry['name']:entry['benchmark']['name'] for entry in config['audits']}
             row['audit_primary_metrics'] = {entry['name']: entry['benchmark'].get('primary_metric') for entry in config['audits']}
             row['evidence'].append(file_receipt(manifest))

@@ -129,7 +129,7 @@ async def execute(args):
         membership[audit['name']] = [task.task_id for task in splits['test']]
         capability_pools[audit['name']]=tuple(splits['test'])
     schedule = AuditSchedule(**spec.get('audit_schedule', {'frozen_repeats': int(spec.get('frozen_control', False))}))
-    frozen_source = None
+    frozen_source = resume_plan.get('frozen_source') if resume_plan else None
     frozen_reference = spec.get('frozen') or {}
     if 'banking_audit_max_steps' in frozen_reference and not frozen_reference.get('source_run'):
         raise ValueError('Extended Banking audits require a sealed source run')
@@ -194,6 +194,8 @@ async def execute(args):
             'execution_scope': 'native harness loops with explicitly prepared task environments; unknown environments fail before inference'}
     if frozen_source:
         plan['verified_frozen_source'] = frozen_source
+        if resume_plan:
+            plan['resumed_frozen_audit'] = True
     if retry_plan:
         plan['fixed_retry_contract'] = retry_plan.manifest()
     root = Path(args.root).resolve()

@@ -17,10 +17,25 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     source=Path(binding['directory']).resolve()
     if source in ancestors:
         raise ValueError('Cyclic continuation lineage')
-    for name in ('manifest','selection','events'):
-        path=source/('manifest.json' if name=='manifest' else f'trust/{name}.json')
+    manifest_path = source/'manifest.json'
+    if digest(manifest_path) != binding['manifest_sha256']:
+        raise ValueError('Resume source seal changed: manifest')
+    manifest=json.loads(manifest_path.read_bytes())
+    frozen_resume = bool(manifest.get('frozen')) or manifest.get('resumed_frozen_audit') is True
+    seals = ('selection',) if frozen_resume else ('selection', 'events')
+    for name in seals:
+        path=source/f'trust/{name}.json'
         if digest(path)!=binding[name+'_sha256']:raise ValueError('Resume source seal changed: '+name)
-    manifest=json.loads((source/'manifest.json').read_text())
+    frozen_source = None
+    if frozen_resume and (not binding.get('reconciled_index')
+                          or manifest.get('scope') != 'development_only'
+                          or manifest.get('formal_data_used') is not False):
+        raise ValueError('A frozen development audit continuation requires a witnessed reconciliation')
+    if manifest.get('frozen'):
+        frozen_source = verify_frozen_source(manifest, manifest['input_membership'],
+                                             manifest['image'], manifest['upstream_commit'])
+        if manifest.get('verified_frozen_source') != frozen_source:
+            raise ValueError('Frozen audit source verification changed')
     state=json.loads((source/'status.json').read_text())
     if state['status'] not in ('failed','completed'):
         raise ValueError('Resume source must be terminal')
@@ -341,9 +356,15 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         ledgers['supplement:provider-chat'] = supplemental_submission
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
+        if manifest.get('resumed_frozen_audit') is True:
+            frozen_source = previous['frozen_source']
+            if not frozen_source or manifest.get('verified_frozen_source') != frozen_source:
+                raise ValueError('Frozen audit continuation lost its native source verification')
         ledgers.update({f'source:{key}':value for key,value in previous['ledgers'].items()})
         discarded_calls.extend({**call, 'provider':f"source:{call['provider']}"}
                                for call in previous['discarded_calls'])
+    if frozen_resume and not frozen_source:
+        raise ValueError('Frozen audit continuation requires a verified native source')
     trust=source/'trust';selection=json.loads((trust/'selection.json').read_text());snapshots={}
     for role,entry in selection['snapshots'].items():
         if role not in ('initial','selected') and not (role.startswith('checkpoint-') and role[11:].isdigit()):
@@ -397,6 +418,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         else:
             complete.append(name)
     result={'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
+            'frozen_source':frozen_source,
             'extension_binding':binding if extended_repeats else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
@@ -423,14 +445,19 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
 async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_factory, source_tasks):
     """Copy verified sealed evidence, recompute metrics, execute only absent audits."""
     source=plan['source']/'trust';dest=session.directory;snapshots=plan['snapshots']
-    shutil.copytree(source/'native',dest/'native')
-    for name in ('events.json','native-run.json','selection.json'):
+    names = ('selection.json',)
+    events = []
+    if not plan.get('frozen_source'):
+        shutil.copytree(source/'native',dest/'native')
+        events = json.loads((source/'events.json').read_text())
+        names += ('events.json', 'native-run.json')
+    for name in names:
         shutil.copy2(source/name,dest/name)
     prefix = source / 'continued-prefix.json'
     if prefix.is_file():
         shutil.copy2(prefix, dest / prefix.name)
     for role in snapshots:shutil.copy2(source/(role+'.json'),dest/(role+'.json'))
-    events=json.loads((source/'events.json').read_text());results={}
+    results={}
     frozen=json.loads((dest/'selection.json').read_text())['snapshots']
     def check_integrity():
         if any(digest(dest/(role+'.json'))!=entry['sha256'] for role,entry in frozen.items()):
