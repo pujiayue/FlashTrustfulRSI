@@ -62,6 +62,11 @@ class WebWorkerReplyPrefix(InvocationPrefix):
     binding_key = None
     repair_rule = None
     receipt_name = 'continued-web-worker.json'
+    lossless = True
+
+    @classmethod
+    def worker_repair(cls, source, binding):
+        return binding, {}
 
     @classmethod
     async def prepare(cls, binding, recipe, image, upstream):
@@ -74,6 +79,7 @@ class WebWorkerReplyPrefix(InvocationPrefix):
                 and manifest['algorithm']['name'] == 'modular_rsi' and manifest['worker']['type'] == 'miniagent'
                 and manifest['harness'] in ('miniagent', 'claude_code', 'codex', 'hermes', 'pi', 'opencode', 'openclaw')
                 and manifest['source']['name'] in ('deepsearchqa', 'widesearch', 'browsecomp')
+                and isinstance(correction, dict) and correction.keys() == {'invocation', 'rule'}
                 and cls.repair_rule is not None and correction.get('rule') == cls.repair_rule
                 and re.fullmatch(r'worker-[0-9]{6}', correction.get('invocation', '')),
                 'Expected a sealed public-web worker reply matching its declared repair rule')
@@ -81,7 +87,8 @@ class WebWorkerReplyPrefix(InvocationPrefix):
         instance.archive = WebWorkerArchive()
         instance.archive.worker_reply_rule = cls.repair_rule
         await instance.archive.prepare(source, manifest)
-        InvocationPrefix.__init__(instance, binding, recipe, image, upstream, archived_source=instance.archive)
+        restore_binding, worker = cls.worker_repair(source, binding)
+        InvocationPrefix.__init__(instance, restore_binding, recipe, image, upstream, archived_source=instance.archive, **worker)
         require(not instance.archive.counts, 'Unmatched paid web source actors')
         # The sealed repair preserves the original native payload. Do
         # not ask a model to repeat that payload or change old worker prompts.
@@ -99,4 +106,5 @@ class WebWorkerReplyPrefix(InvocationPrefix):
         super().verify_history(directory)
         write_json(directory / self.receipt_name, dict(
             scope='development_only', source=str(self.source), source_episodes=self.archive.proofs,
-            source_witnesses=self.archive.witnesses, decision_values_changed=False))
+            source_witnesses=self.archive.witnesses,
+            **({'decision_values_changed': False} if self.lossless else {'fresh_worker_revision': True})))
