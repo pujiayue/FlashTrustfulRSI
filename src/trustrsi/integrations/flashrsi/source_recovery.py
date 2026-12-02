@@ -87,6 +87,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get('web_analysis_prefix') is True:
+        from .web_analysis import WebAnalysisPrefix
+
+        return await WebAnalysisPrefix.prepare(binding, recipe, image, upstream)
     if binding.get('web_review_prefix') is True:
         from .web_review import WebReviewPrefix
 

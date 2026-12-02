@@ -41,6 +41,8 @@ class SealedWorkerReply:
             raise ValueError("Archived worker output does not match the official final reply")
         if rule == "identical_json_repeat" and marker == "[ModularRSI: analyze]":
             normalized = _identical_repeat(raw, rejection)
+        elif rule == "prefaced_json_analysis" and marker == "[ModularRSI: analyze]":
+            normalized = _prefaced_json_analysis(raw, rejection, request["prompt"])
         elif rule == "modular_analysis_envelope" and marker == "[ModularRSI: analyze]":
             normalized = _analysis_envelope(raw, rejection)
         elif rule == "modular_empty_list_parenthesis" and marker == "[ModularRSI: analyze]":
@@ -134,6 +136,37 @@ def _analysis_envelope(raw, rejection):
     if normalized == raw or not _has_native_fields(normalized, list):
         raise ValueError("Archived analysis has no unambiguous native JSON envelope")
     return normalized
+
+
+
+def _prefaced_json_analysis(raw, rejection, prompt):
+    """Keep one original finding list; let the native validator check its scope."""
+    from types import SimpleNamespace
+    from flashrsi.algorithms.modular_rsi import ModularRSI
+    from trustrsi.integrations.flashrsi.workers import unique_json_suffix
+
+    if rejection != "Expecting value: line 1 column 1 (char 0)":
+        raise ValueError("Expected a non-JSON prose preface")
+    payload = unique_json_suffix(raw, list)
+    if payload == raw:
+        raise ValueError("Expected one unambiguous trailing analysis list")
+    values = json.loads(payload, object_pairs_hook=_unique_fields)
+    if not values:
+        raise ValueError("Expected complete original findings, not a substituted empty list")
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_fields)
+    def context(label):
+        marker = "\n" + label + ": "
+        if prompt.count(marker) != 1:
+            raise ValueError("Missing or ambiguous native analysis context")
+        value, _ = decoder.raw_decode(prompt.split(marker, 1)[1])
+        return value
+    files = context('Editable module files')
+    evidence = context('Contrastive task evidence')
+    tasks = [SimpleNamespace(task_id=row['task_id']) for row in evidence]
+    scope = SimpleNamespace(config=SimpleNamespace(modules={'original': files}, edit_budget=len(values)))
+    # Do not supply a field, remap task IDs, or change the proposed action.
+    ModularRSI._findings(scope, payload, 'original', tasks)
+    return payload
 
 
 def _repeated_empty_analysis(raw, rejection):

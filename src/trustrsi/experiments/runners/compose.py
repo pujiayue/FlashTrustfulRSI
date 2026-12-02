@@ -36,6 +36,8 @@ def _composition_digest():
                package / 'integrations/flashrsi/library_tool_audit.py',
                package / 'integrations/flashrsi/web_editor.py',
                package / 'integrations/flashrsi/web_review.py',
+               package / 'integrations/flashrsi/web_worker_reply.py',
+               package / 'integrations/flashrsi/web_analysis.py',
                package / 'integrations/flashrsi/web_source_archive.py',
                package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
                *sorted((package / 'metrics/t1').glob('*.py')),

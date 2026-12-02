@@ -124,7 +124,7 @@ class InvocationPrefix:
                 or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
                                           "prefaced_fenced_review", "trailing_review_comma", "rrsi_digest_suffix",
                                           "modular_repeated_empty_analysis", "terminal_json_review",
-                                          "missing_analysis_list_opening", "extra_review_target")
+                                          "missing_analysis_list_opening", "extra_review_target", "prefaced_json_analysis")
         ):
             raise ValueError("Unknown sealed worker output correction")
         office_review = correction and correction["rule"] == "trailing_review_comma"
@@ -144,10 +144,10 @@ class InvocationPrefix:
             and old["source"]["name"] == "rse-spreadsheetbench-verified"
         )
         archived_environment_analysis = bool(
-            correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target")
+            correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target", "prefaced_json_analysis")
             and getattr(archived_source, "worker_reply_rule", None) == correction["rule"]
         )
-        environment_review = archived_environment_analysis and correction["rule"] == "extra_review_target"
+        environment_review = archived_environment_analysis and correction["rule"] in ("extra_review_target", "prefaced_json_analysis")
         self.archived_claude_source |= bool(environment_review and old["harness"] == "claude_code")
         archived_codex_analysis |= bool(environment_review and old["harness"] == "codex")
         archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
@@ -322,7 +322,7 @@ class InvocationPrefix:
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
                 or (archived_source is not None and not (
                     office_review or archived_workbook_analysis or archived_environment_analysis))
-                or (rule == "missing_analysis_list_opening" and not archived_environment_analysis)
+                or (rule in ("missing_analysis_list_opening", "prefaced_json_analysis") and not archived_environment_analysis)
                 or (binding.get("extension") and not (
                     (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
                     or binding["extension"].get("unbilled_editor_budget_stop") is True))
