@@ -66,12 +66,20 @@ class FrozenSourceTests(unittest.TestCase):
         self.assertEqual(_frozen_environment_condition(original, audit), {
             'benchmark': 'tau3_banking', 'native_source_max_steps': 32, 'frozen_audit_max_steps': 96,
         })
+        isolated_tools = {
+            **audit,
+            'environments': [{**environment, 'max_steps': 96, 'tool_channels': 'separate'}],
+            'frozen': {**audit['frozen'], 'banking_audit_tool_channels': 'separate'},
+        }
+        self.assertEqual(_frozen_environment_condition(original, isolated_tools)['tool_channels'],
+                         'separate')
         for changed in (
             {'environments': [{**environment, 'max_steps': 96, 'timeout': 600}]},
             {'frozen': {'banking_audit_max_steps': 128}},
             {'audits': [{'benchmark': {'name': 'tau2'}}]},
             {'fixed_retry': {'repeats': 2}},
             {'cached_audits': {'heldout': {}}},
+            {'environments': isolated_tools['environments']},
         ):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'common native simulator'):
                 _frozen_environment_condition(original, audit | changed)

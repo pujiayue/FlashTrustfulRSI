@@ -79,6 +79,14 @@ class TauBankingTurn(TauTextTurn):
         'If you use the declared read_skill function, send only that call and wait for its result '
         'before replying to the simulator. Do not batch a simulator operation with read_skill.'
     )
+    separate_tool_channels_prompt = (
+        TauTextTurn.system_prompt
+        + ' The simulator and your Harness expose separate tool lists. In a final TOOL: JSON line, '
+        'name only an operation listed by the simulator for this turn. To consult a skill, use '
+        'only a function that your Harness actually declares. Never put a skill-name function into '
+        'the simulator TOOL: JSON line. If you cannot use either tool list, answer the simulated '
+        'user directly using the information you have.'
+    )
 
 
 class TauTextEnvironment:
@@ -90,6 +98,7 @@ class TauTextEnvironment:
         self.directory = Path(services.directory) / ('environment-' + self.environment_name)
         self.max_steps = services.config.get('max_steps', 18)
         self.timeout = services.config.get('timeout', 600)
+        self.turn_prompt = self.turn_type.system_prompt
         if type(self.max_steps) is not int or not 1 <= self.max_steps <= 100:
             raise ValueError('Invalid τ text step limit')
         if type(self.timeout) is not int or not 1 <= self.timeout <= 1800:
@@ -121,7 +130,7 @@ class TauTextEnvironment:
                 'isolated_roles': ['target', 'simulator', 'judge']}
 
     async def _run_turn(self, agent, prompt):
-        prompt = prompt + '\n\n' + self.turn_type.system_prompt
+        prompt = prompt + '\n\n' + self.turn_prompt
         if agent.name == 'miniagent':
             result = await run_with_tools(agent, prompt, self.turn_type())
         else:
@@ -221,6 +230,14 @@ class TauBankingEnvironment(TauTextEnvironment):
     row = staticmethod(_banking_row)
     turn_type = TauBankingTurn
 
+    def __init__(self, services):
+        super().__init__(services)
+        self.tool_channels = services.config.get('tool_channels', 'legacy')
+        if self.tool_channels not in ('legacy', 'separate'):
+            raise ValueError('Invalid Banking tool channel guidance')
+        if self.tool_channels == 'separate':
+            self.turn_prompt = self.turn_type.separate_tool_channels_prompt
+
     def accepts(self, task):
         return bool(task.metadata.get('variant'))
 
@@ -229,7 +246,10 @@ class TauBankingEnvironment(TauTextEnvironment):
         if not variants <= {'grep_only', 'bm25', 'bm25_grep', 'no_knowledge'}:
             raise IncompatibleConfiguration('tau3-banking-native-runtime',
                                             ['Select a native retrieval variant without a second model provider'])
-        return {**super().prepare(tasks), 'retrieval_variants': sorted(variants)}
+        prepared = {**super().prepare(tasks), 'retrieval_variants': sorted(variants)}
+        if self.tool_channels == 'separate':
+            prepared['tool_channels'] = self.tool_channels
+        return prepared
 
 
 SPEC = PluginSpec('tau2-retail-native-runtime', 'environment', TauRetailEnvironment,

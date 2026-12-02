@@ -544,15 +544,20 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
 
 
 def _frozen_environment_condition(original, spec):
-    """Allow a declared, uniform Banking audit limit while preserving the original fit."""
+    """Verify the one common Banking audit condition when reusing native snapshots."""
     prior = original.get('environments')
     current = spec.get('environments')
     frozen = spec['frozen']
     if 'banking_audit_max_steps' not in frozen:
-        if prior != current:
+        if prior != current or 'banking_audit_tool_channels' in frozen:
             raise ValueError('Frozen audit changed the native task environments')
         return None
     override = frozen['banking_audit_max_steps']
+    channel_override = {}
+    if 'banking_audit_tool_channels' in frozen:
+        if frozen['banking_audit_tool_channels'] != 'separate':
+            raise ValueError('Banking audit tool channel guidance requires the separate protocol')
+        channel_override = {'tool_channels': 'separate'}
     if (spec.get('fixed_retry') or spec.get('cached_audits') or spec['source']['name'] != 'tau3_banking'
             or not spec['audits'] or any(a['benchmark']['name'] != 'tau3_banking' for a in spec['audits'])
             or not isinstance(prior, list) or len(prior) != 1
@@ -560,10 +565,10 @@ def _frozen_environment_condition(original, spec):
             or prior[0].get('name') != 'tau3-banking-native-runtime'
             or type(prior[0].get('max_steps')) is not int or type(override) is not int
             or not 0 < prior[0]['max_steps'] < override <= 96
-            or current != [{**prior[0], 'max_steps': override}]):
-        raise ValueError('Banking audit may only increase the common native simulator turn limit')
+            or current != [{**prior[0], 'max_steps': override, **channel_override}]):
+        raise ValueError('Banking audit must use the declared common native simulator condition')
     return {'benchmark': 'tau3_banking', 'native_source_max_steps': prior[0]['max_steps'],
-            'frozen_audit_max_steps': override}
+            'frozen_audit_max_steps': override, **channel_override}
 
 
 def verify_frozen_source(spec, membership, image, upstream):
