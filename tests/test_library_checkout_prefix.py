@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import unittest
 import subprocess
 
-from trustrsi.integrations.flashrsi.library_checkout import LibraryCheckoutPrefix, checkout_stop
+from trustrsi.integrations.flashrsi.library_checkout import LibraryCheckoutPrefix, checkout_stop, source_config_matches
+from unittest.mock import patch
 from trustrsi.integrations.flashrsi.runtime.library_files import LIMITS
 
 
@@ -47,3 +48,14 @@ class LibraryCheckoutPrefixTests(unittest.IsolatedAsyncioTestCase):
         prefix=LibraryCheckoutPrefix.__new__(LibraryCheckoutPrefix)
         prefix.ready=[];prefix.used=['task'];prefix.expected=1;prefix.worker_replies={'text-worker-00000001':None}
         with self.assertRaisesRegex(ValueError,'must be consumed'):prefix.verify_history(Path('/not-read'))
+
+    def test_claude_configuration_permits_only_the_original_shell_denial_overlay(self):
+        config={'tools':['Read'],'allowed_tools':['Read']}
+        row={'messages':[{'type':'RunConfig','snapshot_id':'old','config':config}]}
+        expected={**row['messages'][0], 'config':{**config,'disallowed_tools':['Bash']}}
+        with patch('trustrsi.integrations.flashrsi.library_checkout.recorded_config',return_value=expected):
+            self.assertTrue(source_config_matches(row,{},'claude_code'))
+            self.assertFalse(source_config_matches(row,{},'miniagent'))
+        expected['config']['allowed_tools']=['Read','Bash']
+        with patch('trustrsi.integrations.flashrsi.library_checkout.recorded_config',return_value=expected):
+            self.assertFalse(source_config_matches(row,{},'claude_code'))

@@ -13,7 +13,7 @@ from trustrsi.provider import write_json
 from . import create_benchmark, native_adapter
 from .library_history import recorded_config, same_record
 from .library_source import read, require
-from .runtime.library_files import LIMITS
+from .runtime.library_files import LIMITS, SourceFiles
 from .runtime.library_replay import verify_conversation
 
 
@@ -34,6 +34,16 @@ def checkout_stop(state, images):
             and command[-2] in images,
             'Timeout was not an isolated checkout of a declared task image')
     return command[4]
+
+
+def source_config_matches(row, inputs, harness):
+    """The host's Claude tool overlay explicitly denies shell access per task."""
+    recorded = row['messages'][0]
+    if harness == 'claude_code':
+        from trustrsi.legacy.claude_container import task_tool_config
+
+        recorded = {**recorded, 'config': task_tool_config(recorded['config'], SourceFiles, True)}
+    return same_record(recorded, recorded_config(inputs))
 
 
 class LibraryCheckoutPrefix:
@@ -100,7 +110,7 @@ class LibraryCheckoutPrefix:
                     and not inputs['editing'] and process['returncode'] == 0 and not process.get('wire_errors')
                     and process['inference_calls'] == len(calls) > 0
                     and row['task'] == native_adapter.records.task_record(task)
-                    and same_record(row['messages'][0], recorded_config(inputs)),
+                    and source_config_matches(row, inputs, old['harness']),
                     'Source task, configuration, snapshot or paid execution changed')
             if old['harness'] == 'miniagent':
                 native = doc['native_result']; verify_conversation(native, calls, folder.name)
