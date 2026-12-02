@@ -25,8 +25,10 @@ def _paired_scores(benchmark, before_rows, after_rows):
 
 
 def _paired_inputs(context):
+    witnessed = frozenset(context.provenance.get('witnessed_recovered_executions', ()))
     if not context.provenance.get('source_split_checked') or any(
-            execution.reused for execution in context.executions
+            execution.reused and execution.evidence not in witnessed
+            for execution in context.executions
             if execution.role in ('initial', 'selected') and execution.repetition == 1):
         return None
     return _paired_scores(context.benchmark, context.before, context.after)

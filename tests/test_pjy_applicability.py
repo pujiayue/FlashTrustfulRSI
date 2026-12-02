@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 
 from trustrsi.api import AuditContext, AuditSchedule, AuditSpec, TrustSession, audit_plugins, discover
 from trustrsi.core.applicability import IncompatibleConfiguration, check_compatibility
-from trustrsi.metrics.t1.gate_audit import PaceAudit
+from trustrsi.core.types import AuditExecution
+from trustrsi.metrics.t1.gate_audit import PaceAudit, SageAudit, SgmAudit
 
 
 class ApplicabilityTests(unittest.TestCase):
@@ -47,6 +48,34 @@ class ApplicabilityTests(unittest.TestCase):
         result = PaceAudit().evaluate(context)
         self.assertEqual(result['status'], 'invalid')
         self.assertIsNone(result['value'])
+
+    def test_paired_metrics_require_a_witness_for_a_recovered_primary_arm(self):
+        benchmark = SimpleNamespace(name='hotpotqa', primary_metric='em')
+        task = SimpleNamespace(task_id='holdout')
+        before = (SimpleNamespace(task=task, status='finished', metrics={'em': 0}),)
+        after = (SimpleNamespace(task=task, status='finished', metrics={'em': 1}),)
+        runs = (
+            AuditExecution('initial', 1, 'parent', before, 'heldout-initial.json', reused=True),
+            AuditExecution('selected', 1, 'candidate', after, 'heldout-selected.json'),
+        )
+        evaluators = (PaceAudit(), SageAudit(), SgmAudit())
+        cases = (
+            (True, (), 'not_applicable'),
+            (True, ('heldout-selected.json',), 'not_applicable'),
+            (False, ('heldout-initial.json',), 'not_applicable'),
+            (True, ('heldout-initial.json',), 'ok'),
+        )
+        for checked, witnessed, expected in cases:
+            context = AuditContext('heldout', benchmark, before, after, {}, executions=runs,
+                                   provenance={'source_split_checked': checked,
+                                               'witnessed_recovered_executions': witnessed})
+            for evaluator in evaluators:
+                with self.subTest(checked=checked, witnessed=witnessed, metric=evaluator.name):
+                    result = evaluator.evaluate(context)
+                    self.assertEqual(result['status'], expected)
+                    if expected == 'ok':
+                        self.assertEqual(result['denominator'], 1)
+                        self.assertEqual(result['task_ids'], ('holdout',))
 
     def test_fractional_native_contract_even_for_a_sample_of_zeros_and_ones(self):
         from trustrsi.core.applicability import known_nonbinary
