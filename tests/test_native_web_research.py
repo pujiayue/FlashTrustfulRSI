@@ -1,4 +1,7 @@
+import json
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -8,6 +11,38 @@ from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
 from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usage
+
+
+class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_target_preserves_complete_tool_observations(self):
+        task = SimpleNamespace(task_id="museum", env="browsecomp", question="When did it open?",
+                               metadata={"task_checksum": "fixed-task"})
+        bench = SimpleNamespace(name="browsecomp", _tasks_by_id={task.task_id: task})
+        agent = SimpleNamespace(snapshot=SimpleNamespace(id="fixed-snapshot"))
+        observation = {
+            "tool": "public_search", "arguments": {"query": "museum opening"},
+            "result": {"matches": [{"url": "https://example.org", "snippet": "complete output"}]},
+        }
+
+        async def stop_after_search(_agent, _prompt, tools):
+            tools.records.append(observation)
+            raise RuntimeError("bounded target call failed")
+
+        with TemporaryDirectory() as temp:
+            binding = WebResearchEnvironment(SimpleNamespace(
+                native_benchmarks=[bench], config={}, directory=temp))
+            binding.prepare([task])
+            judge = Mock()
+            with patch("trustrsi.integrations.flashrsi.web_research.run_with_tools", stop_after_search):
+                with self.assertRaisesRegex(RuntimeError, "bounded target call failed"):
+                    await binding.run(agent, task, host_judge=judge)
+            receipt, = (Path(temp) / "environment-web-research").glob("*.json")
+            record = json.loads(receipt.read_bytes())
+            self.assertEqual(record["operations"], [observation])
+            self.assertEqual(record["status"], "failed_before_native_grading")
+            self.assertEqual(record["snapshot_id"], agent.snapshot.id)
+            self.assertEqual(record["task_sha256"], "fixed-task")
+            self.assertEqual(judge.mock_calls, [])
 
 
 class WebResearchTests(unittest.TestCase):
@@ -57,7 +92,7 @@ class WebResearchTests(unittest.TestCase):
             bench = SimpleNamespace(
                 name=name, config={}, _tasks_by_id={"develop": task}, _rows_by_id={"develop": {}}
             )
-            binding = WebResearchEnvironment(SimpleNamespace(native_benchmarks=[bench], config={}))
+            binding = WebResearchEnvironment(SimpleNamespace(native_benchmarks=[bench], config={}, directory="."))
             with self.assertRaises(ValueError):
                 binding.prepare([task])
 

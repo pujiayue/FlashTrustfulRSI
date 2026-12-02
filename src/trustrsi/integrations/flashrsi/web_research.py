@@ -4,8 +4,10 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import replace
 from itertools import count
+from pathlib import Path
 
 from trustrsi.core.plugins import PluginSpec
+from trustrsi.provider import write_json
 from .runtime.public_search import PublicSearchTools
 from .runtime.role_relay import role_relay
 from .runtime.tools import run_with_tools
@@ -57,6 +59,8 @@ class WebResearchEnvironment:
         self.gold = services.config.get("gold_checksums", {})
         self.tasks = {}
         self.sequence = count(1)
+        self.failed_attempts = count(1)
+        self.evidence_directory = Path(services.directory) / "environment-web-research"
 
     def prepare(self, tasks):
         for task in tasks:
@@ -91,11 +95,23 @@ class WebResearchEnvironment:
             raise ValueError("Web task changed since preparation")
         archived = archived_public_tools.get()
         tools = archived(task) if archived else PublicSearchTools(task)
-        row = await run_with_tools(agent, task.question, tools)
-        if row.status != "finished" or not row.output.strip():
-            raise ValueError("Missing finished web research answer")
-        if not any(op["result"].get("matches") for op in tools.records):
-            raise ValueError("No successful public search result in this trajectory")
+        try:
+            row = await run_with_tools(agent, task.question, tools)
+            if row.status != "finished" or not row.output.strip():
+                raise ValueError("Missing finished web research answer")
+            if not any(op["result"].get("matches") for op in tools.records):
+                raise ValueError("No successful public search result in this trajectory")
+        except Exception:
+            if archived is None and tools.records:
+                self.evidence_directory.mkdir(mode=0o700, exist_ok=True)
+                write_json(self.evidence_directory / f"failed-target-{next(self.failed_attempts):06d}.json", {
+                    "status": "failed_before_native_grading",
+                    **tools.identity,
+                    "task_sha256": task.metadata["task_checksum"],
+                    "snapshot_id": agent.snapshot.id,
+                    "operations": tools.records,
+                })
+            raise
         key = f"{bench.name}-{next(self.sequence)}"
         with role_relay({"judge": host_judge}, key) as (roles, calls, errors):
             llm = {k: roles["judge"][k] for k in ("model_name", "api_key", "base_url")}
