@@ -9,6 +9,10 @@
 最新报告位于`/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1137/public/`。真实分数、回放边界、源码入口与后续队列见[本版验收与开发交接](PJY_RECOVERY_V1137_ACCEPTANCE.md)。357个普通未开始配方仅先预检，排队不算✅。半小时只读监控保持启用，只用官方DeepSeek Flash，不启动正式实验，五篇门控只算指标。
 
 
+### 封存后补充诊断
+
+WorkBench × OPRO × Pi 的固定版虽然触及48次工具上限，但零调用重放后发现，那道开发题的真实原生状态分为correct=1、exact_match=1、无副作用。完整重试对照仍缺后续步骤，不标✅。另有一次原始工具网关ValueError继续保留。详见[任务状态与链路状态分别记录](PJY_WORKBENCH_CONTROL_BUDGET.md)。
+
 ## 历史进度快照：report-pjy-progress-v1085
 
 **2026-12-02 22:49:14（北京时间）封存，仅开发小跑。** 原生源组合 **1,934/2,730**；含扩展视图 **2,398/3,367**。较 v1050 新完成 **6 个源组合**，其中 5 个新在线执行、1 个零推理重核。仍有 **341 待修复、545 待首次完整验收、83 不适用**。
