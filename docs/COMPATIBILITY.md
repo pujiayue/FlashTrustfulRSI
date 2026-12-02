@@ -149,3 +149,16 @@ JobBench can reuse a sealed selection and native rubric receipts. A development 
 New SkillOpt development matrix recipes set `worker.skill_path_guidance: true`. Every native text-worker prompt, including patch consolidation, receives the target snapshot's own skill path patterns. For existing frozen recipes, this flag remains opt-in.
 
 Claude Code 可从封存的选版结果继续缺失的留出轮次。TravelPlanner 续跑会核对原生目标轨迹、对应的官方转换器回复、冻结的数据库及原生重判结果。多次续跑逐层匹配原始回执和快照。报告只接纳能在源账本及中断回执中复核的拒绝记录，实际追加调用量与继承的历史调用量分别保留。
+
+### 隔离源码容器启动与续跑
+
+源码编辑容器的启动上限为 180 秒；其他 Docker 时限和资源限制保持原样。
+清理只使用 Docker 写入本次私有文件的完整容器 ID，不能按名称猜测删除。
+失败时保留原始错误，清理失败另记日志。
+
+`invocation_prefix.library_checkout_prefix=true` 仅支持已完成独立判分、
+且下一次容器启动超时之前没有新增模型调用的 DeepSWE / SWE-bench Pro
+源码开发运行（MiniAgent 或 Claude Code、LLM 更新器）。
+逐一核对任务、快照、原始调用、提交补丁和原生判分文件，再按原顺序返回
+完整执行和更新器回复；任何已付费但未完成的执行、配置变化或缺失判分均拒绝。
+此入口不改变候选、选版、分数、模型参数或原预算；不适用于正式实验。
