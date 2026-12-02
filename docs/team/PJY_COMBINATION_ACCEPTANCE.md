@@ -1,6 +1,16 @@
 # PJY 全组合扩展：开发验收记录
 
-## 最新进度快照：report-pjy-progress-v1023
+## 最新进度快照：report-pjy-progress-v1050
+
+**2026-12-02 20:09:17（北京时间）封存，开发小跑，非正式实验。** 原生源组合完成 **1,928/2,730**；含扩展视图 **2,392/3,367**。较 v1023 新完成 **4 个源组合**，另有 **339 待修复、552 待首次完整验收、1 正在运行、83 不适用**。
+
+新完成的是 SWE-bench Pro × GEPA × MiniAgent、WideSearch × DarwinX/EvoHarness/MetaHarness × MiniAgent。各组只核验一条留出题；GEPA 六次原生分均 1，三组 WideSearch 主分均 0。GEPA 和 DarwinX 均按原算法最终保留初始版，不能声称进化涨分。旧的语法错误、删除函数的坏候选及真实 0 分均保留。
+
+工作簿 **25,026/44,313 个组件行✅（+46）**，不等于独立组合数；所有适用组件证据齐备的源组合仅 **333（+1）**。另有 6 个 TRUST/REUSE 组件行从未验收变为已运行仍缺接纳配对证据，继续❌。其余旧✅未撤回，原分、快照和指标原值未改。完整修复、代码边界、原始路径与剩余缺口见[本轮验收](PJY_RECOVERY_V1050_ACCEPTANCE.md)。
+
+147 根目录仍为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/`。最新报告 `report-pjy-progress-v1050/`，公开工作簿与 HTML 在其 `public/`。已启动的四项普通配方在 `pjy-native-ordinary-remaining-v1046/`；快照时仅第一项运行，未提前打勾。半小时只读巡检已启用；只监控，不重复提交或启动正式实验。两版 FlashRSI 各 **513 项离线测试：501 通过、12 跳过**。
+
+## 历史进度快照：report-pjy-progress-v1023
 
 **快照后增量：** [v1026 的 WideSearch × EvoHarness × MiniAgent](PJY_WIDESEARCH_V1026_ACCEPTANCE.md)已严格核验完成，138 次官方请求，一条留出题六次主分均 0。它尚未计入下方快照的 2,388 个完成组合。MetaHarness 继续独立核对，不提前打勾。
 
