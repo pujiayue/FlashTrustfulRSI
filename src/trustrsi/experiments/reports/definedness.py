@@ -1,0 +1,80 @@
+"""Distinguish a correctly undefined ratio from missing evaluation evidence."""
+
+import json
+from pathlib import Path
+
+from trustrsi.evidence.provenance import digest
+from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit
+
+
+def verified_empty_trust_ratio(component, value):
+    """Recompute TRUST counts before accepting an empty-denominator diagnostic.
+
+    Callers still require a completed, provider-verified run and a matched native
+    decision. This checks arithmetic only; it never supplies missing decisions,
+    independent scores, or a numeric value for an undefined ratio.
+    """
+    if component != TrustAudit.name or not isinstance(value, dict) or value.get('status') != 'ok':
+        return False
+    try:
+        ids = value['decision_ids']
+        if 'comparisons' in value:
+            if value.get('audit_scope') != 'independently_graded_checkpoint_promotions':
+                return False
+            observations = tuple(PromotionObservation(row['decision_id'], True, row['independent_delta'])
+                                 for row in value['comparisons'])
+        else:
+            identity, = ids
+            observations = (PromotionObservation(identity, value['native_accepted'], value['independent_delta']),)
+        expected = TrustAudit().evaluate(observations, tolerance=value['tolerance'])
+        fields = ('empirical_fer', 'empirical_ter', 'decision_ids', 'tolerance', 'scope')
+        if not observations or any(value[field] != expected[field] for field in fields):
+            return False
+        for name in ('empirical_fer', 'empirical_ter'):
+            rate = value[name]
+            if (any(type(rate[key]) is not int for key in ('numerator', 'denominator', 'missing_count'))
+                    or (rate['value'] is not None and type(rate['value']) not in (int, float))):
+                return False
+        rates = (expected['empirical_fer'], expected['empirical_ter'])
+        return (any(rate['status'] == 'not_applicable' for rate in rates)
+                and all(rate['missing_count'] == 0 and (
+                    rate['status'] == 'ok' or (
+                        rate['status'] == 'not_applicable' and rate['numerator'] == rate['denominator'] == 0
+                        and rate['value'] is None and rate['reason'] == 'Empty denominator')) for rate in rates))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def attach_definedness_replays(attempts, indexes):
+    """Attach fresh native regrades without changing an archived metric value."""
+    sources = {Path(a['evidence'][0]['path']).resolve(): a for a in attempts
+               if a['state']['status'] == 'completed' and a.get('online_verified') and a['evidence']}
+
+    def checked(ref):
+        path = Path(ref['path'])
+        if digest(path) != ref['sha256']:
+            raise ValueError('Definedness replay artifact changed')
+        return json.loads(path.read_bytes())
+
+    for index in indexes:
+        document = json.loads(Path(index).read_bytes())
+        if (document.get('scope') != 'read_only_native_regrade_and_metric_recalculation'
+                or document.get('model_calls') != 0 or document.get('metric_values_changed') is not False):
+            raise ValueError('Expected a zero-call native definedness replay')
+        checked(document['source_coverage'])
+        for row in document['results']:
+            proof = checked(row['replay'])
+            if proof != {key: value for key, value in row.items() if key != 'replay'}:
+                raise ValueError('Definedness replay and index differ')
+            checked(proof['source_result']); checked(proof['source_manifest'])
+            attempt = sources.get(Path(proof['source_result']['path']).resolve())
+            if (attempt is None or attempt['evidence'][0] != proof['source_result']
+                    or any(attempt[key] != proof[key] for key in ('algorithm', 'harness', 'source_benchmark'))
+                    or attempt['audit_benchmarks_by_name'].get(proof['audit']) != proof['benchmark']
+                    or attempt['audits'][proof['audit']].get(TrustAudit.name) != proof['statistics']
+                    or proof.get('model_calls') != 0
+                    or not verified_empty_trust_ratio(TrustAudit.name, proof['statistics'])):
+                raise ValueError('Definedness replay does not match a completed independent audit')
+            for ref in proof['evidence']:
+                checked(ref)
+            attempt.setdefault('definedness_replays', {}).setdefault(proof['audit'], {})[TrustAudit.name] = row['replay']

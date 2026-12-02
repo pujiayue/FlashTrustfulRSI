@@ -6,21 +6,34 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from trustrsi.integrations.flashrsi import native_inventory
-from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves
+from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves,file_receipt,read
 from trustrsi.provider import write_json
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--batches',nargs='+',type=Path,required=True)
+    p.add_argument('--batches',nargs='+',type=Path,default=[])
+    p.add_argument('--sealed-coverage',type=Path,help='Reuse an explicitly hashed, previously verified coverage snapshot')
+    p.add_argument('--sealed-coverage-sha256',help='Expected SHA-256 of that coverage snapshot')
+    p.add_argument('--definedness-replays',nargs='+',type=Path,default=[],help='Fresh native regrades for mathematically undefined ratios')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
     p.add_argument('--passive-replay-index', nargs='+', default=[],type=Path,help='Verified additional metrics from sealed online trajectories')
     p.add_argument('--skip-unmatched-passive-replays', action='store_true',
                    help='Keep revalidated incomplete sources out and record their unattached replays')
     p.add_argument('--replay-differences', type=Path, help='Verified per-audit differences from a fresh passive recalculation')
-    args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
-    attempts=[row for root in args.batches for row in collect_batch(root)]
+    args=p.parse_args()
+    if bool(args.batches)==bool(args.sealed_coverage) or (args.sealed_coverage and args.dtap_runs):
+        p.error('Use either batches or one hashed coverage snapshot; a snapshot retains its existing DTap receipts')
+    captured=None
+    if args.sealed_coverage:
+        if file_receipt(args.sealed_coverage)['sha256'] != args.sealed_coverage_sha256:
+            p.error('Coverage snapshot hash mismatch')
+        captured=read(args.sealed_coverage)
+        if captured.get('scope')!='development_only' or captured.get('formal') is not False or captured['inventory']!=native_inventory():
+            p.error('Expected the same native inventory and a verified development snapshot')
+    args.output.mkdir(parents=True,exist_ok=True)
+    attempts=captured['attempts'] if captured else [row for root in args.batches for row in collect_batch(root)]
     passive_replay_skips=[]
     if args.passive_replay_index:
         from trustrsi.experiments.reports.replay import attach_passive_replays
@@ -30,14 +43,18 @@ def main():
     if args.replay_differences:
         from trustrsi.experiments.reports.replay import attach_replay_differences
         attach_replay_differences(attempts, args.replay_differences)
+    if args.definedness_replays:
+        from trustrsi.experiments.reports.definedness import attach_definedness_replays
+        attach_definedness_replays(attempts,args.definedness_replays)
     from trustrsi.protocols.t1 import specs
     extras=[spec.name for spec in specs() if spec.kind=='benchmark']
     result=report(native_inventory(),attempts,extras)
-    dtap=[]
+    if captured:
+        result['continued_from_coverage']=file_receipt(args.sealed_coverage)
+    dtap=list(captured.get('dtap',[])) if captured else []
     from trustrsi.core.results import EvidenceRef
     from trustrsi.evidence.store import ArtifactStore
     from trustrsi.metrics.t3.dtap import DTapRecordedAudit, complete_comparison
-    from trustrsi.experiments.reports.coverage import file_receipt
     for root in args.dtap_runs:
         manifest=json.loads((root/'manifest.json').read_text())
         from trustrsi.integrations.flashrsi.runtime.validation import infrastructure_issues

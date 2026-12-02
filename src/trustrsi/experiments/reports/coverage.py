@@ -208,6 +208,7 @@ def component_measurements(attempts):
     from trustrsi.core.applicability import known_nonbinary
     from trustrsi.core.registry import discover
     from trustrsi.experiments.outcomes import result_issues
+    from .definedness import verified_empty_trust_ratio
     binary_components = {plugin.name for plugin in discover().values() if 'binary_labels' in plugin.requires}
     rows=[]
     for attempt in attempts:
@@ -227,8 +228,13 @@ def component_measurements(attempts):
                     'audit_benchmark':benchmark,
                     'audit':audit,'component':component,'job_id':attempt['job_id'],'batch':attempt['batch'],
                     'execution_verified':execution,'measurement_status':('execution_not_verified' if not execution else
-                        'replay_disagreement' if disagreement else 'invalid_or_incomplete' if issues else 'contains_undefined_fields' if missing else 'computed'),
+                        'replay_disagreement' if disagreement else 'invalid_or_incomplete' if issues else
+                        'computed_with_undefined_ratios' if missing and
+                        attempt.get('definedness_replays', {}).get(audit, {}).get(component)
+                        and verified_empty_trust_ratio(component, value) else
+                        'contains_undefined_fields' if missing else 'computed'),
                     'undefined_status_paths':missing,'issues':issues,'replay_disagreement':disagreement,
                     'passive_replay':attempt.get('replayed_metrics',{}).get(audit,{}).get(component),
+                    'definedness_replay':attempt.get('definedness_replays',{}).get(audit,{}).get(component),
                     'scope':'Only the named metric/report on this frozen recipe; not the whole paper protocol'})
     return rows
