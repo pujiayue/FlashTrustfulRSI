@@ -1,0 +1,45 @@
+# PJY BrowseComp-Plus 开发验收增量：v932
+
+核验时间：2026-12-02。模型：DeepSeek 官方 `deepseek-flash`。范围：冻结开发样例，不是全量 Benchmark 或正式论文实验。
+
+| RSI 方法 | Harness | 完整链路 | 独立留出题数 | 初始两次 success | 选中两次 success | 独立无更新 success | 成功官方调用 |
+|---|---|---|---:|---|---|---:|---:|
+| GEPA | Pi | ✅ | 1 | 0、0 | 0、0 | 0 | 116 |
+| MetaHarness | Hermes | ✅ | 1 | 0、0 | 0、0 | 0 | 73 |
+| MetaHarness | OpenCode | ✅ | 1 | 0、0 | 0、0 | 0 | 89 |
+| RRSI | Claude Code | ✅ | 1 | 0、0 | 0、0 | 0 | 97 |
+| SkillOpt | Claude Code | ✅ | 1 | 0、0 | 0、0 | 0 | 48 |
+| ModularRSI | OpenCode | ❌ | 未完成 | — | — | — | 不作为完整验收计数 |
+
+五个完成组合均保留初始快照，未观察到已接纳的不同快照。✅ 表示真实执行、原生判分和审计证据齐全；任务分为零，不能表述为任务答对，也不能表述为进化带来提升。同一题执行五次仍算一条独立留出题。
+
+## 核验证据
+
+147 证据根目录：
+
+```text
+/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/
+  pjy-native-context-browseplus-next-run-v932/
+    batch.json
+    batch-result.json
+    runner.exit
+    v932-results.json
+    runs/<job-id>/manifest.json
+    runs/<job-id>/result.json
+    runs/<job-id>/trust/*-executions.json
+    runs/<job-id>/invocations/
+```
+
+`v932-results.json` 已逐项检查官方成功回执、开发模式、冻结配方与实际 manifest 一致、逐臂轨迹哈希，以及 initial×2、selected×2、frozen×1 的完整留出。五项通过、一项失败。它是本批次结果；全局新增数还要与其他分支的历史结果去重。
+
+## 剩余问题
+
+ModularRSI × OpenCode 的 `source-000007` 返回 `name '_OBSERVATION_LIMIT' is not defined`。失败前 Worker 生成的候选修改引用该常量；这不是缺失系统依赖。`source-000007/result.json` 和 `worker-000008/input.json` 保留候选失败及后续修复提示。旧适配层将原生失败轨迹作为异常上抛，整格未进入完整留出验收。
+
+修复位于 `src/trustrsi/integrations/flashrsi/runtime/validation.py::isolated_candidate_error` 和 `runtime/container.py::bind_snapshot_harness`：只有源任务中不同于初始快照的候选，在调用模型前失败、没有输出、没有网关或已识别的环境错误时，才把原始 `status=error` 轨迹交回原生算法评分。初始版、留出评测、发生过模型调用的异常和预算错误继续阻止验收。该改动不会修改候选代码、伪造成功轨迹或改变原生判分。新回归测试与现有相关测试本地共 25 项通过；147 的 `repo-v976` 也通过新边界测试。此项目前仅完成离线修复，仍需封存前缀安全恢复和真实在线留出验收，不能改为 ✅。
+
+另一个尚未首次验收的 ModularRSI × Pi 已用同一冻结数据通过零模型调用预检，批次为 `pjy-native-context-browseplus-pi-v975`。启动时进程为 625934；动态终态以该目录的 `status.json`、`runner.exit` 和官方回执为准。预检通过或进程存在均不计为 ✅。
+
+## 报告合并
+
+v930 和 v972 来自独立的报告分支，不能只按版本号或文件修改时间选一个当作完整进度。`report-union-v974` 合并两边的批次路径，并加入本批 v932 后重新读取原始回执；失败历史不删除，已完成组合按方法、Harness、源 Benchmark 去重。此报告完成后再更新全局总数。

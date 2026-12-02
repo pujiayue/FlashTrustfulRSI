@@ -3,6 +3,18 @@ import subprocess
 import re
 
 
+def isolated_candidate_error(document, *, role, snapshot, initial_snapshot, calls, wire_errors):
+    """Keep pre-inference child-code errors available to native screening.
+
+    This does not relax final audit execution or provider/environment failures.
+    The native grader still receives an error trajectory, never a success.
+    """
+    return (role == 'source' and snapshot != initial_snapshot
+            and document.get('status') == 'error' and not document.get('output')
+            and bool(document.get('error_message')) and calls == 0 and not wire_errors
+            and not infrastructure_issues(document))
+
+
 def infrastructure_issues(document):
     issues=[]
     for event in document.get('messages',()):

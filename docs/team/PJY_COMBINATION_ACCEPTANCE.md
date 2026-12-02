@@ -1,5 +1,7 @@
 # PJY 全组合扩展：开发验收记录
 
+2026-12-02 补充：[BrowseComp-Plus v932 逐组合核验](PJY_BROWSEPLUS_V932_ACCEPTANCE.md)已核实五项完成、一项失败，每项完成仅核验一条独立留出题。全局报告正在合并 v930 与 v972 两个分支；下方历史总数不包含全部后续结果，不能作为当前终态。
+
 <!-- pjymatrix-latest -->
 ## 147 最新开发验收 · report-v912
 
