@@ -84,6 +84,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     math_claude_tail = None
     spreadsheet_claude_tail = None
     workbench_claude_tail = None
+    web_claude_tail = None
     swe_mini_tail = None
     library_tail = None
     appworld_mini_tail = None
@@ -260,6 +261,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_claude_tail = reconcile_workbook_claude_budget(source)
             if index != expected:
                 raise ValueError('Unverified Claude workbook request boundary')
+        elif index.get('reconciler') == 'web-claude-declared-tools':
+            from trustrsi.integrations.flashrsi.web_claude_audit import reconcile_web_claude_audit
+
+            expected, web_claude_tail = reconcile_web_claude_audit(source)
+            if index != expected:
+                raise ValueError('Unverified Claude Code public-web holdout receipts')
+            discarded = index['discarded']
         elif index.get('reconciler') == 'workbench-claude-calendar':
             from trustrsi.integrations.flashrsi.workbench_claude import reconcile_workbench_claude_audit
 
@@ -403,6 +411,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'appworld_frozen_budget_tail':appworld_frozen_budget_tail,
             'spreadsheet_claude_audit_tail':spreadsheet_claude_tail,
             'workbench_claude_audit_tail':workbench_claude_tail,
+            'web_claude_audit_tail':web_claude_tail,
             'officeqa_audit_tail':officeqa_tail,'livemath_openclaw_audit_tail':livemath_openclaw_tail,
             'deepsearch_audit_tail':deepsearch_tail}
     from .resume_preflight import replayable_invocations
@@ -471,7 +480,7 @@ async def resume_sealed_audits(session, plan, audits, target_factory, benchmark_
         tail.verify(dest)
     if tail := plan.get('spreadsheet_claude_audit_tail'):
         tail.verify(dest)
-    if tail := plan.get('workbench_claude_audit_tail'):
+    if tail := plan.get('workbench_claude_audit_tail') or plan.get('web_claude_audit_tail'):
         tail.verify(dest)
     if tail := plan.get('swe_mini_audit_tail'):
         tail.verify(dest)
