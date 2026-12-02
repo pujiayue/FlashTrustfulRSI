@@ -266,6 +266,11 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified WorkBench calendar holdout receipt')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'library-complete-checkout-stop':
+            from trustrsi.integrations.flashrsi.library_audit import reconcile_library_audit
+
+            if index != reconcile_library_audit(source):
+                raise ValueError('Unverified complete library audit receipts')
         elif index.get('reconciler') == 'swe-claude-read-completed':
             from trustrsi.integrations.flashrsi.swe_claude_audit import SweClaudeAuditTail
 
