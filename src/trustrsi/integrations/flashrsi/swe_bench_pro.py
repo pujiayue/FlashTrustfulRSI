@@ -161,6 +161,64 @@ class SWEProEnvironment(LibraryPatchEnvironment):
     benchmark = "swe_bench_pro"
     cases = CASES
     extensions = (".js", ".py")
+    supports_submission_verification = True
+    verifier_event_type = 'SWEBenchProVerifier'
+
+    @classmethod
+    def verify_submission(cls,record,execution,run,config):
+        events=[m for m in record.get('messages',()) if m.get('type')==cls.verifier_event_type]
+        if len(events)==1 and not (Path(events[0]['verifier_directory'])/'process.json').is_file():
+            # Historical runs without the newer process receipt retain their
+            # previous proof path; absence grants no new submission certificate.
+            return None
+        return super().verify_submission(record,execution,run,config)
+
+    @classmethod
+    def verify_grade_record(cls,record,event,verifier):
+        """Read the original named-test report; never launch Docker or inference."""
+        task=Path(record['task']['env'])
+        assets=task/'tests/config.json'
+        observed=verifier/'native-tests.json'
+        reward=verifier/'reward.txt'
+        process=verifier/'process.json'
+        files=[assets,observed,reward,process]
+        compiler=event.get('syntax_rejection')
+        if compiler:
+            check=verifier/'syntax-check.log'
+            if (compiler.get('validator') not in ('node --check','python3 compile')
+                    or sha256(check.read_bytes()).hexdigest()!=compiler.get('sha256')
+                    or not re.search(rb'(?m)(?:SyntaxError|IndentationError):',check.read_bytes())):
+                raise ValueError('Independent original compiler failure receipt changed')
+            files.append(check)
+        startup=event.get('startup_rejection')
+        if startup:
+            reference=startup['gold_control'];path=Path(reference['path']).resolve()
+            if not path.is_relative_to(verifier.parent.parent.resolve()) or sha256(path.read_bytes()).hexdigest()!=reference['sha256']:
+                raise ValueError('Independent same-task gold control changed')
+            control=json.loads(path.read_bytes())
+            if (control['scope']!='judge_only_gold_healthcheck' or control['model_calls']!=0
+                    or control['task_id']!=event['task_id'] or control['task_checksum']!=event['task_checksum']
+                    or control['image_id']!=event['image_id'] or control['result']['resolved'] is not True
+                    or control['result']['rewards']['reward']!=1):
+                raise ValueError('Test startup failure has no healthy same-task gold control')
+            files.append(path)
+        counts=test_counts(json.loads(assets.read_bytes()),json.loads(observed.read_bytes()),
+                           compiler_rejected=bool(compiler),startup_rejected=bool(startup))
+        value=float(reward.read_text().strip())
+        exit_code=json.loads(process.read_bytes())['returncode']
+        replay=Path(event['replay_receipt']).resolve()
+        if not replay.is_relative_to(verifier.parent.resolve()):
+            raise ValueError('Original patch replay lies outside its task submission')
+        applied=json.loads(replay.read_bytes())
+        complete=all(counts[key+'_passed']==counts[key+'_total'] for key in ('f2p','p2p'))
+        if (value not in (0,1) or value!=int(complete) or (value and not event['submitted_patch_bytes'])
+                or type(event['resolved']) is not bool or event['resolved']!=bool(value)
+                or record['metrics'].get('resolved')!=value
+                or event['rewards']!={'reward':value,**counts} or exit_code!=int(not value)
+                or applied['task']!=task.name
+                or (event['submitted_patch_bytes'] and applied.get('apply_rc')!=0)):
+            raise ValueError('Independent original test report disagrees with its native verdict')
+        return (*files,replay)
 
     def __init__(self, services):
         super().__init__(services)

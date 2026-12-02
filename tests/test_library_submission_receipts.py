@@ -8,6 +8,7 @@ import unittest
 
 from trustrsi.integrations.flashrsi.deepswe import DeepSWEEnvironment
 from trustrsi.integrations.flashrsi.swe_bench_pro import SWEProEnvironment
+from trustrsi.integrations.flashrsi.runtime.library_patch import LibraryPatchEnvironment
 
 
 class LibrarySubmissionReceiptTests(unittest.TestCase):
@@ -61,7 +62,7 @@ class LibrarySubmissionReceiptTests(unittest.TestCase):
                 DeepSWEEnvironment.verify_submission(record,execution,run,config)
 
     def test_unsupported_adapter_and_inherited_foreign_artifacts_do_not_gain_a_certificate(self):
-        self.assertIsNone(SWEProEnvironment.verify_submission({}, {}, Path('/unused'),{}))
+        self.assertIsNone(LibraryPatchEnvironment.verify_submission({}, {}, Path('/unused'),{}))
         with TemporaryDirectory() as directory:
             run,record,execution,config,_=self.fixture(Path(directory))
             record['messages'][0]['verifier_directory']=str(Path(directory)/'previous/verifier')
