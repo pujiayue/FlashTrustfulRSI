@@ -7,7 +7,7 @@ from pathlib import Path
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import settled_spend, signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.provider import write_json
 from . import create_benchmark, native_adapter
 from .runtime.library_replay import verify_conversation
@@ -40,15 +40,21 @@ class LibraryGradingPrefix:
     legacy_modular_contract=False
     replay_worker_invocations=False
 
-    def __init__(self,binding,recipe,image,upstream):
+    def __init__(self,binding,recipe,image,upstream,*,ancestors=frozenset()):
         require(set(binding)=={'directory','manifest_sha256','library_grading_prefix'},
                 'Select only the sealed library grading recovery')
         proofs=binding['library_grading_prefix']
         require(isinstance(proofs,dict) and set(proofs)=={'operations','regrade'},
                 'Both reconstructed operations and native regrade proofs are required')
         self.source=Path(binding['directory']).resolve()
+        require(self.source not in ancestors,'Library recovery lineage contains a cycle')
         manifest=self.source/'manifest.json'
         old=read(manifest)
+        if old.get('invocation_prefix'):
+            from .library_history import restore_history
+
+            restore_history(self,binding,recipe,image,upstream,old,ancestors|{self.source})
+            return
         require(digest(manifest)==binding['manifest_sha256']
                 and (old['source']['name'],old['algorithm']['name'],old['harness'])
                     ==('swe_bench_pro','gepa','miniagent')
@@ -155,6 +161,8 @@ class LibraryGradingPrefix:
         return replace(budget,**{k:getattr(budget,k)-v for k,v in self.usage.items()})
 
     def worker_transport(self,provider):
+        if getattr(self,'worker_replies',None):
+            return text_worker_transport(provider,self.worker_replies,frozenset(self.worker_replies))
         return provider
 
     def bind(self,runtime):
@@ -171,10 +179,12 @@ class LibraryGradingPrefix:
         return run
 
     def verify_history(self,directory):
-        require(not self.ready and len(self.used)==2,'The original source executions were not consumed')
+        count=getattr(self,'expected_rollouts',2)
+        require(not self.ready and len(self.used)==count and not getattr(self,'worker_replies',None),
+                'The original source executions and worker replies were not consumed')
         current=read(directory/'events.json')
         require(current[:len(self.old_events)]==self.old_events,'Native source history diverged')
         write_json(directory/'continued-prefix.json',dict(source=str(self.source),
-            reused_source_rollouts=2,original_model_calls=self.usage['requests'],
+            reused_source_rollouts=count,original_model_calls=self.usage['requests'],
             new_model_calls_for_reused_rollouts=0,original_events_sha256=digest(self.source/'trust/events.json'),
             witnesses=self.witnesses,scope='grader_only_source_recovery'))

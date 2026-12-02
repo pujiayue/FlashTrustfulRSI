@@ -42,6 +42,16 @@ class PreparedEnvironments:
         return any(getattr(binding, 'requires_host_simulator', False) for binding in self.bindings.values())
 
     async def run(self, agent, task, *, host_judge=None, host_simulator=None):
+        from .validation import CandidateExecutionFailure
+
+        try:
+            return await self._run(agent,task,host_judge=host_judge,host_simulator=host_simulator)
+        except CandidateExecutionFailure as error:
+            # The native benchmark owns the score for this authenticated error
+            # trajectory. It is never rewritten into a successful execution.
+            return error.trajectory
+
+    async def _run(self, agent, task, *, host_judge=None, host_simulator=None):
         if task.env == 'supplied_context':
             return await agent.run(task.question)
         binding = self.bindings.get(task.env)

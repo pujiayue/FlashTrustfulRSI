@@ -7,6 +7,11 @@ from .compatibility import native_symbol
 
 class RecordCodec:
     @staticmethod
+    def config_record(config):
+        """Use the upstream credential-redacting codec at the integration boundary."""
+        return native_symbol('flashrsi._records','_config_record')(config)
+
+    @staticmethod
     def encode(trajectory):
         return native_symbol('flashrsi._records', '_trajectory_record')(trajectory)
 

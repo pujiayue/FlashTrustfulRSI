@@ -123,6 +123,7 @@ def apply_export(directory,files):
 
 def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_worker=False):
     from flashrsi.core import Trajectory
+    initial_snapshot=agent.snapshot if role=='source' else None
     if agent.config['llm'].get('api_key')!='no-secret' or agent.config['llm'].get('base_url')!='http://model-gateway/v1':
         raise ValueError('Container config must use the credential-free local gateway')
     if agent.config.get('web'):raise ValueError('External web service integration requires a separately declared gateway')
@@ -198,7 +199,30 @@ def bind_miniagent(agent,*,image,provider,artifact_dir,role,prefix=None,modular_
                     result=sandbox.run_process(['python','-B','/workspace/entry.py'],name='ftrsi-native-'+call,
                         workdir=bundle,timeout=config.get('timeout',1800))
                 write_json(out/'process.json',{'returncode':result.returncode,'stderr':result.stderr,'inference_calls':server.calls})
-                if result.returncode:raise RuntimeError('Native container failed: '+result.stderr[-1500:])
+                if result.returncode:
+                    from trustrsi.integrations.flashrsi.runtime.python_failure import removed_module_function
+                    from trustrsi.integrations.flashrsi.runtime.validation import CandidateExecutionFailure
+                    witness=None
+                    if (role=='source' and working_dir is None and instance.snapshot.id!=initial_snapshot.id
+                            and server.calls==0 and not server.errors):
+                        witness=removed_module_function(result.stderr,
+                            {n:f.content for n,f in initial_snapshot.files.items()},
+                            {n:f.content for n,f in instance.snapshot.files.items()})
+                    if witness is not None:
+                        materialized=bundle/'harness'/witness['file']
+                        if hashlib.sha256(materialized.read_bytes()).hexdigest()!=witness['candidate_sha256']:
+                            raise ValueError('Failed candidate module differs from its materialized snapshot')
+                        from trustrsi.integrations.flashrsi import native_adapter
+                        witness.update(snapshot_id=instance.snapshot.id,initial_snapshot_id=initial_snapshot.id,
+                                       image=image,inference_calls=0,wire_errors=[],returncode=result.returncode)
+                        write_json(cached,{'input_sha256':signature,'document':{'native_failure':witness}})
+                        (out/'stdout.log').write_text(result.stdout)
+                        raise CandidateExecutionFailure(Trajectory(status='error',output='',
+                            error_message=f"Candidate removed required function {witness['file']}::{witness['symbol']}",
+                            messages=[{'type':'RunConfig','config':native_adapter.records.config_record(config),
+                                       'snapshot_id':instance.snapshot.id},witness],
+                            usage={'inference_calls':0}))
+                    raise RuntimeError('Native container failed: '+result.stderr[-1500:])
                 document=json.loads(result.stdout)
                 if tail is not None and hasattr(tail, 'verify_export'):
                     tail.verify_export(document)
