@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from trustrsi.evidence.worker_reply import SealedWorkerReply, _review_target
+from trustrsi.integrations.flashrsi.web_review import _ordered_web_judges
 
 
 ERROR = 'ModularRSI review requires boolean accept and non-empty reason'
@@ -19,6 +20,13 @@ def prompt(target='skills/example/SKILL.md', changed=None):
 
 
 class ReviewTargetTests(unittest.TestCase):
+    def test_more_than_nine_judge_receipts_keep_numeric_execution_order(self):
+        rows = [(f'deepsearchqa-{i}-judge-1', {'original': i}) for i in (1, 10, 11, 2, 3, 9)]
+        self.assertEqual([row[1]['original'] for row in _ordered_web_judges(rows, 'deepsearchqa')],
+                         [1, 2, 3, 9, 10, 11])
+        with self.assertRaises(ValueError):
+            _ordered_web_judges([('different-task-1-judge-1', {})], 'deepsearchqa')
+
     def test_keeps_both_decisions_and_the_entire_reason(self):
         for accept in (True, False):
             review = {'accept': accept, 'reason': '保留原话 "quote"\n第二行',

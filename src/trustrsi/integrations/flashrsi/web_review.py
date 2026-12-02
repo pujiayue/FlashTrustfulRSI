@@ -13,6 +13,15 @@ from .web_editor import WebEditorArchive
 from .web_research_receipts import replay_judge, verify_web_episode
 
 
+def _ordered_web_judges(rows, benchmark):
+    """Call 10 follows 9, not 1; preserve each original request and reply."""
+    def position(row):
+        match = re.fullmatch(re.escape(benchmark) + r'-([1-9][0-9]*)-judge-([1-9][0-9]*)', row[0])
+        require(match is not None, 'Unexpected public-web judge invocation identity')
+        return tuple(map(int, match.groups()))
+    return tuple(sorted(rows, key=position))
+
+
 class WebReviewArchive(WebEditorArchive):
     worker_reply_rule = 'extra_review_target'
 
@@ -23,7 +32,8 @@ class WebReviewArchive(WebEditorArchive):
         }.get(manifest['harness'], ('chat', 'https://api.deepseek.com/chat/completions'))
         actors = tuple(settled(source, transport, endpoint))
         self.counts = Counter(name.rsplit('-', 1)[0] for name, *_ in actors if name.startswith('source-'))
-        judges = tuple(settled(source, 'judge', 'https://api.deepseek.com/chat/completions'))
+        judges = _ordered_web_judges(
+            settled(source, 'judge', 'https://api.deepseek.com/chat/completions'), manifest['source']['name'])
         self.auxiliary = judges if transport == 'chat' else ()
         self.additional_auxiliary = judges if transport != 'chat' else ()
         judge, unused = replay_judge(judges, manifest['budget']['per_call_output'])
