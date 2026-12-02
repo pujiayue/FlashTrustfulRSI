@@ -55,6 +55,10 @@ class WebEditorPrefix(InvocationPrefix):
         await instance.archive.prepare(source, manifest, worker)
         InvocationPrefix.__init__(instance, binding, recipe, image, upstream, archived_source=instance.archive)
         require(not instance.archive.counts, 'Unmatched web source actor receipts')
+        tail = instance.tails[worker]
+        if tail.truncated and tail.long_write:
+            tail.withhold_full_file_writes()
+            instance.compact_new_edits = True
         if manifest['algorithm']['name'] == 'meta_harness':
             require(len(instance.archive.ready) == 1, 'Meta-Harness history rebasing requires one independently verified baseline')
             instance.tails[worker].meta_history_parent = instance.archive.ready[0][0]
