@@ -9,12 +9,15 @@ from types import SimpleNamespace
 import json
 import re
 from pathlib import Path
+from uuid import uuid4
 
 
 from trustrsi.core.plugins import PluginSpec
 from .runtime.docker_task import docker
 from .runtime.library_files import checkout
 from .runtime.library_patch import LibraryPatchEnvironment
+from .runtime.mocha_startup import startup_failure,setup_only
+from trustrsi.provider import write_json
 
 CASES = {
     "instance_NodeBB__NodeBB-6ea3b51f128dd270281db576a1b59270d5e45db0-vnan": "e065fbc2b99f415434a79ae587e798daabce64c05e2f40c37ed130cde0c71857",
@@ -63,7 +66,9 @@ class ReplayContainer:
         )
 
 
-def test_counts(config, observed, *, compiler_rejected=False):
+def test_counts(config, observed, *, compiler_rejected=False, startup_rejected=False):
+    if type(compiler_rejected) is not bool or type(startup_rejected) is not bool:
+        raise ValueError('Test failure witnesses must be explicit booleans')
     names = {test["name"] for test in observed["tests"]}
     passed = {test["name"] for test in observed["tests"] if test["status"] == "PASSED"}
     counts = {}
@@ -82,7 +87,7 @@ def test_counts(config, observed, *, compiler_rejected=False):
             }
         )
     if not counts["f2p_total"] or (
-        not counts["f2p_observed"] + counts["p2p_observed"] and not compiler_rejected
+        not counts["f2p_observed"] + counts["p2p_observed"] and not compiler_rejected and not startup_rejected
     ):
         raise ValueError("Original verifier produced no matching task test observations")
     return counts
@@ -162,6 +167,7 @@ class SWEProEnvironment(LibraryPatchEnvironment):
         directory = services.config["tooling"]
         self.replay = load_tool(directory, "patch_replay").PatchReplayAgent
         self.capture = load_tool(directory, "locked_claude_code")._CAPTURE
+        self._gold_controls = {}
 
     def prepare_checkout(self, tools):
         if tools.git("diff", "--name-only", "HEAD"):
@@ -194,6 +200,30 @@ class SWEProEnvironment(LibraryPatchEnvironment):
         return docker("exec", tools.container, "cat", "/logs/agent/model.patch").stdout
 
     def grade(self, task, image, art, v):
+        return self._grade(task,image,art,v,check_startup=True)
+
+    def _gold_control(self,task,image):
+        key = task.task_id, image
+        if key not in self._gold_controls:
+            root = self.root/'gold-controls'/uuid4().hex
+            artifacts = root/'artifacts'; artifacts.mkdir(parents=True)
+            logs = root/'verifier'; logs.mkdir()
+            gold = Path(task.env)/'solution/gold_patch.diff'
+            shutil.copyfile(gold,artifacts/'model.patch')
+            measured = self._grade(task,image,artifacts,logs,check_startup=False)
+            if measured.get('resolved') is not True or measured['rewards']['reward']!=1:
+                raise RuntimeError('Native gold control failed; test startup cannot be attributed to the submitted implementation')
+            receipt = root/'result.json'
+            write_json(receipt,dict(scope='judge_only_gold_healthcheck',model_calls=0,
+                task_id=task.task_id,task_checksum=task.metadata['task_checksum'],image_id=image,
+                gold_patch_sha256=sha256(gold.read_bytes()).hexdigest(),result=measured))
+            self._gold_controls[key] = dict(path=str(receipt),sha256=sha256(receipt.read_bytes()).hexdigest())
+        control = self._gold_controls[key]
+        if sha256(Path(control['path']).read_bytes()).hexdigest()!=control['sha256']:
+            raise ValueError('Native gold-control receipt changed')
+        return control
+
+    def _grade(self, task, image, art, v, *, check_startup):
         case = Path(task.env)
         solve = art.parent / "solve"
         agent_dir = solve / case.name / "agent"
@@ -215,19 +245,28 @@ class SWEProEnvironment(LibraryPatchEnvironment):
                 raise ValueError("Original replay could not apply the submitted patch")
             response = docker("exec", container, "bash", "/tests/test.sh", check=False, timeout=1200)
             (v / "process.log").write_bytes(response.stdout + response.stderr)
+            write_json(v/'process.json',dict(returncode=response.returncode,
+                stdout_sha256=sha256(response.stdout).hexdigest(),stderr_sha256=sha256(response.stderr).hexdigest()))
             raw = docker("exec", container, "cat", "/tmp/output.json").stdout
             observations = json.loads(raw)
             reward = float((v / "reward.txt").read_text().strip())
             syntax_rejection = None
+            setup_rejection = None
             if has_patch and observations["tests"] == [] and reward == 0 and response.returncode == 1:
                 if case.name.startswith("instance_NodeBB__NodeBB-"):
                     syntax_rejection = verify_javascript_rejection(container, v)
                 elif case.name.startswith("instance_ansible__ansible-"):
                     syntax_rejection = verify_python_rejection(container, v)
+            if (check_startup and syntax_rejection is None and setup_only(observations) and reward==0
+                    and response.returncode==1 and case.name.startswith('instance_NodeBB__NodeBB-')):
+                setup_rejection = startup_failure(v)
         (v / "native-tests.json").write_bytes(raw)
+        if setup_rejection is not None:
+            setup_rejection = dict(setup_rejection,gold_control=self._gold_control(task,image))
         counts = test_counts(
             json.loads((case / "tests/config.json").read_text()), observations,
             compiler_rejected=syntax_rejection is not None,
+            startup_rejected=setup_rejection is not None,
         )
         complete = all(counts[x + "_passed"] == counts[x + "_total"] for x in ("f2p", "p2p"))
         if (
@@ -245,6 +284,7 @@ class SWEProEnvironment(LibraryPatchEnvironment):
             "patch_apply_exit": record.get("apply_rc"),
             "replay_receipt": str(trial / "agent/replay.json"),
             **({"syntax_rejection": syntax_rejection} if syntax_rejection is not None else {}),
+            **({'startup_rejection':setup_rejection} if setup_rejection is not None else {}),
             "rewards": {"reward": reward, **counts},
         }
 
