@@ -33,6 +33,8 @@ Python 组合调用可从 `trustrsi.core.applicability` 显式导入 `check_comp
 
 恢复时还要区分“旧证据可核对”和“可以再发请求”。`resume_from` 的运行及零调用预检都会通过 `protocols/resume_preflight.py::require_reconciled_dispatch` 检查：某个角色已有成功请求，却没有完整判分单元或可验证的对话续跑器时，配置被拒绝。缺评分 JSON 不能当作从未执行；这类拒绝要求补齐回执，不表示 RSI 方法本身不适用。完整单元直接复用，第二次重复与其他任务不能借用第一次的续跑权限。
 
+旧兼容入口 `recover-audit` 也使用同一检查；不能通过切换入口重复未封存的成功请求。长角色名的缩短沿用原规则，并由执行器和预检共享同一个函数，旧目录和回执编号不变。
+
 HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为上述原生技能组件限制。MuSiQue、AIME、BBEH、SuperGPQA、MATH、NQ、TriviaQA和2Wiki继续按固定开发配方扩展。逐格状态、原始失败与后续补跑见[全组合验收](team/PJY_COMBINATION_ACCEPTANCE.md)。下面各行说明组件的使用条件，早期列举的方法不代表全部当前覆盖。
 
 - 二元标签指标不能用于金融连续收益、GDPVal连续rubric分或F1。得分差可以跨这些任务复用，但必须沿用各自的原生判分及方向。

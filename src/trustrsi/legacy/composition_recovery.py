@@ -32,9 +32,10 @@ def prepare(source):
         raise ValueError('Official development run required')
     if status['status'] not in ('failed','completed'):
         raise ValueError('Recovery requires a terminal source run; do not race a running job')
-    receipts=[]
+    receipts=[];ledgers={}
     for db in sorted(source.rglob('deepseek-debug.sqlite3')):
         ledger=ledger_status(db.parent)
+        ledgers[str(db.parent.relative_to(source))]=ledger
         if ledger['model']!='deepseek-flash' or ledger['endpoint'] not in (
                 'https://api.deepseek.com/chat/completions','https://api.deepseek.com/anthropic/v1/messages'):
             raise ValueError('Unexpected source provider')
@@ -74,6 +75,9 @@ def prepare(source):
                     cache.append({'audit':audit['name'],'role':role,'path':str(path),'sha256':digest(path),
                                   'snapshot_id':seal['snapshots'][snapshot_role]['id']});continue
             remaining.append({'audit':audit['name'],'role':role,'tasks':len(tasks)})
+    from trustrsi.protocols.resume_preflight import require_reconciled_dispatch
+    require_reconciled_dispatch({'complete':[], 'cached':{(item['audit'],item['role'],1):item for item in cache},
+                                'ledgers':ledgers,'replayable_invocations':()},spec)
     spec['cached_audits']=cache
     spec['recovery']={'source_run':str(source),'manifest_sha256':digest(source/'manifest.json'),
                       'selection_sha256':digest(trust/'selection.json'),'source_receipts':receipts,

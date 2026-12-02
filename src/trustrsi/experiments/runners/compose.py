@@ -28,6 +28,7 @@ def _composition_digest():
                package / 'protocols/resume_preflight.py', package / 'metrics/component.py',
                package / 'core/applicability.py', package / 'experiments/outcomes.py',
                package / 'legacy/native_container.py', package / 'legacy/native_entry.py',
+               package / 'legacy/composition_recovery.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
                package / 'legacy/claude_entry.py', package / 'legacy/deepseek_anthropic.py',
                *sorted((package / 'metrics/t1').glob('*.py')),
