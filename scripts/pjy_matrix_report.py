@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from trustrsi.integrations.flashrsi import native_inventory
-from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves,file_receipt,read
+from trustrsi.experiments.reports.coverage import collect_batch,report,metric_leaves,file_receipt,read,merge_attempts
 from trustrsi.provider import write_json
 
 
@@ -15,6 +15,7 @@ def main():
     p.add_argument('--batches',nargs='+',type=Path,default=[])
     p.add_argument('--sealed-coverage',type=Path,help='Reuse an explicitly hashed, previously verified coverage snapshot')
     p.add_argument('--sealed-coverage-sha256',help='Expected SHA-256 of that coverage snapshot')
+    p.add_argument('--append-batches',nargs='+',type=Path,default=[],help='Add only new run identities to a hashed snapshot')
     p.add_argument('--definedness-replays',nargs='+',type=Path,default=[],help='Fresh native regrades for mathematically undefined ratios')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
@@ -25,6 +26,8 @@ def main():
     args=p.parse_args()
     if bool(args.batches)==bool(args.sealed_coverage) or (args.sealed_coverage and args.dtap_runs):
         p.error('Use either batches or one hashed coverage snapshot; a snapshot retains its existing DTap receipts')
+    if args.append_batches and not args.sealed_coverage:
+        p.error('Appending new batches requires a hashed coverage snapshot')
     captured=None
     if args.sealed_coverage:
         if file_receipt(args.sealed_coverage)['sha256'] != args.sealed_coverage_sha256:
@@ -34,6 +37,8 @@ def main():
             p.error('Expected the same native inventory and a verified development snapshot')
     args.output.mkdir(parents=True,exist_ok=True)
     attempts=captured['attempts'] if captured else [row for root in args.batches for row in collect_batch(root)]
+    if args.append_batches:
+        attempts=merge_attempts(attempts,[row for root in args.append_batches for row in collect_batch(root)])
     passive_replay_skips=[]
     if args.passive_replay_index:
         from trustrsi.experiments.reports.replay import attach_passive_replays
@@ -51,6 +56,7 @@ def main():
     result=report(native_inventory(),attempts,extras)
     if captured:
         result['continued_from_coverage']=file_receipt(args.sealed_coverage)
+        result['appended_batches']=[str(path.resolve()) for path in args.append_batches]
     dtap=list(captured.get('dtap',[])) if captured else []
     from trustrsi.core.results import EvidenceRef
     from trustrsi.evidence.store import ArtifactStore

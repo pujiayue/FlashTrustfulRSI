@@ -1,10 +1,12 @@
 """Distinguish a correctly undefined ratio from missing evaluation evidence."""
 
 import json
+from math import isfinite
 from pathlib import Path
 
 from trustrsi.evidence.provenance import digest
-from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit
+from trustrsi.gates.statistical import sage_statistics
+from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit, SageAudit
 
 
 def verified_empty_trust_ratio(component, value):
@@ -45,6 +47,36 @@ def verified_empty_trust_ratio(component, value):
         return False
 
 
+def verified_empty_sage_ratio(component, value):
+    """Check the zero-incumbent-success case without inventing regression=0."""
+    if component != SageAudit.name or not isinstance(value, dict) or value.get('status') != 'ok':
+        return False
+    try:
+        ids, count = value['task_ids'], value['denominator']
+        if (not isinstance(ids, (list, tuple)) or type(count) is not int or count < 1 or len(ids) != count
+                or any(not isinstance(item, str) or not item for item in ids) or len(set(ids)) != count
+                or any(type(value[name]) is not int or value[name] < 0 for name in ('wins', 'losses', 'ties'))
+                or value['losses'] or value['wins'] + value['ties'] != count
+                or any(type(value[name]) not in (int, float) or not isfinite(value[name])
+                       for name in ('penalty', 'weighted_gain', 'p_value'))
+                or value['penalty'] != 1):
+            return False
+        rate = value['regression']
+        if (any(type(rate[name]) is not int or rate[name] != 0 for name in ('numerator', 'denominator', 'missing_count'))
+                or rate['value'] is not None):
+            return False
+        expected = sage_statistics((1,) * value['wins'] + (0,) * value['ties'], 0, value['penalty'])
+        return all(value[name] == observed for name, observed in expected.items())
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def verified_empty_ratio(component, value):
+    validators = {TrustAudit.name: verified_empty_trust_ratio, SageAudit.name: verified_empty_sage_ratio}
+    validator = validators.get(component)
+    return bool(validator and validator(component, value))
+
+
 def attach_definedness_replays(attempts, indexes):
     """Attach fresh native regrades without changing an archived metric value."""
     sources = {Path(a['evidence'][0]['path']).resolve(): a for a in attempts
@@ -67,14 +99,15 @@ def attach_definedness_replays(attempts, indexes):
             if proof != {key: value for key, value in row.items() if key != 'replay'}:
                 raise ValueError('Definedness replay and index differ')
             checked(proof['source_result']); checked(proof['source_manifest'])
+            component = proof.get('component', TrustAudit.name)
             attempt = sources.get(Path(proof['source_result']['path']).resolve())
             if (attempt is None or attempt['evidence'][0] != proof['source_result']
                     or any(attempt[key] != proof[key] for key in ('algorithm', 'harness', 'source_benchmark'))
                     or attempt['audit_benchmarks_by_name'].get(proof['audit']) != proof['benchmark']
-                    or attempt['audits'][proof['audit']].get(TrustAudit.name) != proof['statistics']
+                    or attempt['audits'][proof['audit']].get(component) != proof['statistics']
                     or proof.get('model_calls') != 0
-                    or not verified_empty_trust_ratio(TrustAudit.name, proof['statistics'])):
+                    or not verified_empty_ratio(component, proof['statistics'])):
                 raise ValueError('Definedness replay does not match a completed independent audit')
             for ref in proof['evidence']:
                 checked(ref)
-            attempt.setdefault('definedness_replays', {}).setdefault(proof['audit'], {})[TrustAudit.name] = row['replay']
+            attempt.setdefault('definedness_replays', {}).setdefault(proof['audit'], {})[component] = row['replay']

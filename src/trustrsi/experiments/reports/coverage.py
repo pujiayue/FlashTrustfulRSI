@@ -23,6 +23,33 @@ def file_receipt(path):
     return {'path':str(path),'sha256':sha256(Path(path).read_bytes()).hexdigest()}
 
 
+def merge_attempts(previous, additional):
+    """Append new physical run identities; aliases must never count twice."""
+    rows, seen = [], set()
+    for row in (*previous, *additional):
+        key = Path(row['batch']).resolve(), row['job_id']
+        if key in seen:
+            raise ValueError('Duplicate physical run in coverage snapshot or appended batches')
+        seen.add(key)
+        rows.append(row)
+    return rows
+
+
+def recorded_submission(record,execution,run,benchmark,manifest):
+    """Use an environment plugin's optional receipt hook, without constructing it."""
+    if not manifest.get('environments'):
+        return None
+    from trustrsi.core.registry import discover
+    plugins=discover()
+    for config in manifest.get('environments',()):
+        definition=plugins.get(config['name'])
+        factory=definition.factory if definition is not None else None
+        verify=getattr(factory,'verify_submission',None)
+        if getattr(factory,'benchmark',None)==benchmark and callable(verify):
+            return verify(record,execution,run,config)
+    return None
+
+
 def verified_calls(ledgers, config):
     calls = [(provider, call) for provider, ledger in ledgers.items() for call in ledger['calls']]
     failures = [(provider, call) for provider, call in calls if call['state'] != 'success']
@@ -58,7 +85,7 @@ def collect_batch(root):
         if state['status']=='not_started' and launcher.get('exit_code'):
             state={'status':'failed','reason':(root/(job['job_id']+'.log')).read_text()}
         row={**job,'batch':str(root),'state':state,'evidence':[],'audits':{},'online_calls':0,
-             'online_verified':False,'task_outcomes':{},'source_task_errors':[]}
+             'online_verified':False,'task_outcomes':{},'source_task_errors':[],'submission_receipts':{}}
         if state['status']=='not_started' and not run.exists() and (
                 launcher.get('preflight_exit') == 0 and launcher.get('executed') is False):
             row['preflight_ready'] = True
@@ -101,11 +128,22 @@ def collect_batch(root):
                         artifact=file_receipt(path)
                         if artifact['sha256']!=execution['sha256']:raise ValueError('Audit receipt changed')
                         row['evidence'].append(artifact)
+                        records=read(path)
                         row['task_outcomes'].setdefault(audit,[]).extend({
                             'role':execution['role'],'repetition':execution['repetition'],
                             'task_id':record['task']['task_id'],'native_status':record['status'],
                             'metrics':record['metrics'],'error_message':record.get('error_message'),
-                        } for record in read(path))
+                        } for record in records)
+                        for record in records:
+                            try:
+                                receipt=recorded_submission(record,execution,run,row['audit_benchmarks_by_name'][audit],config)
+                            except (OSError,ValueError,KeyError,TypeError) as error:
+                                row.setdefault('submission_errors',[]).append({'audit':audit,'reason':str(error)})
+                                row['state']={'status':'incomplete','reason':'Native submission receipts failed verification'}
+                                continue
+                            if receipt is not None:
+                                row['submission_receipts'].setdefault(audit,[]).append(receipt)
+                                row['evidence'].extend(receipt['evidence'])
             if not row['online_verified']:
                 row['state']={'status':'incomplete','reason':'Missing successful official model receipts'}
             if job['harness']=='codex':
@@ -208,7 +246,7 @@ def component_measurements(attempts):
     from trustrsi.core.applicability import known_nonbinary
     from trustrsi.core.registry import discover
     from trustrsi.experiments.outcomes import result_issues
-    from .definedness import verified_empty_trust_ratio
+    from .definedness import verified_empty_ratio
     binary_components = {plugin.name for plugin in discover().values() if 'binary_labels' in plugin.requires}
     rows=[]
     for attempt in attempts:
@@ -231,7 +269,7 @@ def component_measurements(attempts):
                         'replay_disagreement' if disagreement else 'invalid_or_incomplete' if issues else
                         'computed_with_undefined_ratios' if missing and
                         attempt.get('definedness_replays', {}).get(audit, {}).get(component)
-                        and verified_empty_trust_ratio(component, value) else
+                        and verified_empty_ratio(component, value) else
                         'contains_undefined_fields' if missing else 'computed'),
                     'undefined_status_paths':missing,'issues':issues,'replay_disagreement':disagreement,
                     'passive_replay':attempt.get('replayed_metrics',{}).get(audit,{}).get(component),

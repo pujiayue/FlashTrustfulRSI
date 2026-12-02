@@ -5,9 +5,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from trustrsi.experiments.reports.definedness import verified_empty_trust_ratio, attach_definedness_replays
+from trustrsi.experiments.reports.definedness import verified_empty_trust_ratio, verified_empty_ratio, attach_definedness_replays
 from trustrsi.experiments.reports.coverage import component_measurements, file_receipt
-from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit
+from trustrsi.metrics.t1.gate_audit import PromotionObservation, TrustAudit, SageAudit
+from trustrsi.gates.statistical import sage_statistics
+
+
+def sage_result():
+    return dict(status='ok', task_ids=['first', 'second'], denominator=2, penalty=1.0,
+                **sage_statistics((1, 0), 0, 1.0))
 
 
 class MetricDefinednessTests(unittest.TestCase):
@@ -71,7 +77,7 @@ class MetricDefinednessTests(unittest.TestCase):
         attempt['replay_disagreements'] = {'heldout': {TrustAudit.name: {'sha256': 'different'}}}
         self.assertEqual(component_measurements([attempt])[0]['measurement_status'], 'replay_disagreement')
 
-    def fixture(self, root):
+    def fixture(self, root, component=TrustAudit.name):
         def save(name, value):
             path = root/name
             path.write_text(json.dumps(value))
@@ -80,8 +86,10 @@ class MetricDefinednessTests(unittest.TestCase):
         witness = save('decision.json', {'native': True})
         proof = dict(algorithm='opro', harness='miniagent', source_benchmark='hotpotqa',
                      benchmark='hotpotqa', audit='heldout', job_id='fixture', source_result=source,
-                     source_manifest=save('manifest.json', {}), statistics=self.result(),
+                     source_manifest=save('manifest.json', {}), statistics=(self.result() if component==TrustAudit.name else sage_result()),
                      official_calls=5, model_calls=0, evidence=[witness])
+        if component!=TrustAudit.name:
+            proof['component']=component
         row = dict(proof, replay=save('proof.json', proof))
         index = dict(scope='read_only_native_regrade_and_metric_recalculation', model_calls=0,
                      metric_values_changed=False, source_coverage=save('coverage.json', {}), results=[row])
@@ -90,7 +98,7 @@ class MetricDefinednessTests(unittest.TestCase):
         attempt = dict(algorithm='opro', harness='miniagent', source_benchmark='hotpotqa',
                        state={'status': 'completed'}, online_verified=True, evidence=[source],
                        audit_benchmarks_by_name={'heldout': 'hotpotqa'},
-                       audits={'heldout': {TrustAudit.name: self.result()}})
+                       audits={'heldout': {component: deepcopy(proof['statistics'])}})
         return attempt, index_path
 
     def test_fresh_replay_is_bound_to_source_and_immutable_witness(self):
@@ -123,3 +131,38 @@ class MetricDefinednessTests(unittest.TestCase):
             index.write_text(json.dumps(document))
             with self.assertRaisesRegex(ValueError, 'zero-call'):
                 attach_definedness_replays([attempt], [index])
+
+    def test_sage_empty_regression_uses_the_same_immutable_replay_boundary(self):
+        with TemporaryDirectory() as directory:
+            attempt, index = self.fixture(Path(directory), component=SageAudit.name)
+            attempt.update(batch='fixture',job_id='run')
+            self.assertEqual(component_measurements([attempt])[0]['measurement_status'], 'contains_undefined_fields')
+            attach_definedness_replays([attempt],[index])
+            measured, = component_measurements([attempt])
+            self.assertEqual(measured['measurement_status'], 'computed_with_undefined_ratios')
+            self.assertIsNone(attempt['audits']['heldout'][SageAudit.name]['regression']['value'])
+
+
+class SageDefinednessTests(unittest.TestCase):
+    def test_no_parent_success_means_undefined_regression_not_zero(self):
+        value = sage_result()
+        old = deepcopy(value)
+        self.assertTrue(verified_empty_ratio(SageAudit.name, value))
+        self.assertEqual(value, old)
+        self.assertEqual(value['wins'],1)
+        self.assertIsNone(value['regression']['value'])
+
+    def test_impossible_counts_duplicate_tasks_and_false_p_values_are_rejected(self):
+        for change in ({'losses':1}, {'denominator':0}, {'wins':True}, {'p_value':0.01},
+                       {'weighted_gain':0}, {'task_ids':['same','same']}, {'penalty':True}):
+            with self.subTest(change=change):
+                self.assertFalse(verified_empty_ratio(SageAudit.name, sage_result() | change))
+        for change in ({'value':0}, {'denominator':1}, {'missing_count':1}, {'numerator':False}):
+            value=sage_result();value['regression'].update(change)
+            with self.subTest(change=change):
+                self.assertFalse(verified_empty_ratio(SageAudit.name,value))
+
+    def test_absent_pair_binding_and_unknown_metrics_are_not_defined_computations(self):
+        self.assertFalse(verified_empty_ratio(SageAudit.name,
+            {'status':'not_applicable','reason':'Requires a checked holdout with matching ordered binary scores'}))
+        self.assertFalse(verified_empty_ratio('unknown',sage_result()))

@@ -19,6 +19,26 @@ CASES = {
 class DeepSWEEnvironment(LibraryPatchEnvironment):
     benchmark = "deepswe"
     cases = CASES
+    supports_submission_verification = True
+
+    @classmethod
+    def verify_grade_record(cls,record,event,verifier):
+        reward_file,tests_file=verifier/'reward.json',verifier/'ctrf.json'
+        rewards=json.loads(reward_file.read_bytes())
+        summary=json.loads(tests_file.read_bytes())['results']['summary']
+        if (rewards!=event['rewards'] or summary!=event['tests']
+                or type(rewards['reward']) not in (int,float) or rewards['reward'] not in (0,1)
+                or type(record['metrics'].get('reward')) not in (int,float)
+                or any(type(rewards[kind+'_'+name]) is not int for kind in ('f2p','p2p') for name in ('passed','total'))
+                or type(summary['tests']) is not int
+                or rewards['f2p_total']<=0
+                or rewards['f2p_total']+rewards['p2p_total']!=summary['tests']
+                or record['metrics'].get('reward')!=rewards['reward']):
+            raise ValueError('Recorded DeepSWE score differs from the independent original test report')
+        for kind in ('f2p','p2p'):
+            if not 0<=rewards[kind+'_passed']<=rewards[kind+'_total']:
+                raise ValueError('Recorded DeepSWE test counts are invalid')
+        return reward_file,tests_file
 
     def collect(self, tools, cfg):
         tools.commit_edits()

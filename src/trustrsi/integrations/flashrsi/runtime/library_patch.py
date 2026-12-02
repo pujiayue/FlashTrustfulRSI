@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+import re
 import tomllib
 from uuid import uuid4
 
@@ -16,6 +17,50 @@ from .validation import CandidateExecutionFailure
 
 class LibraryPatchEnvironment(ABC):
     extensions = (".go", ".js", ".ts", ".mjs")
+    supports_submission_verification = False
+    verifier_event_type = 'HarborVerifier'
+
+    @classmethod
+    def verify_submission(cls, record, execution, run, config):
+        """Optional read-only receipt hook; it never starts a task or a model."""
+        if not cls.supports_submission_verification:
+            return None
+        events=[m for m in record['messages'] if m.get('type')==cls.verifier_event_type]
+        if len(events)!=1 or record['status']!='finished':
+            raise ValueError('A completed library task needs exactly one host verifier receipt')
+        event,=events
+        case=Path(record['task']['env']).name
+        verifier=Path(event['verifier_directory']).resolve()
+        boundary=(Path(run)/('environment-'+cls.benchmark)).resolve()
+        if not verifier.is_relative_to(boundary) and execution.get('reused'):
+            # Inherited task artifacts remain under the existing sealed-source
+            # recovery verifier. This hook certifies fresh submissions only.
+            return None
+        if (not verifier.is_relative_to(boundary) or verifier.name!='verifier'
+                or event['task_id']!=record['task']['task_id']
+                or event['snapshot_id']!=execution['snapshot_id']
+                or event['task_checksum']!=record['task']['metadata']['task_checksum']
+                or event['task_checksum']!=cls.cases.get(case)
+                or event['image_id']!=config['image_ids'].get(case)
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}',event['image_id'])):
+            raise ValueError('Library submission task, image, snapshot or verifier boundary changed')
+        patch=verifier.parent/'artifacts/model.patch'
+        if not patch.resolve().is_relative_to(boundary):
+            raise ValueError('Library submission is outside its recorded task environment')
+        content=patch.read_bytes()
+        if (type(event['submitted_patch_bytes']) is not int or event['submitted_patch_bytes']!=len(content)
+                or sha256(content).hexdigest()!=event['submission_sha256']):
+            raise ValueError('Library submission bytes differ from the native receipt')
+        files=cls.verify_grade_record(record,event,verifier)
+        references=[{'path':str(path),'sha256':sha256(path.read_bytes()).hexdigest()} for path in (patch,*files)]
+        return {'status':'verified','role':execution['role'],'repetition':execution['repetition'],
+                'task_id':event['task_id'],'snapshot_id':execution['snapshot_id'],
+                'patch':dict(references[0],bytes=len(content),empty=not content),
+                'scores':record['metrics'],'rewards':event['rewards'],'evidence':references}
+
+    @classmethod
+    def verify_grade_record(cls, record, event, verifier):
+        raise NotImplementedError('This library adapter has no recorded-grade verifier')
 
     def __init__(self, services):
         self.task_environments = tuple(

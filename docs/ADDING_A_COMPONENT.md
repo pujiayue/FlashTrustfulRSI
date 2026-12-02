@@ -62,3 +62,11 @@ SPEC = PluginSpec("my-task-runtime", "environment", MyTaskEnvironment)
 [T1 示例与验收](T1.md)
 
 作者发布的train/test需要选版集时，使用`BenchmarkAdapter.create`中的`source_roles`，由`SourceDevelopmentSplit`从作者训练侧按显式ID分成train/dev。拒绝重叠、缺题、额外未分配题和挪用测试题。这个步骤改变开发配方，必须保存新的manifest，不能覆盖旧结果。
+
+## 可选：让环境插件自动核验交卷回执
+
+源码任务可继承 `LibraryPatchEnvironment`。如果需要报告自动核对提交文件与独立判分，在环境类中设置 `supports_submission_verification = True`，并实现类方法 `verify_grade_record(record, event, verifier)`，校验原版判分文件后返回这些文件的路径。原生事件类型不同，可覆盖 `verifier_event_type`。
+
+基类的 `verify_submission()` 已统一核对任务、固定镜像、版本、补丁大小、哈希和文件边界；报告从现有环境注册项发现该接口，不创建运行环境、不调用模型。新环境只需实现自己的判分文件核验，不需要给每种 RSI 方法添加分支。参考 `DeepSWEEnvironment.verify_grade_record()`。
+
+没有实现该可选接口的适配器继续使用原有回执验证，不会因继承基类而自动通过。空补丁必须有实际文件和原生判分，分数为 0 时如实保留。缺文件、哈希不符或缺裁判都不能算任务答错后通过。
