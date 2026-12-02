@@ -9,7 +9,7 @@ from trustrsi.evidence.provider_receipts import settled
 from trustrsi.provider import write_json
 from . import create_benchmark
 from .library_source import read, require
-from .web_editor import WebEditorArchive
+from .web_source_archive import WebSourceArchive
 from .web_research_receipts import replay_judge, verify_web_episode
 
 
@@ -22,7 +22,7 @@ def _ordered_web_judges(rows, benchmark):
     return tuple(sorted(rows, key=position))
 
 
-class WebReviewArchive(WebEditorArchive):
+class WebReviewArchive(WebSourceArchive):
     worker_reply_rule = 'extra_review_target'
 
     async def prepare(self, source, manifest):

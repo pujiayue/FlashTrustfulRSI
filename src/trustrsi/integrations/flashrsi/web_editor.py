@@ -10,9 +10,10 @@ from trustrsi.provider import write_json
 from . import create_benchmark
 from .library_source import read, require
 from .web_research_receipts import replay_judge, verify_web_episode
+from .web_source_archive import WebSourceArchive
 
 
-class WebEditorArchive:
+class WebEditorArchive(WebSourceArchive):
     async def prepare(self, source, manifest, worker):
         folders = sorted((source / 'invocations').glob('source-*'))
         traces = [(path, row) for path in sorted((source / 'trust/native/trajectories').glob('*.json'))
@@ -37,21 +38,6 @@ class WebEditorArchive:
         self.witnesses = {str(source / file):checksum for proof in self.proofs for file,checksum in proof['witnesses'].items()}
         for path in source.glob('provider-*/deepseek-debug.sqlite3*'):
             if path.name.endswith(('.sqlite3', '-wal')):self.witnesses[str(path)] = digest(path)
-
-    def confirm_paid_invocation(self, folder, process, count):
-        require(count == self.counts.pop(folder.name, None) == process['inference_calls'] > 0
-                and process['returncode'] == 0 and not process.get('wire_errors'), 'Original web actor receipts changed')
-
-    def bind(self, runtime):
-        async def run(agent, task):
-            if not self.ready:return await runtime(agent, task)
-            snapshot, expected, row = self.ready[0]
-            require(agent.snapshot.id == snapshot and task == expected, 'Native web source replay order changed')
-            require(all(digest(Path(p)) == h for p,h in self.witnesses.items()), 'Web source evidence changed')
-            self.ready.popleft()
-            return row
-        return run
-
 
 class WebEditorPrefix(InvocationPrefix):
     @classmethod
