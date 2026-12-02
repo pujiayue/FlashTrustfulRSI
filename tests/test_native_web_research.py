@@ -10,6 +10,7 @@ from trustrsi.integrations.flashrsi.deepsearch_audit import _sealed_operations
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
+from trustrsi.integrations.flashrsi.web_research_codex_source import _public_operations
 from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usage
 
 
@@ -46,6 +47,29 @@ class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WebResearchTests(unittest.TestCase):
+    def test_archived_codex_observation_needs_the_read_only_bridge_and_complete_output(self):
+        root = "/tmp/isolated-task"
+        command = 'python /workspace/environment/tool.py public_search \'{"query":"museum"}\''
+        tool = {"type":"function_call","name":"exec_command","call_id":"call"}
+        args = {"cmd":command,"sandbox_permissions":"use_default","login":False,
+                "tty":False,"workdir":root}
+        result = {"matches":[{"url":"https://example.org/museum"}]}
+        observation = {"type":"function_call_output","call_id":"call",
+                       "output":"Output:\n" + json.dumps(result)}
+
+        def archive(arguments, output):
+            return SimpleNamespace(original_task_root=root,entries=[
+                ({"input":[{**tool,"arguments":json.dumps(arguments)}, output]}, None, "sha"),
+            ])
+
+        self.assertEqual(_public_operations(archive(args,observation)),[
+            ({"name":"public_search","arguments":{"query":"museum"}},result,False),
+        ])
+        with self.assertRaisesRegex(ValueError,"outside the task public tool contract"):
+            _public_operations(archive({**args,"cmd":command+" | head -c 100"},observation))
+        with self.assertRaises(ValueError):
+            _public_operations(archive(args,{**observation,"output":"Output:\n{"}))
+
     def test_sealed_deepsearch_replay_rejects_undeclared_work(self):
         reply = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
             {"function": {"name": "exec", "arguments":
