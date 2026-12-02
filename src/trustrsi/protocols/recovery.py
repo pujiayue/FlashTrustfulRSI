@@ -35,7 +35,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     }))
     if extended_repeats:
         if (state['status'] != 'completed' or original_schedule.repeats != 1
-                or schedule != replace(original_schedule, repeats=2) or manifest.get('resume_from')
+                or schedule != replace(original_schedule, repeats=2)
                 or set(binding) != {'directory', 'manifest_sha256', 'selection_sha256', 'events_sha256',
                                     'extend_audit_repeats'}):
             raise ValueError('Only a completed sealed audit can append one independent repeat per version')

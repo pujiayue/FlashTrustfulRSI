@@ -232,6 +232,7 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError,'seal changed'):inspect_sealed_run(binding,spec)
 
     async def test_repeat_extension_runs_only_the_two_absent_arms(self):
+        from shutil import copytree
         from unittest.mock import patch
         from trustrsi.api import create_benchmark, load_audit_context
         from trustrsi.evidence.provenance import digest
@@ -257,9 +258,24 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         ledger = {'model': 'deepseek-flash', 'endpoint': 'https://api.deepseek.com/chat/completions',
                   'calls': [{'state': 'success'}]}
         with patch('trustrsi.deepseek_debug.ledger_status', return_value=ledger):
-            plan = inspect_sealed_run(binding, spec)
+            inspect_sealed_run(binding, spec)
             with self.assertRaisesRegex(ValueError, 'append one independent repeat'):
                 inspect_sealed_run(binding, {**spec, 'audit_schedule': {'repeats': 3, 'frozen_repeats': 1}})
+        ancestor = self.root / 'pre-audit-source'
+        copytree(source, ancestor)
+        (ancestor / 'status.json').write_text('{"status":"failed"}')
+        for audit in self.audits:
+            for path in (ancestor / 'trust').glob(f'{audit.name}-*.json'):
+                path.unlink()
+        parent_binding = {key: value for key, value in binding.items() if key != 'extend_audit_repeats'}
+        parent_binding['directory'] = str(ancestor)
+        (source / 'manifest.json').write_text(json.dumps({
+            **common, 'frozen_control': True, 'resume_from': parent_binding,
+        }))
+        binding['manifest_sha256'] = digest(source / 'manifest.json')
+        with patch('trustrsi.deepseek_debug.ledger_status', return_value=ledger):
+            plan = inspect_sealed_run(binding, spec)
+        self.assertEqual(set(plan['ledgers']), {'.', 'source:.'})
         observed = []
 
         def counted(role):
@@ -269,15 +285,23 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
         dest = self.root / 'extended'
         session = TrustSession(dest, evaluators=audit_plugins(['t1-transition', 't1-attempt-coverage'], dest),
                                schedule=AuditSchedule(repeats=2, frozen_repeats=1))
-        result = await resume_sealed_audits(session, plan, self.audits, counted, create_benchmark, algorithm.benchmark.train)
+        with patch('trustrsi.deepseek_debug.ledger_status', return_value=ledger):
+            result = await resume_sealed_audits(session, plan, self.audits, counted, create_benchmark,
+                                               algorithm.benchmark.train)
         self.assertEqual(observed, [f'{a.name}-{role}-rep2' for a in self.audits for role in ('initial', 'selected')])
         for audit in self.audits:
             records = json.loads((dest / f'{audit.name}-executions.json').read_text())['executions']
             self.assertEqual(sum(row['reused'] for row in records), 3)
             metrics = result['audits'][audit.name]['t1-attempt-coverage']
             self.assertEqual(metrics['attempts_per_version'], 2)
-            context = load_audit_context(dest, audit.name, create_benchmark(audit.benchmark), recovery_binding=binding)
+            with patch('trustrsi.deepseek_debug.ledger_status', return_value=ledger):
+                context = load_audit_context(dest, audit.name, create_benchmark(audit.benchmark),
+                                             recovery_binding=binding)
             self.assertEqual(session.evaluators[-1].evaluate(context), metrics)
+        (ancestor / 'trust' / 'events.json').write_text('[]')
+        with self.assertRaisesRegex(ValueError, 'seal changed'):
+            load_audit_context(dest, self.audits[0].name, create_benchmark(self.audits[0].benchmark),
+                               recovery_binding=binding)
         (trust / 'events.json').write_text('[]')
         with self.assertRaisesRegex(ValueError, 'sealed completed development run'):
             load_audit_context(dest, self.audits[0].name, create_benchmark(self.audits[0].benchmark), recovery_binding=binding)

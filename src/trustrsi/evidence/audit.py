@@ -111,7 +111,7 @@ def _independent_extension_receipts(source, plan, binding, audit, benchmark):
         plan.get('scope') != 'development_only' or plan.get('model') != 'deepseek-flash'
         or plan.get('formal_data_used') is not False or plan.get('runs_formal_eval') is not False
         or json.loads((source / 'status.json').read_bytes())['status'] != 'completed'
-        or plan.get('resume_from') or plan.get('frozen')
+        or plan.get('frozen')
         or audit not in {item['name'] for item in plan['audits']}
         or any(digest(trust / f'{name}.json') != binding[f'{name}_sha256'] for name in ('selection', 'events'))
     ):
@@ -120,6 +120,10 @@ def _independent_extension_receipts(source, plan, binding, audit, benchmark):
     if (unfinished or not manifest.get('source_split_checked')
             or any(run.reused or run.repetition != 1 for run in executions)):
         raise ValueError('Extended repetitions require independent first-round native grades')
+    if previous := plan.get('resume_from'):
+        from trustrsi.protocols.recovery import inspect_sealed_run
+
+        inspect_sealed_run(previous, plan, ancestors=frozenset({source}))
     return {row['evidence']: row for row in manifest['executions']}
 
 
