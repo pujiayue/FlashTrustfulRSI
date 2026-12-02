@@ -88,6 +88,8 @@ class ShellEnvironmentTests(unittest.TestCase):
             preflight_native_image('sha256:'+'a'*64,'codex')
             self.assertIn('--network=none',execute.call_args.args[0])
             with self.assertRaises(ValueError):preflight_native_image('latest','codex')
+            with self.assertRaises(ValueError):preflight_native_image('sha256:'+'a'*61,'miniagent')
+            preflight_native_image('sha256:'+'a'*64,'miniagent')
             self.assertEqual(execute.call_count,1)
 
     def test_cli_catalog_is_local_and_unknown_tools_never_reach_transport(self):

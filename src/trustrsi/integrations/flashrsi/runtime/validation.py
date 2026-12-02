@@ -15,8 +15,10 @@ def infrastructure_issues(document):
 
 def preflight_native_image(image,harness):
     """Only inspect an existing immutable image; no model calls or image pulls."""
-    if harness!='codex':return
+    # Docker accepts abbreviated image IDs.  TrustRSI must not: the exact image
+    # digest is part of the sealed recipe identity for every native harness.
     if not re.fullmatch(r'sha256:[0-9a-f]{64}',image):raise ValueError('Immutable runtime image required')
+    if harness!='codex':return
     command=['docker','run','--rm','--pull=never','--network=none','--read-only',
         '--cap-drop=ALL','--security-opt=no-new-privileges','--user','65534:65534',
         '--cpus','1','--memory','256m','--pids-limit','64',image,'python','-B','-c',
