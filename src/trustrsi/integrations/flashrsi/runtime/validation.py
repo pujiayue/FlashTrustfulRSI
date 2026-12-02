@@ -1,6 +1,7 @@
 """Distinguish a native final answer from a usable native tool environment."""
 import subprocess
 import re
+from functools import lru_cache
 
 
 class CandidateExecutionFailure(ValueError):
@@ -38,6 +39,16 @@ def preflight_native_image(image,harness):
     # digest is part of the sealed recipe identity for every native harness.
     if not re.fullmatch(r'sha256:[0-9a-f]{64}',image):raise ValueError('Immutable runtime image required')
     if harness!='codex':return
+    _check_codex_image(image)
+
+
+@lru_cache(maxsize=64)
+def _check_codex_image(image):
+    """An immutable image needs one successful dependency check per process.
+
+    Exceptions are never cached. No result is shared with another process or
+    image, and the native runtime still has to start every real task container.
+    """
     command=['docker','run','--rm','--pull=never','--network=none','--read-only',
         '--cap-drop=ALL','--security-opt=no-new-privileges','--user','65534:65534',
         '--cpus','1','--memory','256m','--pids-limit','64',image,'python','-B','-c',

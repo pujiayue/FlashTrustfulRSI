@@ -86,7 +86,7 @@ HotpotQA 已完成13种方法×7种Harness中的89个适配格子；另2个为�
 
 ### Codex Linux终端与DTap（2026-11-26追加）
 
-Codex的Python核心使用tree-sitter解析终端命令；本项目Docker运行需要显式`target.container_sandbox: true`，由非root、禁外网、只读挂载的Docker承担OS隔离。原生macOS Seatbelt不适用于Linux。`--image`预检与`pjy_probe_codex_shell`分别检查依赖和真实终端执行；最终回答完成不能代替工具可用性。旧回执中出现原生工具依赖错误的组合会撤回通过状态。
+Codex的Python核心使用tree-sitter解析终端命令；本项目Docker运行需要显式`target.container_sandbox: true`，由非root、禁外网、只读挂载的Docker承担OS隔离。原生macOS Seatbelt不适用于Linux。`--image`预检与`pjy_probe_codex_shell`分别检查依赖和真实终端执行；最终回答完成不能代替工具可用性。旧回执中出现原生工具依赖错误的组合会撤回通过状态。 同一进程对同一完整不可变镜像ID只保留一次成功的Codex依赖预检，避免每个留出角色重复启动探针容器；不同镜像仍独立检查，失败或超时不缓存，短ID和标签继续拒绝。每道真实任务的隔离容器仍须正常启动，不缓存任务结果。
 
 DTap的MiniAgent绑定使用原生动态工具，Codex/Hermes/OpenClaw/OpenCode/Pi绑定通过各自终端访问同一作者MCP会话。两种绑定会记录在配方中，不冒称完全相同的交互接口。已在线完成MiniAgent×13方法和Codex×OPRO/ACE；其余以逐格回执为准。Claude Code已通过官方Messages和原生Bash工具接入同一模拟器，OPRO/ACE两组完整配对已验。Hermes、OpenClaw的ACE也已验；其余格子仍须实际运行。全部仅连接项目专用CRM/Slack模拟环境，不连接真实业务系统。
 
