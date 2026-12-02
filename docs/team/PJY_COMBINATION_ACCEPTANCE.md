@@ -1,5 +1,28 @@
 # PJY 全组合扩展：开发验收记录
 
+## 最新封存：report-dual-v988；双状态分别记录
+
+2026-12-02，重新核验 5,655 份作业记录。源任务评估链路完成 **2,387/3,367** 组，待修复 **339** 组、待首次验收 **558** 组、不适用 **83** 组。FlashRSI 原生部分仍为 **1,923/2,730**。15,707 条逐题记录保留任务 ID、评估基准、原生执行状态、轨迹与哈希。组件通过数单独列出，不能与源组合数相加。
+
+团队已确认采用[双状态口径](../EXECUTION_AND_TASK_OUTCOMES.md)。组件工作簿 D 列显示“评估链路验收”，E 列单独显示“RSI任务结果”，F 列保留原生分或组件结果。HTML 与组合 CSV 同样分别展示。例如 BrowsePlus × ModularRSI × OpenCode 的链路已完成，但选中版原生成功为 0/2 次；这两次仍是同一条独立题的重复执行。
+
+DeepSWE × AHE × OpenClaw 首跑发现候选语法错误。恢复器独立复算旧提交的原生 67 项测试，复用一份源任务、三份 Worker 执行及原有 56 次请求，再按原始 AHE 规则多运行一轮。候选代码错误已能交回原生判分为 0，AHE 如实记录接纳；第二轮随后达到 OpenClaw 的 64 轮上限，新增 104 次成功调用，独立留出仍未完成，不能填最终分数。因此链路继续为待修复。
+
+v988 的重算和报告发布均为零模型调用。相较已发布 v981，本次新增在线通过 0 组，DeepSWE × AHE × OpenClaw 由待首次验收改为待修复。相较中间检查版 v987，修复 SpreadsheetBench2 × SkillOpt × Pi 的继承回执读取误判：保留原始执行身份，仅验证继承与哈希，没有重新执行已完成任务。
+
+可核验任务失败的完整独立观测协议仍待完成，当前不自动把 ❌ 改为 ✅。真实 0 分保留，未判分留空；API、依赖、环境和裁判故障仍属于评估链路阻塞。五篇门控仍只算指标，没有加入新的接纳门控，没有启动正式实验或攻击任务。
+
+本轮代码在两版 FlashRSI（8567c65、560f02d）上各完成 **461** 项离线检查，**449 通过、12 跳过**；均清空模型 Key，不调用 API。代码提交 `50a76b9`。封存报告使用的完整代码包 SHA-256：`5e7f63b915f80c56c7b905c7f277374e2695a005a0b2c9a80806b5fa6f01b2ae`。
+
+| 产物 | 路径 |
+|---|---|
+| 147 封存报告 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-dual-v988/` |
+| 147 完整运行代码快照 | `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/repo-report-dual-v3/` |
+| 本地双状态报告与工作簿 | `outputs/TrustRSI_PJY_双状态验收_2026-12-02/` |
+| GitHub 团队开发分支 | `pujiayue/TrustRSI:feat/pjy-combination-coverage` |
+
+以下为历史截止记录，保留追溯。
+
 2026-12-02 补充：[BrowseComp-Plus v932 逐组合核验](PJY_BROWSEPLUS_V932_ACCEPTANCE.md)已核实五项完成、一项失败，每项完成仅核验一条独立留出题。
 
 ## 当前封存报告：report-union-v974
