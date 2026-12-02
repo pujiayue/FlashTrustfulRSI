@@ -87,6 +87,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get('browseplus_candidate_prefix') is True:
+        from .browseplus_candidate import BrowsePlusCandidatePrefix
+
+        return BrowsePlusCandidatePrefix(binding, recipe, image, upstream)
     for profile in ("aime_claude_output_prefix", "reasoning_claude_output_prefix", "aime_gepa_claude_output_prefix"):
         if binding.get(profile) is True:
             from trustrsi.evidence.claude_source import ClaudeMathOutputPrefix
