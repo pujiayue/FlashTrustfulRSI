@@ -1,5 +1,19 @@
 # PJY 全组合扩展：开发验收记录
 
+## v1874 并行续跑与失败定位
+
+去重开发组合 **2,489/3,367**，其中原生 **2,017/2,730**。新增 GDPval 子集 × DarwinX × MiniAgent，一道冻结留出、五轮分数为 0、0.9、0.9、0.8、0，共 169 条 DeepSeek 官方成功回执。并行派发到第四组通过用了约 24 分钟。封存时有 329 个待修、462 个待首次验收、4 个运行中、83 个结构性不适用。新增证据位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1874/public/`。
+
+JobBench × DarwinX × Codex 的源任务响应触及 16,384 输出 Token 上限。失败请求为 `source-000002-0020`，此前的 98 条官方成功回执均保留，独立留出尚缺。WideSearch × EvoPrompt × Codex 在独立离线运行中验证了 19 条历史回复的精确复用，并到达第一轮留出的缺失请求 `heldout-initial-000001-0020`，本次离线运行模型调用为零。
+
+## v1872 并行队列首批真实验收
+
+封存时 **2,488/3,367** 个去重开发组合通过，其中 FlashRSI 原生 **2,017/2,730**。328 个待修、465 个待首次验收、3 个运行中、83 个结构性不适用。工作簿包含 44,313 行组件检查，27,358 行通过，比 v1850 增加 44 行，原有通过均保留。逐题索引有 16,238 行。覆盖、工作簿、得分矩阵和轨迹位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1872/`。
+
+四条开发通道接入后，首批从开始预检到三组完成用了 19 分 23 秒。GDPval 子集 × DarwinX × Hermes、JobBench × DarwinX × Claude Code、Terminal-Bench × DarwinX × Hermes 各完成一道独立留出、五轮原生判分，各有 166、265、179 条官方 `deepseek-flash` 成功回执。三组的原生选版均保留初始快照。Terminal-Bench 的五轮原生分均为 0，仍保存完整执行轨迹。当前覆盖限于冻结开发样本。
+
+GDPval 的另一组断线回执独立保留，其他组合继续派发。旧队列自然结束，WideSearch × ModularRSI × Claude Code 的本地 Messages 适配拒绝了候选生成的搜索钩子提示，保留 226 条成功回执和原失败状态。不要根据外层 SDK 的模型名提示更换官方模型或重复请求。两版 FlashRSI 离线兼容检查在提交 `9a6418d` 上通过。
+
 ## v1860 进度瓶颈和并行调度
 
 覆盖表有 **2,485/3,367** 个去重开发组合通过，其中 FlashRSI 原生 **2,015/2,730**。新增 WideSearch × MetaHarness × Pi 和 WideSearch × GEPA × Claude Code 均有一道独立留出和五轮原生评分。真实轨迹位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1860/public/`。
