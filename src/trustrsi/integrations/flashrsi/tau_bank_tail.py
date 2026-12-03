@@ -23,7 +23,7 @@ class _BankingEpisodeWindow:
     retry_note = _RETRY_NOTE
 
     def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source',
-                 target_route=('chat', _CHAT)):
+                 target_route=('chat', _CHAT), rejected_state='invalid_response'):
         self.task_id = receipt['task_id']
         self.task_checksum = receipt['task_checksum']
         self.snapshot = receipt['snapshot_id']
@@ -34,7 +34,7 @@ class _BankingEpisodeWindow:
         if first_turn >= last or receipt['role_calls'].get('judge', 0):
             raise ValueError('Expected recorded Banking target turns without judge inference')
         target = {}
-        for row in settled(source, *target_route, witnessed_rejection=rejection):
+        for row in settled(source, *target_route, witnessed_rejection=rejection, rejected_state=rejected_state):
             role = row[0].rsplit('-', 1)[0]
             stem, _, position = role.rpartition('-')
             if stem == role_stem and first_turn <= int(position) < last:
@@ -144,7 +144,8 @@ class BankingRejectedToolTail(_BankingEpisodeWindow):
         if count != '0001':
             raise ValueError('The rejected Banking tool must be the first request of its turn')
         super().__init__(source, failure, episode, first_turn, int(ordinal), rejection['call_id'],
-                         role_stem=role_stem, target_route=target_route)
+                         role_stem=role_stem, target_route=target_route,
+                         rejected_state=rejection.get('state', 'invalid_response'))
         self.retry_note = retry_note
         files, _, _ = snapshot_turn(source, invocation, self.snapshot,
                                    expected_errors=({'error_type': 'TransportError', 'calls': 1},))

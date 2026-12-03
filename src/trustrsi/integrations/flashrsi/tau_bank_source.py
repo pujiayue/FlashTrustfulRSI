@@ -33,6 +33,9 @@ def _require(condition, message):
 
 
 class BankingSourcePrefix:
+    legacy_modular_contract = False
+    replaying_original = False
+
     def __init__(self, binding, recipe, image, upstream, *, ancestors=frozenset()):
         self.source = source = Path(binding["directory"]).resolve()
         _require(source not in ancestors, "Cyclic Banking source continuation")
@@ -40,6 +43,7 @@ class BankingSourcePrefix:
         old = _read(manifest)
         codex_repair = binding.get("banking_rejected_codex_tool_tail") is True
         first_pi = binding.get("banking_rejected_first_tool_tail") is True
+        first_balance = binding.get("banking_first_balance_tail") is True
         profile = old["algorithm"]["name"], old["harness"]
         gepa_openclaw = profile == ("gepa", "openclaw")
         if codex_repair and (
@@ -55,8 +59,15 @@ class BankingSourcePrefix:
             or any(source.glob("invocations/worker-*"))
         ):
             raise ValueError("Expected the sealed first ADAS Pi Banking episode before any editor")
+        if first_balance and (
+            set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_first_balance_tail"}
+            or profile != ("modular_rsi", "hermes") or old.get("invocation_prefix")
+            or old["scope"] != "development_only" or old["formal_data_used"]
+            or any(source.glob("invocations/worker-*"))
+        ):
+            raise ValueError("Expected the sealed first ModularRSI Hermes Banking balance interruption")
         self.target_route = ("responses", DeepSeekResponsesProvider.endpoint) if codex_repair else ("chat", _CHAT)
-        self.replay_worker_invocations = not first_pi
+        self.replay_worker_invocations = not (first_pi or first_balance)
         _require(
             digest(manifest) == binding["manifest_sha256"]
             and old["image"] == image
@@ -64,8 +75,8 @@ class BankingSourcePrefix:
             and old["model"] == "deepseek-flash"
             and old["runs_formal_eval"] is False
             and old["source"]["name"] == "tau3_banking"
-            and old["worker"]["type"] == ("miniagent" if first_pi else "llm")
-            and (first_pi or codex_repair or gepa_openclaw or profile in {
+            and old["worker"]["type"] == ("miniagent" if first_pi or first_balance else "llm")
+            and (first_pi or first_balance or codex_repair or gepa_openclaw or profile in {
                 ("ace", "openclaw"), ("opro", "opencode"), ("opro", "hermes"), ("gepa", "pi"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"),
             })
@@ -96,7 +107,7 @@ class BankingSourcePrefix:
         *complete, interrupted = receipts
         failure = _read(interrupted)
         _require(
-            (not complete if first_pi else bool(complete))
+            (not complete if first_pi or first_balance else bool(complete))
             and [p.name for p in receipts]
             == [f"{i:06d}.json" for i in range(1, len(receipts) + 1)]
             and failure["status"] == "failed"
@@ -107,7 +118,7 @@ class BankingSourcePrefix:
         target_role, _ = self.target_route
         ledgers = {role: ledger_status(source / f"provider-{role}") for role in {*_ROLES, target_role}}
         unindexed = binding.get("banking_recover_completed_episode") is True
-        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed or codex_repair or first_pi
+        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed or codex_repair or first_pi or first_balance
         if unindexed:
             _require(
                 set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", "banking_recover_completed_episode"}
@@ -124,12 +135,20 @@ class BankingSourcePrefix:
                 and not failure["inference_failures"],
                 "Expected the sealed GEPA Banking episodes preceding the rejected OpenClaw tool",
             )
-        elif repair_tail and not (codex_repair or first_pi):
+        elif repair_tail and not (codex_repair or first_pi or first_balance):
             _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
                      and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
                      and not failure['inference_failures'],
                      'A Banking target-tool retry requires the witnessed interrupted Hermes episode')
-        if self.prior is None or repair_tail:
+        if first_balance:
+            rejected = self._provider_stop(ledgers, failure, int(interrupted.stem))
+            _require(
+                (rejected["role"], rejected["call_id"], rejected["http_status"]) == ("chat", "source-000002-0001", 402)
+                and failure["role_calls"] == {"simulator": 2}
+                and len(ledgers["chat"]["calls"]) == 2,
+                "Expected a first balance rejection following one witnessed target and two simulator turns",
+            )
+        elif self.prior is None or repair_tail:
             _require(failure["native_error"] == "Tau Target turn failed (RuntimeError)",
                      "Expected the native target rejection in the first Banking run")
             receipt = self._rejection(failure)
@@ -167,7 +186,8 @@ class BankingSourcePrefix:
             from .tau_bank_tail import BankingRejectedToolTail
 
             self.tail = BankingRejectedToolTail(source, failure, int(interrupted.stem), first, rejected,
-                                                target_route=self.target_route)
+                                                target_route=self.target_route,
+                                                **({"retry_note": ""} if first_balance else {}))
         ledgers = list(ledgers.values())
         self.usage = {
             "requests": sum(len(ledger["calls"]) for ledger in ledgers),
