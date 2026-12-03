@@ -211,8 +211,13 @@ def load_reconciled_manifests(binding, source, audits, *, ancestors=frozenset())
                 path = (source / witness["file"]).resolve()
                 if not path.is_relative_to(source):
                     raise ValueError("Execution witness outside its source run")
-                category = path.relative_to(source).parts[0] if path != source else ""
-                if (category != "invocations" and not category.startswith("environment-")):
+                parts = path.relative_to(source).parts
+                category = parts[0] if parts else ""
+                sdk_receipt = (index.get("reconciler") == "tau-text" and category == "provider-messages"
+                               and len(parts) == 2 and re.fullmatch(
+                                   re.escape(Path(entry["evidence"]).stem) + r"-[0-9]{6}-native-[0-9]{4}\.json", parts[1],
+                               ))
+                if category != "invocations" and not category.startswith("environment-") and not sdk_receipt:
                     raise ValueError("Expected an invocation or native environment receipt")
                 if path in used or not path.is_file() or digest(path) != witness["sha256"]:
                     raise ValueError("Invalid or reused execution witness")

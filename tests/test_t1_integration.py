@@ -12,6 +12,45 @@ from trustrsi.protocols.study import BudgetArm, LoopReceipt, MatchedBudget, Repe
 
 
 class EvidenceMathTests(unittest.TestCase):
+    def test_banking_sdk_receipt_is_scoped_to_its_original_audit_arm(self):
+        from trustrsi.evidence.audit import load_reconciled_manifests
+        from trustrsi.evidence.provenance import digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp).resolve()
+            trust = source / "trust"
+            trust.mkdir()
+            evidence = "heldout-initial-rep2.json"
+            (trust / evidence).write_text("sealed")
+            provider = source / "provider-messages"
+            provider.mkdir()
+            exact = provider / "heldout-initial-rep2-000002-native-0001.json"
+            wrong = provider / "heldout-selected-000002-native-0001.json"
+            exact.write_text("sdk request")
+            wrong.write_text("other sdk request")
+            index_file = source / "index.json"
+
+            def load(witness, reconciler="tau-text"):
+                entry = {"evidence": evidence, "witnesses": [
+                    {"file": str(witness.relative_to(source)), "sha256": digest(witness)},
+                ]}
+                index_file.write_text(json.dumps({
+                    "source": str(source), "schema": "trustrsi.reconciled-executions.v1",
+                    "manifest_sha256": "sealed", "reconciler": reconciler,
+                    "audits": {"heldout": {"executions": [entry]}},
+                }))
+                return load_reconciled_manifests(
+                    {"manifest_sha256": "sealed", "reconciled_index": {
+                        "path": str(index_file), "sha256": digest(index_file),
+                    }}, source, ["heldout"],
+                )
+
+            self.assertTrue(load(exact))
+            with self.assertRaisesRegex(ValueError, "native environment receipt"):
+                load(wrong)
+            with self.assertRaisesRegex(ValueError, "native environment receipt"):
+                load(exact, reconciler="unrelated")
+
     def test_legacy_reconciliation_binds_distinct_original_witnesses(self):
         from trustrsi.evidence.audit import load_reconciled_manifests
         from trustrsi.evidence.provenance import digest

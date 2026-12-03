@@ -325,6 +325,8 @@ async def execute(args):
                               resume_plan.get('spreadsheet_claude_audit_tail') or
                               resume_plan.get('workbench_claude_audit_tail') or
                               resume_plan.get('web_claude_audit_tail')) if resume_plan else None
+                if resume_plan and (banking := resume_plan.get('banking_audit_tail')) and role == banking[0]:
+                    audit_tail = getattr(banking[1], 'claude_continuation', None) or audit_tail
                 if audit_tail and role == audit_tail.role:
                     replay = audit_tail
                 agent = bind_claude_code(native_adapter.create_agent(spec['harness'], config), image=args.image,

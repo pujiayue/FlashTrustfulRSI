@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_http_interruption
 from trustrsi.integrations.flashrsi import native_adapter
+from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL
 
 from .tau_receipts import snapshot_turn
 
@@ -44,7 +45,9 @@ class _BankingEpisodeWindow:
                 target.setdefault(role, []).append(row)
         for number in range(first_turn, last):
             role = f'{role_stem}-{number:06d}'
-            files, process, document = snapshot_turn(source, role, self.snapshot)
+            files, process, document = snapshot_turn(
+                source, role, self.snapshot, native_messages=target_route[1] == MESSAGES_URL,
+            )
             calls = target.pop(role)
             if (document['status'] != 'finished' or len(calls) != process['inference_calls']
                     or [row[0] for row in calls] != [f'{role}-{i:04d}' for i in range(1, len(calls)+1)]):
