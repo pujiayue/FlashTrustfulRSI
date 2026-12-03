@@ -8,6 +8,13 @@ from trustrsi.evidence.final_answer import IntegrationFinalAnswer
 
 
 class EditorTailTests(unittest.TestCase):
+    def test_rrsi_evidence_alias_requires_the_same_proposal_and_both_files(self):
+        original = "[RRSI: propose]\nUse rrsi-evidence-before/context.json and rrsi-evidence-before/current-diff.txt."
+        current = original.replace("rrsi-evidence-before", "rrsi-evidence-after")
+        self.assertEqual(reference_aliases(original, current), {"rrsi-evidence-before": "rrsi-evidence-after"})
+        self.assertFalse(reference_aliases(original, current + " Change the variant."))
+        self.assertFalse(reference_aliases(original, current.replace("rrsi-evidence-after/context", "rrsi-evidence-other/context")))
+
     def test_integration_finalizer_relocates_only_sealed_reference_paths(self):
         from hashlib import sha256
 

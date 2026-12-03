@@ -20,6 +20,16 @@ _OLD_TRUNCATION_FEEDBACK = (
 
 def reference_aliases(old_prompt, new_prompt):
     """Match native temporary reference directories by module, never by position alone."""
+    if old_prompt.startswith("[RRSI: propose]") and new_prompt.startswith("[RRSI: propose]"):
+        pattern = r"(rrsi-evidence-[a-z0-9_]+)/(context\.json|current-diff\.txt)"
+        original = re.findall(pattern, old_prompt)
+        observed = re.findall(pattern, new_prompt)
+        names = {"context.json", "current-diff.txt"}
+        if ({name for _, name in original} != names or {name for _, name in observed} != names
+                or len({root for root, _ in original}) != 1 or len({root for root, _ in observed}) != 1):
+            return {}
+        aliases = {original[0][0]: observed[0][0]}
+        return aliases if relocate(old_prompt, aliases) == new_prompt else {}
     old, sep, left = old_prompt.rpartition(MARKER)
     new, _, right = new_prompt.rpartition(MARKER)
     if not sep or old != new:

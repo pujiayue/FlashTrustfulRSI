@@ -11,6 +11,7 @@ from . import create_benchmark
 from .library_source import read, require
 from .web_research_receipts import replay_judge, verify_web_episode
 from .web_source_archive import WebSourceArchive
+from .web_worker_reply import WebWorkerArchive
 
 
 class WebEditorArchive(WebSourceArchive):
@@ -44,15 +45,30 @@ class WebEditorPrefix(InvocationPrefix):
     async def prepare(cls, binding, recipe, image, upstream):
         source = Path(binding['directory']).resolve(); manifest = read(source / 'manifest.json')
         worker = binding.get('editor_rejection', '')
+        codex_editor = manifest.get('harness') == 'codex' and (
+            manifest.get('algorithm', {}).get('name'), manifest.get('source', {}).get('name'), worker,
+        ) == ('rrsi', 'browsecomp', 'worker-000007')
         require(set(binding) == {'directory', 'manifest_sha256', 'web_editor_prefix', 'editor_rejection'}
                 and binding['web_editor_prefix'] is True and digest(source / 'manifest.json') == binding['manifest_sha256']
                 and manifest['scope'] == 'development_only' and manifest['formal_data_used'] is False
-                and manifest['harness'] in ('miniagent', 'hermes', 'openclaw', 'opencode', 'pi')
+                and (codex_editor or manifest['harness'] in ('miniagent', 'hermes', 'openclaw', 'opencode', 'pi'))
                 and manifest['worker']['type'] == 'miniagent'
                 and manifest['source']['name'] in ('deepsearchqa', 'widesearch', 'browsecomp')
                 and re.fullmatch(r'worker-[0-9]{6}', worker), 'Expected a sealed public-research editor interruption')
-        instance = cls.__new__(cls); instance.archive = WebEditorArchive()
-        await instance.archive.prepare(source, manifest, worker)
+        instance = cls.__new__(cls)
+        if codex_editor:
+            inputs = read(source / 'invocations' / worker / 'input.json')
+            require(inputs['prompt'].startswith('[RRSI: propose]'), 'Expected the archived RRSI editor prompt')
+            instance.archive = WebWorkerArchive()
+            await instance.archive.prepare(source, manifest)
+            instance.archive.codex_editor = True
+            instance.archive.editor_checkpoint_history = tuple(
+                name for name in inputs['edit_inputs']
+                if re.fullmatch(r'rrsi-evidence-[a-z0-9_]+/(context\.json|current-diff\.txt)', name)
+            )
+        else:
+            instance.archive = WebEditorArchive()
+            await instance.archive.prepare(source, manifest, worker)
         InvocationPrefix.__init__(instance, binding, recipe, image, upstream, archived_source=instance.archive)
         require(not instance.archive.counts, 'Unmatched web source actor receipts')
         tail = instance.tails[worker]
