@@ -8,10 +8,12 @@ import re
 import sqlite3
 from types import SimpleNamespace
 
+from trustrsi.core.types import AuditSchedule
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
+from trustrsi.protocols.frozen import execution_plan
 
 from .runtime.codex_archive import CodexResponseArchive
 from .runtime.codex_audit_tail import CodexAuditTail
@@ -97,16 +99,34 @@ class WideSearchCodexArchive(CodexResponseArchive):
         return output
 
 
-def _verify_codex_frozen_stop(run, role, initial, task, cap):
-    invocation = role + "-000001"
+def _audit_stem(name, role, repetition):
+    return f"{name}-{role}" + (f"-rep{repetition}" if repetition > 1 else "")
+
+
+def _codex_audit_prefix(trust, name, schedule, snapshots):
+    checkpoints = {int(role.removeprefix("checkpoint-")): snapshot
+                   for role, snapshot in snapshots.items() if role.startswith("checkpoint-")}
+    planned = [(role, repetition, snapshot) for role, repeats, snapshot in
+               execution_plan(schedule, snapshots["initial"], snapshots["selected"], checkpoints)
+               for repetition in range(1, repeats + 1)]
+    stems = [_audit_stem(name, role, repetition) for role, repetition, _ in planned]
+    completed = {path.stem for path in trust.glob(name + "-*.json")}
+    boundary = len(completed)
+    if boundary >= len(planned) or completed != set(stems[:boundary]):
+        raise ValueError("WideSearch audit files do not form a completed prefix")
+    return planned, stems, boundary
+
+
+def _verify_codex_output_stop(run, stem, snapshot_id, task, cap):
+    invocation = stem + "-000001"
     folder = run / "invocations" / invocation
     inputs, process, result = (_read(folder / filename) for filename in ("input.json", "process.json", "result.json"))
     count = process["inference_calls"]
     call_id = f"{invocation}-{count:04d}"
-    if (inputs["snapshot_id"] != initial or inputs["original_prompt"] != task.question
+    if (inputs["snapshot_id"] != snapshot_id or inputs["original_prompt"] != task.question
             or signature(inputs) != result["input_sha256"] or result["document"]["status"] != "error"
             or process["returncode"] or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]):
-        raise ValueError("WideSearch Codex did not stop at its recorded frozen trajectory")
+        raise ValueError("WideSearch Codex did not stop at its recorded audit trajectory")
 
     archive = WideSearchCodexArchive(run, invocation, cap, rejected_call=call_id, rejection="max_output_tokens")
     calls = defaultdict(list)
@@ -115,7 +135,7 @@ def _verify_codex_frozen_stop(run, role, initial, task, cap):
     if len(archive.entries) != count or calls[invocation] != [f"{invocation}-{i:04d}" for i in range(1, count)]:
         raise ValueError("WideSearch Codex receipts do not reach the exact output-limit boundary")
     discarded = {"provider": "provider-responses", "call_id": call_id, "state": "invalid_response"}
-    return calls, discarded, WideSearchCodexAuditTail(role, inputs, archive, run)
+    return calls, discarded, WideSearchCodexAuditTail(stem, inputs, archive, run)
 
 
 def reconcile_widesearch_audit(run):
@@ -125,7 +145,7 @@ def reconcile_widesearch_audit(run):
 
 
 def reconcile_widesearch_codex_audit(run, budget):
-    """Regrade the completed arms and return the native frozen Codex continuation."""
+    """Regrade the completed arms and return the interrupted native Codex audit."""
     return _reconcile_widesearch_audit(run, codex_budget=budget)
 
 
@@ -139,10 +159,10 @@ def _reconcile_widesearch_audit(run, *, codex_budget=None):
     trust = run / "trust"
     env, = manifest["environments"]
     pair = (manifest["algorithm"]["name"], manifest["harness"])
-    codex = pair == ("darwinx", "codex")
+    codex = manifest["harness"] == "codex"
     budget = manifest["budget"]
     if (manifest["source"]["name"] != "widesearch" or audit["benchmark"]["name"] != "widesearch"
-            or pair not in {("evoprompt", "pi"), ("opro", "hermes"), ("darwinx", "codex")}
+            or (not codex and pair not in {("evoprompt", "pi"), ("opro", "hermes")})
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or _read(run / "status.json")["status"] != "failed"
             or env["name"] != "web-research-native"
@@ -164,10 +184,16 @@ def _reconcile_widesearch_audit(run, *, codex_budget=None):
     rejection = {}
     tail = None
     if codex:
-        calls, discarded, tail = _verify_codex_frozen_stop(run, name + "-frozen", snapshots["initial"]["id"],
-                                                          task, budget["per_call_output"])
+        schedule = AuditSchedule(**manifest["audit_schedule"])
+        planned, stems, boundary = _codex_audit_prefix(trust, name, schedule, snapshots)
+        calls, discarded, tail = _verify_codex_output_stop(
+            run, stems[boundary], planned[boundary][2]["id"], task, budget["per_call_output"],
+        )
+        expected_invocations = {f"{stem}-000001" for stem in stems[:boundary + 1]}
+        if {key for key in calls if key.startswith(name + "-")} != expected_invocations:
+            raise ValueError("WideSearch has provider receipts outside the recovered audit prefix")
+        roles = [(role, repetition) for role, repetition, _ in planned[:boundary]]
         rejection = {"discarded": discarded}
-        roles.extend((("selected", 1), ("selected", 2)))
     elif pair == ("opro", "hermes"):
         calls = _verify_frozen_deadline(run, name + "-frozen", snapshots["initial"]["id"], task)
         roles.extend((("selected", 1), ("selected", 2)))
@@ -178,11 +204,13 @@ def _reconcile_widesearch_audit(run, *, codex_budget=None):
     for call, question, reply, _, _, checksum in settled(run, "judge", _CHAT):
         family, _, _ = call.rpartition("-judge-")
         judges[family][call] = (question, reply, checksum)
-    completed = [f"{name}-{role}" + (f"-rep{rep}" if rep > 1 else "") for role, rep in roles]
+    completed = [_audit_stem(name, role, rep) for role, rep in roles]
     if {f.stem for f in trust.glob(name + "-*.json")} != set(completed):
         raise ValueError("WideSearch audit files changed before reconciliation")
     entries = []
     source_episodes = sum(key.startswith("source-") for key in calls)
+    if codex and not judges.keys() <= {f"widesearch-{i}" for i in range(1, source_episodes + len(completed) + 1)}:
+        raise ValueError("WideSearch has partial judge receipts outside the completed audit prefix")
     for index, ((role, rep), stem) in enumerate(zip(roles, completed, strict=True), 1):
         folder = run / "invocations" / (stem + "-000001")
         paths = [folder / n for n in ("input.json", "process.json", "result.json")]
@@ -190,7 +218,7 @@ def _reconcile_widesearch_audit(run, *, codex_budget=None):
         doc = native["document"]
         archive = trust / (stem + ".json")
         row, = _read(archive)
-        snapshot = snapshots[role]["id"]
+        snapshot = snapshots["initial" if role == "frozen" else role]["id"]
         retrieval, verdict = row["messages"][-2:]
         target_calls = calls[folder.name]
         if (row["task"] != native_adapter.records.task_record(task)
@@ -224,5 +252,5 @@ def _reconcile_widesearch_audit(run, *, codex_budget=None):
     index = {"schema": "trustrsi.reconciled-executions.v1",
              "reconciler": "widesearch-codex-output-stop" if codex else "widesearch-output-stop",
              "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,
-             "audits": {name: {"task_ids": [task.task_id], "executions": entries}}, **rejection}
+             "audits": {name: {"task_ids": [task.task_id], "executions": entries}} if entries else {}, **rejection}
     return index, tail

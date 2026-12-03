@@ -6,17 +6,45 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from trustrsi.core.types import AuditSchedule
 from trustrsi.integrations.flashrsi.browsecomp_chat_audit import _normalize_hermes_paths, _terminal_output
 from trustrsi.integrations.flashrsi.deepsearch_audit import _sealed_operations
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
+from trustrsi.integrations.flashrsi.web_codex_search_replay import _tool_name
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
 from trustrsi.integrations.flashrsi.web_research_codex_source import _public_operations
 from trustrsi.integrations.flashrsi.web_research_completion import _openclaw_public_operations
 from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usage
+from trustrsi.integrations.flashrsi.widesearch_receipts import _codex_audit_prefix
 
 
 class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
+    def test_widesearch_codex_replay_requires_a_witness_for_rejected_json(self):
+        lookup = "python /workspace/environment/tool.py public_search '{\"query\":\"museum\"}'"
+        failed = lookup + "}"
+        evidence = "Process exited with code 1\nOutput:\njson.decoder.JSONDecodeError: Extra data"
+        self.assertIsNone(_tool_name(failed, evidence))
+        with self.assertRaisesRegex(ValueError, "Unexpected command"):
+            _tool_name(failed, "Process exited with code 0\nOutput:\n{}")
+        self.assertEqual(_tool_name(lookup, ""), ("public_search", {"query": "museum"}))
+
+    def test_widesearch_codex_resume_preserves_the_exact_audit_prefix(self):
+        snapshots = {"initial": {"id": "parent"}, "selected": {"id": "child"}}
+        schedule = AuditSchedule(repeats=2, frozen_repeats=1)
+        with TemporaryDirectory() as temp:
+            trust = Path(temp)
+            planned, stems, boundary = _codex_audit_prefix(trust, "heldout", schedule, snapshots)
+            self.assertEqual((stems[boundary], planned[boundary][2]["id"]), ("heldout-initial", "parent"))
+            (trust / "heldout-selected.json").touch()
+            with self.assertRaisesRegex(ValueError, "completed prefix"):
+                _codex_audit_prefix(trust, "heldout", schedule, snapshots)
+
+            for stem in stems[:4]:
+                (trust / f"{stem}.json").touch()
+            planned, stems, boundary = _codex_audit_prefix(trust, "heldout", schedule, snapshots)
+            self.assertEqual((stems[boundary], planned[boundary][2]["id"]), ("heldout-frozen", "parent"))
+
     def test_openclaw_replay_accepts_two_sealed_public_calls_only(self):
         bridge = "python environment/tool.py public_search"
         command = f"cd /workspace && {bridge} '{{\"query\":\"first\"}}' && {bridge} '{{\"query\":\"next\"}}'"

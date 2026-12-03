@@ -38,8 +38,15 @@ def _tool_name(command, output):
                 and "Process exited with code 2" in output and re.search("unexpected EOF|syntax error", output)):
             return None
         raise
-    if (len(tokens) != 4 or tokens[:2] != _BRIDGE.split() or tokens[2] not in PublicSearchTools.schemas
-            or shlex.join(tokens) != command):
+    if len(tokens) != 4 or tokens[:2] != _BRIDGE.split() or tokens[2] not in PublicSearchTools.schemas:
+        raise ValueError("Unexpected command in the archived public lookup")
+    if shlex.join(tokens) != command:
+        if (command.endswith("'}") and tokens[3].endswith("}")
+                and shlex.join([*tokens[:3], tokens[3][:-1]]) == command[:-1]
+                and "Process exited with code 1" in output and "JSONDecodeError: Extra data" in output
+                and isinstance(json.loads(tokens[3][:-1]), dict)):
+            # An extra literal brace reached the bridge, but JSON parsing stopped the lookup.
+            return None
         raise ValueError("Unexpected command in the archived public lookup")
     return tokens[2], json.loads(tokens[3])
 
