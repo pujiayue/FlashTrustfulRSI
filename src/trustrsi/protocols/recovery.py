@@ -92,7 +92,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     banking_tail = None
     spreadsheet_tail = None
     jobbench_tail = None
-    browseplus_tail = None
+    retrieval_tail = None
     gdpval_tail = None
     swe_claude_tail = None
     bfcl_claude_tail = None
@@ -238,6 +238,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile_widesearch_audit(source):
                 raise ValueError('Unverified WideSearch audit receipt')
             discarded = index.get('discarded')
+        elif index.get('reconciler') == 'widesearch-codex-output-stop':
+            from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_codex_audit
+
+            expected, retrieval_tail = reconcile_widesearch_codex_audit(source, spec['budget'])
+            if index != expected:
+                raise ValueError('Unverified WideSearch Codex output-limit receipt')
+            discarded = index['discarded']
         elif index.get('reconciler') == 'browseplus-output-stop':
             from trustrsi.integrations.flashrsi.browseplus_receipts import reconcile_browseplus_audit
 
@@ -247,14 +254,14 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         elif index.get('reconciler') == 'browseplus-pi-output-stop':
             from trustrsi.integrations.flashrsi.browseplus_receipts import reconcile_browseplus_pi_audit
 
-            expected, browseplus_tail = reconcile_browseplus_pi_audit(source)
+            expected, retrieval_tail = reconcile_browseplus_pi_audit(source)
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
             discarded = index['discarded']
         elif index.get('reconciler') == 'browseplus-codex-output-stop':
             from trustrsi.integrations.flashrsi.browseplus_codex_audit import reconcile_browseplus_codex_audit
 
-            expected, browseplus_tail = reconcile_browseplus_codex_audit(source, spec['budget'])
+            expected, retrieval_tail = reconcile_browseplus_codex_audit(source, spec['budget'])
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Codex audit receipt')
             discarded = index['discarded']
@@ -453,7 +460,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,
-            'browseplus_audit_tail':browseplus_tail,'gdpval_audit_tail':gdpval_tail,
+            'retrieval_audit_tail':retrieval_tail,'gdpval_audit_tail':gdpval_tail,
             'swe_claude_audit_tail':swe_claude_tail,'swe_mini_audit_tail':swe_mini_tail,
             'library_audit_tail':library_tail,
             'bfcl_claude_audit_tail':bfcl_claude_tail,

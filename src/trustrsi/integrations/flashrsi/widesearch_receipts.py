@@ -4,6 +4,7 @@ from collections import defaultdict
 from contextlib import closing
 import json
 from pathlib import Path
+import re
 import sqlite3
 from types import SimpleNamespace
 
@@ -12,7 +13,11 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
+from .runtime.codex_archive import CodexResponseArchive
+from .runtime.codex_audit_tail import CodexAuditTail
+from .runtime.responses import DeepSeekResponsesProvider
 from .runtime.role_relay import role_relay
+from .web_codex_search_replay import TEMP_FILE_INSPECTION, bind_archived_search, observations
 
 
 _CHAT = "https://api.deepseek.com/chat/completions"
@@ -76,8 +81,55 @@ def _verify_frozen_deadline(run, stem, initial, native_task):
     return groups
 
 
+class WideSearchCodexAuditTail(CodexAuditTail):
+    def bind_environment(self, runtime):
+        return bind_archived_search(runtime, self.inputs, observations(self.archive), lambda: self.used)
+
+
+class WideSearchCodexArchive(CodexResponseArchive):
+    @staticmethod
+    def _normalize_command_output(call, output, root, *, request_size=None):
+        output = CodexResponseArchive._normalize_command_output(call, output, root, request_size=request_size)
+        if (call["name"] == "exec_command"
+                and json.loads(call["arguments"])["cmd"] == TEMP_FILE_INSPECTION):
+            return re.sub(r"(?m)^/tmp/checkout-[a-z0-9_]{8}/(?=(?:config\.toml|python_core/))",
+                          "/tmp/<native checkout>/", output)
+        return output
+
+
+def _verify_codex_frozen_stop(run, role, initial, task, cap):
+    invocation = role + "-000001"
+    folder = run / "invocations" / invocation
+    inputs, process, result = (_read(folder / filename) for filename in ("input.json", "process.json", "result.json"))
+    count = process["inference_calls"]
+    call_id = f"{invocation}-{count:04d}"
+    if (inputs["snapshot_id"] != initial or inputs["original_prompt"] != task.question
+            or signature(inputs) != result["input_sha256"] or result["document"]["status"] != "error"
+            or process["returncode"] or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]):
+        raise ValueError("WideSearch Codex did not stop at its recorded frozen trajectory")
+
+    archive = WideSearchCodexArchive(run, invocation, cap, rejected_call=call_id, rejection="max_output_tokens")
+    calls = defaultdict(list)
+    for name, *_ in settled(run, "responses", DeepSeekResponsesProvider.endpoint, witnessed_rejection=call_id):
+        calls[name.rsplit("-", 1)[0]].append(name)
+    if len(archive.entries) != count or calls[invocation] != [f"{invocation}-{i:04d}" for i in range(1, count)]:
+        raise ValueError("WideSearch Codex receipts do not reach the exact output-limit boundary")
+    discarded = {"provider": "provider-responses", "call_id": call_id, "state": "invalid_response"}
+    return calls, discarded, WideSearchCodexAuditTail(role, inputs, archive, run)
+
+
 def reconcile_widesearch_audit(run):
     """Reproduce complete arms using their independent official judge replies."""
+    index, _ = _reconcile_widesearch_audit(run)
+    return index
+
+
+def reconcile_widesearch_codex_audit(run, budget):
+    """Regrade the completed arms and return the native frozen Codex continuation."""
+    return _reconcile_widesearch_audit(run, codex_budget=budget)
+
+
+def _reconcile_widesearch_audit(run, *, codex_budget=None):
     from flashrsi.benchmarks.widesearch import REVISION, _scores
     from flashrsi.integrations._widesearch_grade import evaluate
 
@@ -87,11 +139,16 @@ def reconcile_widesearch_audit(run):
     trust = run / "trust"
     env, = manifest["environments"]
     pair = (manifest["algorithm"]["name"], manifest["harness"])
+    codex = pair == ("darwinx", "codex")
+    budget = manifest["budget"]
     if (manifest["source"]["name"] != "widesearch" or audit["benchmark"]["name"] != "widesearch"
-            or pair not in {("evoprompt", "pi"), ("opro", "hermes")}
+            or pair not in {("evoprompt", "pi"), ("opro", "hermes"), ("darwinx", "codex")}
             or manifest["model"] != "deepseek-flash" or manifest["runs_formal_eval"] is not False
             or manifest.get("resume_from") or _read(run / "status.json")["status"] != "failed"
-            or env["name"] != "web-research-native"):
+            or env["name"] != "web-research-native"
+            or codex != (codex_budget is not None)
+            or (codex and (manifest["scope"] != "development_only" or manifest["formal_data_used"] is not False
+                or budget["per_call_output"] != 16384 or codex_budget != {**budget, "per_call_output": 32768}))):
         raise ValueError("Expected an interrupted native WideSearch development audit")
     name = audit["name"]
     benchmark = create_benchmark(audit["benchmark"])
@@ -105,7 +162,13 @@ def reconcile_widesearch_audit(run):
     snapshots = _read(trust / "selection.json")["snapshots"]
     roles = [("initial", 1), ("initial", 2)]
     rejection = {}
-    if pair == ("opro", "hermes"):
+    tail = None
+    if codex:
+        calls, discarded, tail = _verify_codex_frozen_stop(run, name + "-frozen", snapshots["initial"]["id"],
+                                                          task, budget["per_call_output"])
+        rejection = {"discarded": discarded}
+        roles.extend((("selected", 1), ("selected", 2)))
+    elif pair == ("opro", "hermes"):
         calls = _verify_frozen_deadline(run, name + "-frozen", snapshots["initial"]["id"], task)
         roles.extend((("selected", 1), ("selected", 2)))
     else:
@@ -158,6 +221,8 @@ def reconcile_widesearch_audit(run):
         entries.append({"role": role, "repetition": rep, "snapshot_id": snapshot,
                         "evidence": archive.name, "sha256": digest(archive), "reused": False,
                         "witnesses": [{"file": str(f.relative_to(run)), "sha256": digest(f)} for f in paths]})
-    return {"schema": "trustrsi.reconciled-executions.v1", "reconciler": "widesearch-output-stop",
-            "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,
-            "audits": {name: {"task_ids": [task.task_id], "executions": entries}}, **rejection}
+    index = {"schema": "trustrsi.reconciled-executions.v1",
+             "reconciler": "widesearch-codex-output-stop" if codex else "widesearch-output-stop",
+             "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,
+             "audits": {name: {"task_ids": [task.task_id], "executions": entries}}, **rejection}
+    return index, tail

@@ -14,6 +14,7 @@ from trustrsi.protocols.frozen import execution_plan
 from .browseplus import SEARCH_LIMIT, load_judge
 from .browseplus_receipts import _CHAT, _invocation, _read
 from .runtime.codex_archive import CodexResponseArchive
+from .runtime.codex_audit_tail import CodexAuditTail
 from .runtime.responses import DeepSeekResponsesProvider, validate_response
 
 
@@ -39,43 +40,11 @@ class _BrowsePlusResponseArchive(CodexResponseArchive):
         return result
 
 
-class BrowsePlusCodexAuditTail:
-    def __init__(self, role, inputs, archive, original):
-        self.role, self.inputs, self.archive = role, inputs, archive
-        self.invocation = archive.invocation
-        self.interrupted = f"{self.invocation}-{len(archive.entries):04d}"
-        self.source = original
-
-    @property
-    def used(self):
-        return self.archive.position == len(self.archive.entries)
-
-    @property
-    def replayed(self):
-        return self.archive.witnesses[:-1]
-
-    def prepare_bundle(self, bundle):
-        self.archive.pin_clock(bundle)
-
-    def bind(self, output, payload, invoke):
-        config = payload["config"]
-        old = self.inputs["config"]
-        if (
-            output.name != self.invocation
-            or Path(config["source_dir"]).resolve() != (output.parents[1] / "seed").resolve()
-            or {**payload, "config": {**config, "source_dir": old["source_dir"]}} != self.inputs
-        ):
-            raise ValueError("The BrowseComp-Plus task or selected Codex snapshot changed")
-        return self.archive.bind_transport(
-            output, invoke, source=self.source, resume_request=self._finish_from_retrieved,
-        )
-
-    @staticmethod
-    def _finish_from_retrieved(body):
-        instruction = "Use the evidence already retrieved. Return only the concise answer in the requested format."
-        return {**body, "tool_choice": "none", "input": [*body["input"], {
-            "type": "message", "role": "user", "content": [{"type": "input_text", "text": instruction}],
-        }]}
+def _finish_from_retrieved(body):
+    instruction = "Use the evidence already retrieved. Return only the concise answer in the requested format."
+    return {**body, "tool_choice": "none", "input": [*body["input"], {
+        "type": "message", "role": "user", "content": [{"type": "input_text", "text": instruction}],
+    }]}
 
 
 def _stem(name, role, repeat):
@@ -338,4 +307,4 @@ def reconcile_browseplus_codex_audit(directory, budget):
         "audits": {name: {"task_ids": [task.task_id], "executions": entries}} if entries else {},
         "discarded": {"provider": "provider-responses", "call_id": call, "state": "invalid_response"},
         "interruption": {"input_sha256": digest(stopped[0]), "settled_requests": count - 1},
-    }, BrowsePlusCodexAuditTail(role, inputs, archive, str(run))
+    }, CodexAuditTail(role, inputs, archive, run, resume_request=_finish_from_retrieved)
