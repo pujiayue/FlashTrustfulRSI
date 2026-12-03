@@ -1,6 +1,7 @@
 """Check parallel dispatch without opening any model or task connections."""
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Lock
@@ -8,7 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts.pjy_frozen_queue import Runner, account_readiness, already_started, read, schedule, take_ready, wait_for_account
+from scripts.pjy_frozen_queue import (
+    Runner, account_readiness, already_started, benchmark_pythonpaths, read, schedule, take_ready, wait_for_account,
+)
 from trustrsi.provider import write_json
 
 
@@ -117,6 +120,36 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             self.assertEqual(row["preflight_exit"], 0)
             self.assertFalse(row["executed"])
             self.assertFalse(already_started(workspace, {("opro", "codex", "one")}))
+
+    def test_benchmark_runtime_dependencies_are_shared_by_its_checks_and_dispatch(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve()
+            root = workspace / "current"
+            root.mkdir()
+            dependencies = workspace / "office-plugins"
+            dependencies.mkdir()
+            paths = benchmark_pythonpaths([f"office={dependencies}"], ["office", "math"])
+            jobs = [{**job(name, source), "config": "recipe.json", "image": "image", "python": "python"}
+                    for name, source in (("a", "office"), ("b", "math"))]
+            environment = {"PYTHONPATH": "original"}
+            runner = Runner(root, workspace, workspace / "old", Event(), "test-key", environment, pythonpaths=paths)
+            with (patch("scripts.pjy_frozen_queue.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run,
+                  patch("scripts.pjy_frozen_queue.provider_limits", return_value=None)):
+                self.assertTrue(runner.dispatch(jobs[0])["executed"])
+                self.assertTrue(runner.dispatch(jobs[1])["executed"])
+            attached = {"PYTHONPATH": f"original{os.pathsep}{dependencies}"}
+            self.assertEqual([call.kwargs["env"] for call in run.call_args_list], [
+                attached, {**attached, "DEEPSEEK_API_KEY": "test-key"},
+                environment, {**environment, "DEEPSEEK_API_KEY": "test-key"},
+            ])
+            self.assertEqual(environment, {"PYTHONPATH": "original"})
+
+    def test_invalid_benchmark_dependency_bindings_fail_before_dispatch(self):
+        with TemporaryDirectory() as temp:
+            valid = f"office={temp}"
+            for paths in (["office"], ["office=relative"], [f"unused={temp}"], [valid, valid]):
+                with self.subTest(paths=paths), self.assertRaises(ValueError):
+                    benchmark_pythonpaths(paths, ["office"])
 
     def test_parallel_dispatch_keeps_benchmarks_separate_and_continues_past_one_ambiguous_job(self):
         jobs = [job("a", "one"), job("b", "one"), job("c", "two"), job("d", "three")]

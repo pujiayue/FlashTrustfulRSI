@@ -109,6 +109,20 @@ def take_ready(queue, active_domains):
     return None
 
 
+def benchmark_pythonpaths(entries, benchmarks):
+    paths = defaultdict(list)
+    for entry in entries:
+        benchmark, _, directory = entry.partition("=")
+        path = Path(directory)
+        if benchmark not in benchmarks or not path.is_absolute() or os.pathsep in directory or not path.is_dir():
+            raise ValueError("Benchmark Python paths require a selected benchmark and an existing absolute directory")
+        resolved = str(path.resolve())
+        if os.pathsep in resolved or resolved in paths[benchmark]:
+            raise ValueError("Benchmark Python paths must resolve to distinct directories")
+        paths[benchmark].append(resolved)
+    return {benchmark: tuple(values) for benchmark, values in paths.items()}
+
+
 def capacity_available(root):
     if disk_usage(root).free < 60 * 1024**3:
         return False
@@ -187,6 +201,7 @@ class Runner:
     environment: dict
     reserved_receipts: tuple[Path, ...] = ()
     preflight_only: bool = False
+    pythonpaths: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def blocked(self):
         return self.stop.is_set() or (self.root / "STOP").exists()
@@ -217,13 +232,16 @@ class Runner:
             return {**row, "status": "already_recorded", "finished_at": now()}
         command = [job["python"], "-m", "trustrsi", "run", "--config", job["config"], "--output-dir",
                    str(self.root), "--job-id", name, "--image", job["image"]]
+        env = self.environment.copy()
+        if additional := self.pythonpaths.get(job["source_benchmark"]):
+            env["PYTHONPATH"] = os.pathsep.join(filter(None, (env.get("PYTHONPATH"), *additional)))
         with (self.root / f"{name}.preflight.log").open("xb") as log:
-            preflight = subprocess.run([*command, "--check-only"], env=self.environment,
+            preflight = subprocess.run([*command, "--check-only"], env=env,
                                        stdout=log, stderr=subprocess.STDOUT, check=False)
         row["preflight_exit"] = preflight.returncode
         if preflight.returncode == 0 and not self.preflight_only and self.claim(job, receipt, row):
             with (self.root / f"{name}.log").open("xb") as log:
-                live = subprocess.run(command, env={**self.environment, "DEEPSEEK_API_KEY": self.key},
+                live = subprocess.run(command, env={**env, "DEEPSEEK_API_KEY": self.key},
                                       stdout=log, stderr=subprocess.STDOUT, check=False)
             row["exit_code"] = live.returncode
             if blocker := provider_limits(self.root / "runs" / name):
@@ -279,6 +297,8 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--benchmarks", nargs="+", required=True)
     parser.add_argument("--parallel", type=int, choices=(1, 2, 3, 4), default=3)
+    parser.add_argument("--benchmark-pythonpath", action="append", default=[], metavar="BENCHMARK=DIRECTORY",
+                        help="Append an optional dependency directory for one benchmark's preflight and run")
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
     parser.add_argument("--limit", type=int, help="Maximum online starts, or maximum checks in preflight-only mode")
@@ -295,6 +315,10 @@ def main():
     if args.wait_for_balance_minutes and (args.verify_only or args.preflight_only):
         parser.error("Offline modes do not check account readiness")
     previous, root = args.previous.resolve(), args.root.resolve()
+    try:
+        pythonpaths = benchmark_pythonpaths(args.benchmark_pythonpath, args.benchmarks)
+    except ValueError as error:
+        parser.error(str(error))
     reserved = tuple(path.resolve() for path in args.reserve_for_receipt)
     if (len(reserved) != len(set(reserved)) or len(reserved) >= args.parallel
             or any(path.parent.parent != previous.parent or not path.name.endswith(".receipt.json")
@@ -304,6 +328,7 @@ def main():
     if args.verify_only:
         print(json.dumps({"model_calls": 0, "eligible": len(rows), "already_started": len(claimed),
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
+                          "benchmark_pythonpaths": pythonpaths,
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
         return
     if not args.preflight_only and not (previous / "lane-terminal.json").is_file():
@@ -330,10 +355,11 @@ def main():
     write_json(root / "batch.json", {"scope": "development_only", "formal": False, "jobs": jobs,
                "scheduler": {"parallel": args.parallel, "reserved_receipts": [str(path) for path in reserved],
                              "previous_batch_sha256": digest(previous / "batch.json"),
+                             "benchmark_pythonpaths": pythonpaths,
                              "preflight_only": args.preflight_only,
                              "distinct_benchmarks": True, "written_at": now()}})
     env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}
-    runner = Runner(root, previous.parent, previous, Event(), key, env, reserved, args.preflight_only)
+    runner = Runner(root, previous.parent, previous, Event(), key, env, reserved, args.preflight_only, pythonpaths)
     if not args.preflight_only:
         readiness = wait_for_account(runner, args.wait_for_balance_minutes * 60)
         if readiness != "available":
