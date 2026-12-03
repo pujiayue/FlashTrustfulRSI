@@ -12,6 +12,8 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
 from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL, native_inference_payload
 
+from .tau2 import recorded_turn_usage
+
 _CHAT = "https://api.deepseek.com/chat/completions"
 _ENVIRONMENTS = {"tau2": "tau2-retail", "tau3_banking": "tau3-banking"}
 
@@ -301,7 +303,7 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
         row["status"] == "finished"
         and turns
         and len(turns) == len(invocations) + len(reused_targets)
-        and all(turn == doc
+        and all(_same_replayed_turn(turn, doc)
                 for turn, doc in zip(turns[:len(reused_targets)], reused_targets, strict=True)),
         "Incomplete or changed saved snapshot arm",
     )
@@ -346,6 +348,10 @@ def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environme
             for path in witness_paths
         ],
     }
+
+
+def _same_replayed_turn(turn, document):
+    return turn == document or turn == {**document, 'usage': recorded_turn_usage(document['usage'])}
 
 
 def _same_snapshot_turn(turn, document, snapshot):

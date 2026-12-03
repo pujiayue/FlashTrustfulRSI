@@ -57,6 +57,19 @@ def _scenario_key(row):
     return sha256(json.dumps(row['user_scenario'], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def recorded_turn_usage(usage):
+    """Keep integer model-call counts separate from native receipt sequences."""
+    count = usage.get('model_calls')
+    if type(count) is not int:
+        return usage
+    if count < 0:
+        raise ValueError('Native target reported a negative model call count')
+    if 'model_call_count' in usage and usage['model_call_count'] != count:
+        raise ValueError('Native target reported conflicting model call counts')
+    fields = {key: value for key, value in usage.items() if key != 'model_calls'}
+    return {**fields, 'model_call_count': count}
+
+
 class TauTextTurn(ToolOverlay):
     """Route a simulator turn through its text protocol and no local tool endpoint."""
 
@@ -135,14 +148,9 @@ class TauTextEnvironment:
             result = await run_with_tools(agent, prompt, self.turn_type())
         else:
             result = await agent.run(prompt)
-        count = result.usage.get('model_calls')
-        if type(count) is not int:
-            return result
-        if count < 0:
-            raise ValueError('Native target reported a negative model call count')
-        # FlashRSI's τ recorder treats model_calls as a sequence of receipts.
-        usage = {key: value for key, value in result.usage.items() if key != 'model_calls'}
-        return replace(result, usage={**usage, 'model_call_count': count})
+        original_usage = result.usage
+        usage = recorded_turn_usage(original_usage)
+        return result if usage is original_usage else replace(result, usage=usage)
 
     async def run(self, agent, task, *, host_judge, host_simulator):
         from flashrsi.core import Trajectory

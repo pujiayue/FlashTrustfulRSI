@@ -12,7 +12,7 @@ from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.integrations.flashrsi.tau2 import TauRetailEnvironment
 from trustrsi.integrations.flashrsi.tau_bank_tail import BankingRejectedToolTail
-from trustrsi.integrations.flashrsi.tau_receipts import _messages_turn_receipts, snapshot_turn
+from trustrsi.integrations.flashrsi.tau_receipts import _messages_turn_receipts, _same_replayed_turn, snapshot_turn
 
 
 @dataclass
@@ -62,6 +62,14 @@ class TauRoleUsageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BankingSimulatorReplayTests(unittest.TestCase):
+    def test_replayed_turn_allows_only_the_native_integer_count_encoding(self):
+        original = {'output': 'Proceed.', 'usage': {'model_calls': 2, 'input_tokens': 150}}
+        archived = {'output': 'Proceed.', 'usage': {'model_call_count': 2, 'input_tokens': 150}}
+        self.assertTrue(_same_replayed_turn(archived, original))
+        self.assertFalse(_same_replayed_turn({**archived, 'output': 'Different answer.'}, original))
+        self.assertFalse(_same_replayed_turn({**archived, 'usage': {'model_call_count': 3, 'input_tokens': 150}}, original))
+        self.assertFalse(_same_replayed_turn({**archived, 'usage': {'model_call_count': 2, 'input_tokens': 151}}, original))
+
     def test_only_the_recorded_local_sdk_token_check_can_explain_a_gap(self):
         with TemporaryDirectory() as temp:
             run = Path(temp)
