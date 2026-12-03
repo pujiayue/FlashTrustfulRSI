@@ -1,5 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2200 八个基准的首验环境复核
+
+这次用队列当前版本逐项复验首批以外的 **187** 份普通开发配方。DeepSWE 和 SWE-bench Pro 的 108 份配方最初缺 Harbor，绑定项目已有依赖后全部通过。Terminal-Bench、EvoAgentBench GDPval 和软件修复子集的另外 79 份也已通过。首批的 47 份沿用 v2190 已封存证据。
+
+去重后，绑定真实冻结配方、镜像和开发分片的 **234** 个待首验组合全部通过环境预检。其余 182 个待首验组合中，91 个仍缺 HarveyLab 裁判，91 个仍缺 HLE 官方开发划分。234 份预检证据含配方、逐题划分、运行日志和对应回执的校验值，见 147 的 `pjy-all-ready-runtime-v2200.json` 和 `report-pjy-progress-v2072/public/pjy-runtime-readiness-v2200.json`。
+
+当前在线等待队列仍为 `pjy-account-gated-ordinary-v2190`。工作簿八个 Benchmark 页新增逐组合预检备注，所有 234 行继续记为待在线首验。预检模型调用为零，真实通过数仍为 **2,518**。
+
 ## v2190 首批队列运行环境与第五组续跑
 
 用原等待队列的启动环境实际预检，JobBench 缺 Harbor，WideSearch 缺原生评分依赖，τ³ Banking 缺 `tau2`。队列现在可用 `--benchmark-pythonpath 基准=绝对目录` 按基准绑定依赖。预检和在线试跑同一份开发配方时读取同一套依赖。147 复用已有项目依赖和原冻结配方。
