@@ -48,6 +48,11 @@ class BFCLReceiptTests(unittest.TestCase):
         self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 1)
         tool["function"]["arguments"] = json.dumps({"command": scoped.replace("bfcl_call", "bfcl_current", 1)})
         self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 0)
+        described = "cd /workspace/environment && python tool.py --describe bfcl_call; " + relative
+        tool["function"]["arguments"] = json.dumps({"command": described})
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 1)
+        tool["function"]["arguments"] = json.dumps({"command": described.replace("--describe", "--list")})
+        self.assertEqual(_redacted_schema_rejections(tool, "Error: tool execution failed", shell="bash"), 0)
 
     @unittest.skipUnless(importlib.util.find_spec('flashrsi'), 'Native FlashRSI is required')
     def test_verified_argument_quote_requires_the_original_tool_and_value(self):

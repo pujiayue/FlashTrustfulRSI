@@ -194,6 +194,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_receipts import BFCLFirstEpisodePrefix
 
         return BFCLFirstEpisodePrefix(binding, recipe, image, upstream)
+    if binding.get("bfcl_rrsi_source_limit") is True:
+        from .bfcl_source_limit import BFCLRrsiSourceLimitPrefix
+
+        return BFCLRrsiSourceLimitPrefix(binding, recipe, image, upstream)
     if binding.get("bfcl_digest_prefix") is True:
         from .bfcl_digest import BFCLDigestPrefix
 

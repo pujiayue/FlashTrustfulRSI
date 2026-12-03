@@ -75,6 +75,10 @@ def _redacted_schema_rejections(tool, response, *, shell="exec"):
         path = "tool.py"
     else:
         path = "/workspace/environment/tool.py"
+    paths = (path, "/workspace/environment/tool.py")
+    if (shell == "bash" and len(tokens) == 9 and tokens[0] == "python"
+            and tokens[1] in paths and tokens[2:5] == ["--describe", "bfcl_call", ";"]):
+        tokens = tokens[5:]
     short_circuit = shell == "bash" and tokens[4:5] == ["&&"] and len(tokens) == 9
     if len(tokens) == 4:
         calls = (tokens,)
@@ -85,7 +89,7 @@ def _redacted_schema_rejections(tool, response, *, shell="exec"):
     else:
         return 0
     for call in calls:
-        if call[0] != "python" or call[1] not in (path, "/workspace/environment/tool.py") or call[2] != "bfcl_call":
+        if (call[0], call[2]) != ("python", "bfcl_call") or call[1] not in paths:
             return 0
         args = json.loads(call[3])
         if not isinstance(args, dict):
@@ -193,6 +197,21 @@ def _verify_codex_tool_rejections(errors, calls):
         _require(sum(_observed_tool_rejections(output) for output in outputs) == len(error_rows)
                  and all(row["error_type"] == "ValueError" for row in error_rows),
                  "Unverified BFCL tool error in the Codex receipt")
+
+
+def closed_trajectory(task, inputs, document, archive):
+    """Restore the ordinary native trajectory after grading a sealed simulator."""
+    from flashrsi.core.agent import _config_record
+
+    return native_adapter.records.decode(
+        {**{key: value for key, value in document.items() if key not in ("task", "messages")},
+         "messages": (
+             {"type": "RunConfig", "config": _config_record(inputs["config"]),
+              "snapshot_id": archive["event"]["snapshot_id"]},
+             *document["messages"], *archive["tools"], archive["event"],
+         )},
+        task=task,
+    )
 
 
 class BFCLFirstEpisodePrefix:
@@ -305,29 +324,7 @@ class BFCLFirstEpisodePrefix:
         validate_rejections = _verify_codex_tool_rejections if codex else _verify_rejected_tools
         validate_rejections(proc["wire_errors"], target_calls)
         replay_simulator(benchmark, self.task, environment, archive, inputs, archived_without_hints=codex)
-        from flashrsi.core.agent import _config_record
-
-        configuration = {
-            "type": "RunConfig",
-            "config": _config_record(inputs["config"]),
-            "snapshot_id": checkpoint,
-        }
-        self.trajectory = native_adapter.records.decode(
-            {
-                **{
-                    key: value
-                    for key, value in document.items()
-                    if key not in ("task", "messages")
-                },
-                "messages": (
-                    configuration,
-                    *document["messages"],
-                    *archive["tools"],
-                    archive["event"],
-                ),
-            },
-            task=self.task,
-        )
+        self.trajectory = closed_trajectory(self.task, inputs, document, archive)
         self.snapshot_id = checkpoint
         self.used = False
         self.proof = {
