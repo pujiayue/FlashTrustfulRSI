@@ -538,26 +538,16 @@ class _PrefacedBankingFinding(ModularFindingFinalAnswer):
         return ModularFindingFinalAnswer.revision(suffix, prompt, reason)
 
 
-class _BankingContrastArchive(BankingSourcePrefix):
-    """Verify complete scored contrasts and preserve the previous simulator lineage."""
-
-    def __init__(self, source, old, image, upstream):
+class _CompletedBankingContrasts(BankingSourcePrefix):
+    def __init__(self, source, old, *, contrast_count, prior=None):
         self.source = source
-        self.verified_parent = parent = old["invocation_prefix"]
-        _require(parent.get("banking_first_balance_tail") is True,
-                 "Expected Banking contrasts with their witnessed first episode continuation")
-        original = _read(Path(parent["directory"]) / "manifest.json")
-        fields = ("algorithm", "harness", "worker", "target", "source", "audits", "data_sha256",
-                  "environments", "budget", "audit_schedule", "evaluators")
-        _require(all(original.get(key) == old.get(key) for key in fields),
-                 "The Banking continuation changed the original development configuration")
-        self.prior = BankingSourcePrefix(parent, original, image, upstream, ancestors={source})
+        self.prior = prior
         self.target_route = ("chat", _CHAT)
         self.episodes, self.used = deque(), []
         self.unindexed = self.tail = None
         receipts = sorted((source / "environment-tau3-banking").glob("*.json"))
-        _require([p.name for p in receipts] == [f"{i:06d}.json" for i in range(1, 5)],
-                 "Expected the four sealed Banking contrasts")
+        _require([p.name for p in receipts] == [f"{i:06d}.json" for i in range(1, contrast_count + 1)],
+                 "Expected the sealed Banking contrasts")
         self.proof = self._recover_episodes(old, receipts, None, None, all_completed=receipts)
         self.auxiliary = tuple(row for role in ("simulator", "judge") for row in settled(source, role, _CHAT))
         self.counts = Counter(name.rsplit("-", 1)[0] for name, *_ in settled(source, "chat", _CHAT)
@@ -567,6 +557,56 @@ class _BankingContrastArchive(BankingSourcePrefix):
         _require(count == self.counts.pop(folder.name, None) == process["inference_calls"] > 0
                  and process["returncode"] == 0 and not process.get("wire_errors"),
                  "Sealed Banking source invocation has unmatched provider calls")
+
+
+class _BankingContrastArchive(_CompletedBankingContrasts):
+    """Verify complete scored contrasts and preserve the previous simulator lineage."""
+
+    def __init__(self, source, old, image, upstream):
+        self.verified_parent = parent = old["invocation_prefix"]
+        _require(parent.get("banking_first_balance_tail") is True,
+                 "Expected Banking contrasts with their witnessed first episode continuation")
+        original = _read(Path(parent["directory"]) / "manifest.json")
+        fields = ("algorithm", "harness", "worker", "target", "source", "audits", "data_sha256",
+                  "environments", "budget", "audit_schedule", "evaluators")
+        _require(all(original.get(key) == old.get(key) for key in fields),
+                 "The Banking continuation changed the original development configuration")
+        prior = BankingSourcePrefix(parent, original, image, upstream, ancestors={source})
+        super().__init__(source, old, contrast_count=4, prior=prior)
+
+
+class BankingReviewContinuation(InvocationPrefix):
+    """Replay scored contrasts and preserve the reviewer's sealed decision."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        source = Path(binding["directory"]).resolve()
+        old = _read(source / "manifest.json")
+        review = {"invocation": "worker-000003", "rule": "terminal_json_review"}
+        _require(set(binding) == {"directory", "manifest_sha256", "banking_review_continuation", "worker_reply_repair"}
+                 and digest(source / "manifest.json") == binding["manifest_sha256"]
+                 and old["scope"] == "development_only" and old["formal_data_used"] is False
+                 and (old["source"]["name"], old["algorithm"]["name"], old["harness"], old["worker"]["type"])
+                 == ("tau3_banking", "modular_rsi", "openclaw", "miniagent")
+                 and not old.get("invocation_prefix") and binding["worker_reply_repair"] == review,
+                 "Expected the sealed OpenClaw Banking review interruption")
+        self.archive = _CompletedBankingContrasts(source, old, contrast_count=2)
+        self.archive.worker_reply_rule = review["rule"]
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
+        _require(not self.archive.counts and self.original_names == {"worker-000001", "worker-000002", review["invocation"]},
+                 "Some recorded Banking source or worker commands were not accounted")
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def worker_transport(self, provider):
+        return provider
+
+    def verify_history(self, directory):
+        _require(not self.archive.episodes, "Not all sealed Banking contrasts were used")
+        super().verify_history(directory)
+        write_json(directory / "continued-banking-review.json", {
+            "source": str(self.source), "episodes": self.archive.proof, "model_calls_in_replay": 0,
+        })
 
 
 class BankingAnalysisContinuation(InvocationPrefix):

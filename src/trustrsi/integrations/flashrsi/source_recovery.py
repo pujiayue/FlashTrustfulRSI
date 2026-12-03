@@ -238,6 +238,11 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .tau_bank_source import BankingAnalysisContinuation
 
         return BankingAnalysisContinuation(binding, recipe, image, upstream)
+
+    if binding.get("banking_review_continuation") is True:
+        from .tau_bank_source import BankingReviewContinuation
+
+        return BankingReviewContinuation(binding, recipe, image, upstream)
     if binding.get("banking_source_prefix") is True:
         from .tau_bank_source import BankingSourcePrefix
 

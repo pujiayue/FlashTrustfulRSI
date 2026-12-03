@@ -166,7 +166,8 @@ class InvocationPrefix:
             and old["source"]["name"] == "rse-spreadsheetbench-verified"
         )
         archived_environment_analysis = bool(
-            correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target", "prefaced_json_analysis")
+            correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target",
+                                                   "prefaced_json_analysis", "terminal_json_review")
             and getattr(archived_source, "worker_reply_rule", None) == correction["rule"]
         )
         environment_review = archived_environment_analysis and correction["rule"] in ("extra_review_target", "prefaced_json_analysis")
@@ -379,7 +380,7 @@ class InvocationPrefix:
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)
                 or (rule == "modular_analysis_envelope" and not archived_codex_analysis)
                 or (rule == "modular_repeated_empty_analysis" and not archived_mini_analysis)
-                or (rule == "terminal_json_review" and not archived_mini_review)
+                or (rule == "terminal_json_review" and not (archived_mini_review or archived_environment_analysis))
             ):
                 raise ValueError("Only a witnessed terminal stateless worker reply may be corrected")
             from .worker_reply import SealedWorkerReply

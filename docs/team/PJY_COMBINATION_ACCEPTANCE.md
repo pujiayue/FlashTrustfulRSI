@@ -1,5 +1,11 @@
 # PJY 全组合扩展：开发验收记录
 
+## v1904 并行进展和 Banking 恢复
+
+开发验收累计 **2,497/3,367** 个去重组合。v1898 完整工作簿记录 2,496 个通过组合、16,278 条逐题记录和 27,416 行通过的组件检查，比 v1886 增加 35 行。完整版在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1898/workbook/`，v1904 新增 GDPval 子集 × DarwinX × Pi 的真实轨迹位于同级 `report-pjy-progress-v1904/public/`。
+
+τ³ Banking × ModularRSI × OpenClaw 的原运行已完成两组对照，审查器在唯一合法 JSON 前多输出了说明。恢复时复用原生评分与已结算回执，使用既有的末尾 JSON 校验，保留审查的 `accept` 和 `reason`。147 上零调用验证抵达 `tau2-1-simulator-1`，66 条历史回执得到核对。在线续跑已按资源条件排队，尚未计为通过。AIME × ModularRSI × Codex 也已验证 491 条归档请求并排入恢复队列。
+
 ## v1886 并行验收进展
 
 **2,491/3,367** 个去重开发组合通过，其中原生 **2,018/2,730**。328 个待修、460 个待首次验收、5 个运行中、83 个结构性不适用。并行首批约 37 分钟通过六组。新增 GDPval 子集 × DarwinX × OpenClaw，一道冻结留出，五轮原生分为 0、0.8、0.6、0.9、0.85，194 条官方 `deepseek-flash` 成功回执。完整证据在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1886/public/`。同级 `workbook/` 含得分矩阵、16,253 条逐题记录和 44,313 行逐组件检查，组件通过 27,381 行，比 v1872 增加 23 行。
