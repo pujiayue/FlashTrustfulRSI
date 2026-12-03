@@ -6,12 +6,44 @@ from importlib.util import find_spec
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class GDPValSubsetTest(unittest.TestCase):
+    def test_crossover_only_reissues_the_rejected_request_after_replaying_the_prefix(self):
+        from trustrsi.integrations.flashrsi.gdpval_source import GDPValCrossoverPrefix
+
+        prefix = object.__new__(GDPValCrossoverPrefix)
+        prefix.call_id, prefix.retried, prefix.ready = 'clipped', False, ['source episode']
+        original = {'messages': [{'role': 'user', 'content': '[EvoPrompt: crossover] two parents'}],
+                    'max_tokens': 16384}
+        prefix.request = {'stream': False, 'thinking': {'type': 'disabled'}, **original}
+        prefix.worker_ids = frozenset({'earlier'})
+        prefix.worker_replies = {'earlier': (prefix.request, 'saved answer')}
+        paid = Mock(return_value='new answer')
+        worker = prefix.worker_transport(SimpleNamespace(budget=None, invoke=paid))
+        self.assertEqual(worker.invoke('chat', original, 'earlier'), 'saved answer')
+        with self.assertRaisesRegex(ValueError, 'before sending'):
+            worker.invoke('chat', original, 'unrelated')
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            worker.invoke('chat', original, 'clipped')
+        prefix.ready.clear()
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            worker.invoke('chat', {**original, 'max_tokens': 32768}, 'clipped')
+        paid.assert_not_called()
+        self.assertEqual(worker.invoke('chat', original, 'clipped'), 'new answer')
+        protocol, body = paid.call_args.args
+        self.assertEqual((protocol, body['max_tokens'], paid.call_args.kwargs['request_id']),
+                         ('chat', 16384, 'clipped'))
+        self.assertTrue(body['messages'][0]['content'].startswith(original['messages'][0]['content']))
+        self.assertIn('one complete candidate', body['messages'][0]['content'])
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            worker.invoke('chat', original, 'clipped')
+        self.assertEqual(paid.call_count, 1)
+
     def test_frozen_replay_ignores_only_witnessed_process_addresses(self):
         from trustrsi.integrations.flashrsi.gdpval_receipts import _GDPValBudgetTail
 

@@ -34,8 +34,11 @@ class _WordResponseArchive(CodexResponseArchive):
         if call["name"] != "exec_command":
             return output
         command = json.loads(call["arguments"]).get("cmd")
-        if command in ("pip install --quiet python-docx", "python -m pip install --user python-docx"):
+        if command in ("pip install --quiet python-docx", "python -m pip install --user python-docx",
+                       "python3 -m pip install --quiet python-docx reportlab"):
             return normalize_offline_install_error(output)
+        if root and command == "pwd && rg --files -g 'AGENTS.md' -g '!node_modules' -g '!vendor' . || true":
+            output = output.replace(f"\nOutput:\n{root}\n", "\nOutput:\n<native task>\n", 1)
         scratch_listing = _WordResponseArchive._scratch_listing("<native workspace>")
         if root and command in (
             "pwd && ls -la", scratch_listing,
@@ -66,3 +69,12 @@ class GDPValCodexOutputContinuation(CodexSourceOutputContinuation):
                         "Include the document's actual contents and finish without additional tools.",
             }],
         }]}
+
+
+class GDPValSkillOptCodexOutputContinuation(GDPValCodexOutputContinuation):
+    algorithm = "skillopt"
+    binding_name = "gdpval_skillopt_codex_output_limit"
+    initial_output_cap = 16384
+    truncated_call = 8
+    supports_text_retry = False
+    after_output_limit = staticmethod(GDPValCodexOutputContinuation._final_text)

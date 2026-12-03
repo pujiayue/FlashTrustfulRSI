@@ -154,7 +154,7 @@ def reconcile_gdpval_codex_audit(run):
             ))
         role, length = f"{name}-selected", 3
         timeout = _verified_source_retry(run)
-    files, inputs, process, doc = _invocation(run, role, snapshots["selected"]["id"], False)
+    files, inputs, process, doc = _invocation(run / "invocations" / f"{role}-000001", snapshots["selected"]["id"], False)
     invocation = files[0].parent.name
     rejected = f"{invocation}-{length:04d}"
     archive = _WordResponseArchive(run, invocation, cap, rejected_call=rejected, rejection="undeclared_apply_patch")

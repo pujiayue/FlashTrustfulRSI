@@ -39,6 +39,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .gdpval_codex_source import GDPValCodexOutputContinuation
 
         return GDPValCodexOutputContinuation(binding, recipe, image, upstream)
+    if binding.get("gdpval_skillopt_codex_output_limit") is True:
+        from .gdpval_codex_source import GDPValSkillOptCodexOutputContinuation
+
+        return GDPValSkillOptCodexOutputContinuation(binding, recipe, image, upstream)
     if binding.get("spreadsheet_codex_output_limit") is True:
         from .spreadsheet_codex_audit import SpreadsheetCodexSourceContinuation
 
@@ -214,6 +218,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_source_limit import BFCLCodexSourceLimitPrefix
 
         return BFCLCodexSourceLimitPrefix(binding, recipe, image, upstream)
+    if binding.get("gdpval_crossover_prefix") is True:
+        from .gdpval_source import GDPValCrossoverPrefix
+
+        return GDPValCrossoverPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_claude_cap_prefix") is True:
         from .workbench_claude_cap import WorkBenchClaudeCapPrefix
 

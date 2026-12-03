@@ -25,8 +25,7 @@ def _read(path):
     return json.loads(path.read_bytes())
 
 
-def _invocation(root, stem, snapshot, miniagent):
-    folder = root / "invocations" / f"{stem}-000001"
+def _invocation(folder, snapshot, miniagent):
     files = tuple(folder / name for name in ("input.json", "process.json", "result.json"))
     inputs, proc, record = map(_read, files)
     doc = record["document"]
@@ -138,7 +137,15 @@ def verified_word_execution(run, stem, role, repetition, snapshot, *, task, envi
                             actor_count, miniagent=False):
     archive = run / "trust" / f"{stem}.json"
     (row,) = _read(archive)
-    files, _, process, native = _invocation(run, stem, snapshot, miniagent)
+    folder = run / "invocations" / f"{stem}-000001"
+    files = verify_word_record(folder, row, task, snapshot, environment, judges, actor_count, miniagent)
+    return {"role": role, "repetition": repetition, "snapshot_id": snapshot,
+            "evidence": archive.name, "sha256": digest(archive), "reused": False,
+            "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in files]}
+
+
+def verify_word_record(folder, row, task, snapshot, environment, judges, actor_count, miniagent=False):
+    files, _, process, native = _invocation(folder, snapshot, miniagent)
     attribution, *messages, event = row["messages"]
     path = Path(event["artifact"]).resolve()
     if not path.is_relative_to(environment.root) or digest(path) != event["artifact_sha256"]:
@@ -156,9 +163,7 @@ def verified_word_execution(run, stem, role, repetition, snapshot, *, task, envi
         or rubric_score(grade["choices"][0]["message"]["content"]) != event["rubric_score"]
     ):
         raise ValueError("GDPVal saved audit differs from the native execution or independent rubric")
-    return {"role": role, "repetition": repetition, "snapshot_id": snapshot,
-            "evidence": archive.name, "sha256": digest(archive), "reused": False,
-            "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in (*files, path)]}
+    return (*files, path)
 
 
 def reconcile_gdpval_audit(run):
@@ -217,7 +222,7 @@ def reconcile_gdpval_audit(run):
             run, completed_stem, completed_role, rep, snapshot_id, task=task, environment=env, judges=judges,
             actor_count=actor_count, miniagent=miniagent,
         ))
-    files, _, process, interrupted = _invocation(run, stem, snapshot, miniagent)
+    files, _, process, interrupted = _invocation(run / "invocations" / f"{stem}-000001", snapshot, miniagent)
     count = process["inference_calls"] - 1
     if miniagent:
         if "'message': 'BudgetExceeded'" not in interrupted["stop_reason"] or count < 1 or len(judges) != 2:
