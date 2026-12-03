@@ -30,6 +30,8 @@ class BFCLReceiptTests(unittest.TestCase):
         relative = command.replace("/workspace/environment/tool.py", "environment/tool.py")
         for shell, count in (
             (command, 1), ("cd /workspace && " + relative, 1),
+            ("cd /workspace && " + command, 1),
+            ("cd /workspace && " + command.replace("/workspace/environment", "/other"), 0),
             (command + "; " + command, 2), (command + "; echo ---; " + command, 2),
             (command + "; echo ignored; " + command, 0), (command + " && " + command, 0),
         ):

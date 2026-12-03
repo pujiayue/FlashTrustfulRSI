@@ -75,7 +75,6 @@ def _redacted_schema_rejections(tool, response, *, shell="exec"):
         path = "tool.py"
     else:
         path = "/workspace/environment/tool.py"
-    command = ["python", path, "bfcl_call"]
     short_circuit = shell == "bash" and tokens[4:5] == ["&&"] and len(tokens) == 9
     if len(tokens) == 4:
         calls = (tokens,)
@@ -86,7 +85,7 @@ def _redacted_schema_rejections(tool, response, *, shell="exec"):
     else:
         return 0
     for call in calls:
-        if call[:3] != command:
+        if call[0] != "python" or call[1] not in (path, "/workspace/environment/tool.py") or call[2] != "bfcl_call":
             return 0
         args = json.loads(call[3])
         if not isinstance(args, dict):
