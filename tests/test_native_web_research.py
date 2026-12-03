@@ -12,10 +12,25 @@ from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
 from trustrsi.integrations.flashrsi.web_research_codex_source import _public_operations
+from trustrsi.integrations.flashrsi.web_research_completion import _openclaw_public_operations
 from trustrsi.integrations.flashrsi.web_research_receipts import _same_judge_usage
 
 
 class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
+    def test_openclaw_replay_accepts_two_sealed_public_calls_only(self):
+        bridge = "python environment/tool.py public_search"
+        command = f"cd /workspace && {bridge} '{{\"query\":\"first\"}}' && {bridge} '{{\"query\":\"next\"}}'"
+        tool = {"id": "read", "function": {"name": "exec", "arguments": json.dumps({"command": command})}}
+        response = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [tool]}}]}
+        original = [("call", {}, response)]
+        evidence = {"role": "tool", "tool_call_id": "read",
+                    "content": '{"matches":[{"url":"https://example.org"}]}\n{"matches":[]}'}
+        self.assertEqual([r["arguments"]["query"] for r in _openclaw_public_operations(original, {"messages": [evidence]})],
+                         ["first", "next"])
+        tool["function"]["arguments"] = json.dumps({"command": command.replace("/workspace", "/tmp", 1)})
+        with self.assertRaisesRegex(ValueError, "task workspace"):
+            _openclaw_public_operations(original, {"messages": [evidence]})
+
     async def test_failed_target_preserves_complete_tool_observations(self):
         task = SimpleNamespace(task_id="museum", env="browsecomp", question="When did it open?",
                                metadata={"task_checksum": "fixed-task"})

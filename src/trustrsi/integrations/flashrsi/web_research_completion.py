@@ -3,6 +3,7 @@
 from dataclasses import replace
 import json
 from pathlib import Path
+import shlex
 from threading import Lock
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
 from trustrsi.provider import write_json
 
+from .deepsearch_audit import PublicChatAuditTail
 from .runtime.public_search import PublicSearchTools
 from .web_research import archived_public_tools
 
@@ -172,3 +174,114 @@ class WebResearchCompletionPrefix:
             "request_sha256": {row[0]: row[4] for row in self.turns},
             "retried_request": self.failed_id, "answer_instruction": _FINISH,
         })
+
+
+def _openclaw_public_operations(replies, terminal):
+    """Read only the public bridge calls and their recorded shell results."""
+    operations, visited = [], set()
+    bridge = ["python", "environment/tool.py"]
+    for row, following in zip(replies, [r[1] for r in replies[1:]] + [terminal], strict=True):
+        choice, = row[2]["choices"]
+        call, = choice["message"]["tool_calls"]
+        args = json.loads(call["function"]["arguments"])
+        _require(choice["finish_reason"] == "tool_calls" and call["function"]["name"] == "exec"
+                 and set(args) == {"command"}, "Expected the archived task-local retrieval tool")
+        lexer = shlex.shlex(args["command"], posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        words = list(lexer)
+        _require(words[:3] == ["cd", "/workspace", "&&"], "The archived retrieval must stay in the task workspace")
+        words = words[3:]
+        if words in (
+            [*bridge, "--list"],
+            [*bridge, "--describe", "public_search", "&&", *bridge, "--describe", "read_result"],
+        ):
+            continue
+        # The two bounded stdout views retained the entire JSON line.
+        if words[4:] in (["2", ">&", "1", "|", "head", "-50"], ["2", ">&", "1", "|", "head", "-30"]):
+            words = words[:4]
+        commands = [words[:4], words[5:]] if len(words) == 9 and words[4] == "&&" else [words]
+        result, = [m["content"] for m in following["messages"]
+                   if m.get("role") == "tool" and m.get("tool_call_id") == call["id"]]
+        records = [json.loads(text) for text in result.strip().splitlines()]
+        for command, outcome in zip(commands, records, strict=True):
+            _require(len(command) == 4 and command[:2] == bridge and isinstance(outcome, dict)
+                     and command[2] in PublicSearchTools.schemas, "Unrecognized archived public task command")
+            name, arguments = command[2], json.loads(command[3])
+            if name == "public_search":
+                _require(set(arguments) == {"query"} and isinstance(arguments["query"], str)
+                         and isinstance(outcome.get("matches"), list), "Invalid archived search outcome")
+                visited.update(hit["url"] for hit in outcome["matches"])
+            else:
+                _require(set(arguments) == {"url"} and isinstance(arguments["url"], str)
+                         and (arguments["url"] in visited or outcome == {"error": "ValueError"}),
+                         "Archived read is not bound to the public search results")
+            operations.append({"tool": name, "arguments": arguments, "result": outcome})
+    _require(bool(visited), "Missing a successful original public search")
+    return operations
+
+
+class OpenClawBrowseCompCompletion:
+    """Continue the first MetaHarness source answer from the observed public results."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.source = run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        state = _read(run / "status.json")
+        _require(
+            set(binding) == {"directory", "manifest_sha256", "openclaw_browsecomp_source_answer"}
+            and digest(manifest) == binding["manifest_sha256"] and old["image"] == image
+            and old["upstream_commit"] == upstream and old["model"] == "deepseek-flash"
+            and old["scope"] == "development_only" and not old["formal_data_used"] and not old["runs_formal_eval"]
+            and (old["algorithm"]["name"], old["harness"], old["source"]["name"]) == ("meta_harness", "openclaw", "browsecomp")
+            and not any(old.get(k) for k in ("invocation_prefix", "resume_from", "first_source_call", "frozen"))
+            and state["status"] == "failed" and not (run / "trust/selection.json").exists()
+            and all(old.get(k) == v for k, v in recipe.items() if k != "invocation_prefix"),
+            "Expected the original MetaHarness BrowseComp development interruption",
+        )
+        folder = run / "invocations" / _INVOCATION
+        inputs, process, saved = (_read(folder / name) for name in ("input.json", "process.json", "result.json"))
+        self.stopped = f"{_INVOCATION}-0011"
+        _require(
+            set(folder.parent.iterdir()) == {folder} and signature(inputs) == saved["input_sha256"]
+            and saved["document"]["status"] == "error" and process["returncode"] == 0
+            and process["inference_calls"] == 11 and process["wire_errors"] == [{"error_type": "TransportError", "calls": 11}]
+            and not ledger_status(run / "provider-judge")["calls"],
+            "Original OpenClaw source interruption does not match the archived process",
+        )
+        failure = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", self.stopped)
+        _require(failure is not None, "Missing the original DeepSeek output-cap receipt")
+        error, terminal, choice = failure
+        _require(error == "ValueError: Empty or truncated completion" and choice["finish_reason"] == "length"
+                 and not choice["message"].get("tool_calls"), "Expected a clipped final answer")
+        replies = list(settled(run, "chat", _ENDPOINT, witnessed_rejection=self.stopped))
+        _require([r[0] for r in replies] == [f"{_INVOCATION}-{i:04d}" for i in range(1, 11)],
+                 "Unexpected tool-response sequence in the native BrowseComp source")
+        operations = _openclaw_public_operations(replies, terminal)
+        self.partial_target = PublicChatAuditTail(
+            "source", _INVOCATION, inputs, replies, {"call_id": self.stopped, "reason": "max_output_tokens"},
+            terminal, operations=operations, benchmark="browsecomp",
+        )
+        ledger = ledger_status(run / "provider-chat")
+        self.usage = {"requests": len(ledger["calls"]), "input_tokens": ledger["accounted_input"],
+                      "output_tokens": ledger["accounted_output"]}
+        self.spent = settled_spend(run, self.usage["requests"])
+
+    def bind(self, runtime):
+        tail = self.partial_target
+        first = tail.bind_environment(runtime)
+
+        async def run(agent, task):
+            callback = runtime if tail.used else first
+            return await callback(agent, task)
+
+        return run
+
+    def worker_transport(self, provider):
+        return provider
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{key: getattr(budget, key) - value for key, value in self.usage.items()})
+
+    def verify_history(self, directory):
+        self.partial_target.verify(directory)

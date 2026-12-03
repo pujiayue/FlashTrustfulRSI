@@ -228,6 +228,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .web_research_completion import WebResearchCompletionPrefix
 
         return WebResearchCompletionPrefix(binding, recipe, image, upstream)
+    if binding.get("openclaw_browsecomp_source_answer") is True:
+        from .web_research_completion import OpenClawBrowseCompCompletion
+
+        return OpenClawBrowseCompCompletion(binding, recipe, image, upstream)
     if binding.get("terminal_source_prefix") is True:
         from .terminal_bench_source import TerminalBenchSourcePrefix
 
