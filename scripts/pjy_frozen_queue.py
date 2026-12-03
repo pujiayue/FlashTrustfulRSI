@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from fcntl import LOCK_EX, flock
 from functools import lru_cache
 from hashlib import sha256
+from http.client import HTTPSConnection, HTTPException
 import json
 import os
 from pathlib import Path
@@ -57,9 +58,11 @@ def already_started(workspace, candidates):
     for manifest in workspace.glob("*/batch.json"):
         state = manifest.stat()
         entries = batch_index(manifest, (state.st_mtime_ns, state.st_size))
-        for signature in candidates - claimed:
-            if any(has_execution(manifest.parent, name) for name in entries.get(signature, ())):
+        for signature in (candidates & entries.keys()) - claimed:
+            if any(has_execution(manifest.parent, name) for name in entries[signature]):
                 claimed.add(signature)
+        if claimed == candidates:
+            break
     return claimed
 
 
@@ -137,6 +140,40 @@ def receipt_finished(path):
         return False
     return (isinstance(receipt, dict) and receipt.get("executed") is True and type(receipt.get("exit_code")) is int
             and bool(receipt.get("finished_at")))
+
+
+def account_readiness(key):
+    status = None
+    with closing(HTTPSConnection("api.deepseek.com", timeout=15)) as connection:
+        try:
+            connection.request("GET", "/user/balance", headers={"Authorization": f"Bearer {key}"})
+            response = connection.getresponse()
+            status = response.status
+            if status in (401, 403):
+                return {"status": "credential_rejected", "http_status": status}
+            if status == 200:
+                raw = response.read(65537)
+                data = json.loads(raw) if len(raw) <= 65536 else None
+                if isinstance(data, dict) and type(data.get("is_available")) is bool:
+                    return {"status": "available" if data["is_available"] else "balance_unavailable",
+                            "http_status": status}
+        except (OSError, HTTPException, ValueError):
+            pass
+    return {"status": "provider_unavailable", "http_status": status}
+
+
+def wait_for_account(runner, max_wait_seconds):
+    deadline = time.monotonic() + max_wait_seconds
+    while not runner.blocked():
+        result = account_readiness(runner.key)
+        write_json(runner.root / "account-readiness.json", {**result, "checked_at": now(), "model_calls": 0})
+        if result["status"] in {"available", "credential_rejected"}:
+            return result["status"]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return result["status"]
+        runner.stop.wait(min(60, remaining))
+    return "stopped"
 
 
 @dataclass(frozen=True)
@@ -246,7 +283,13 @@ def main():
     modes.add_argument("--preflight-only", action="store_true",
                        help="Check native dependencies and data without a credential or any model call")
     parser.add_argument("--key-file", type=Path, help="Private file containing the official DeepSeek API key")
+    parser.add_argument("--wait-for-balance-minutes", type=int, default=0,
+                        help="Wait for official account readiness before claiming any development job")
     args = parser.parse_args()
+    if not 0 <= args.wait_for_balance_minutes <= 720:
+        parser.error("Balance wait must be between 0 and 720 minutes")
+    if args.wait_for_balance_minutes and (args.verify_only or args.preflight_only):
+        parser.error("Offline modes do not check account readiness")
     previous, root = args.previous.resolve(), args.root.resolve()
     reserved = tuple(path.resolve() for path in args.reserve_for_receipt)
     if (len(reserved) != len(set(reserved)) or len(reserved) >= args.parallel
@@ -287,6 +330,14 @@ def main():
                              "distinct_benchmarks": True, "written_at": now()}})
     env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}
     runner = Runner(root, previous.parent, previous, Event(), key, env, reserved, args.preflight_only)
+    if not args.preflight_only:
+        readiness = wait_for_account(runner, args.wait_for_balance_minutes * 60)
+        if readiness != "available":
+            terminal = {"processed": 0, "limit": limit, "ended_at": now(), "stopped": True,
+                        "stop_reason": readiness}
+            write_json(root / "batch-result.json", [])
+            write_json(root / "lane-terminal.json", terminal)
+            raise SystemExit(2)
     results = schedule(runner, jobs, args.parallel, limit)
     write_json(root / "batch-result.json", results)
     write_json(root / "lane-terminal.json", {"processed": len(results), "limit": limit, "ended_at": now(),

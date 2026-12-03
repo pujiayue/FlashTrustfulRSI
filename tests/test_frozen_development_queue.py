@@ -6,9 +6,9 @@ from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts.pjy_frozen_queue import Runner, already_started, schedule, take_ready
+from scripts.pjy_frozen_queue import Runner, account_readiness, already_started, read, schedule, take_ready, wait_for_account
 from trustrsi.provider import write_json
 
 
@@ -17,6 +17,50 @@ def job(name, source):
 
 
 class FrozenDevelopmentQueueTests(unittest.TestCase):
+    def test_account_probe_reports_only_readiness_and_does_not_follow_redirects(self):
+        connection = Mock()
+        cases = [
+            (200, b'{"is_available":true,"balance_infos":[{"total_balance":"5.00"}]}', "available"),
+            (200, b'{"is_available":false}', "balance_unavailable"),
+            (200, b'{"is_available":"true"}', "provider_unavailable"),
+            (200, b'<html>', "provider_unavailable"),
+            (302, b'{"is_available":true}', "provider_unavailable"),
+            (403, b'{"is_available":true}', "credential_rejected"),
+            (429, b'{"is_available":true}', "provider_unavailable"),
+        ]
+        for code, body, status in cases:
+            with self.subTest(code=code, status=status), patch(
+                "scripts.pjy_frozen_queue.HTTPSConnection", return_value=connection
+            ) as https:
+                connection.reset_mock()
+                connection.getresponse.return_value = SimpleNamespace(status=code, read=Mock(return_value=body))
+                self.assertEqual(account_readiness("test-key"), {"status": status, "http_status": code})
+                https.assert_called_once_with("api.deepseek.com", timeout=15)
+                connection.request.assert_called_once_with("GET", "/user/balance",
+                                                           headers={"Authorization": "Bearer test-key"})
+                connection.close.assert_called_once()
+
+    def test_unfunded_queue_does_not_claim_jobs_and_can_wait_until_ready(self):
+        unavailable = {"status": "balance_unavailable", "http_status": 200}
+        available = {"status": "available", "http_status": 200}
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            runner = Runner(workspace, workspace, workspace / "prior", Event(), "test-key", {})
+            with patch("scripts.pjy_frozen_queue.account_readiness", return_value=unavailable) as probe:
+                self.assertEqual(wait_for_account(runner, 0), "balance_unavailable")
+                probe.assert_called_once()
+            self.assertEqual(list(workspace.iterdir()), [workspace / "account-readiness.json"])
+            self.assertEqual(read(workspace / "account-readiness.json")["model_calls"], 0)
+            with (patch("scripts.pjy_frozen_queue.account_readiness", side_effect=[unavailable, available]),
+                  patch.object(runner.stop, "wait") as waiting):
+                self.assertEqual(wait_for_account(runner, 30), "available")
+                waiting.assert_called_once()
+            self.assertEqual(read(workspace / "account-readiness.json")["status"], "available")
+            (workspace / "STOP").touch()
+            with patch("scripts.pjy_frozen_queue.account_readiness") as probe:
+                self.assertEqual(wait_for_account(runner, 30), "stopped")
+                probe.assert_not_called()
+
     def test_slots_release_only_after_the_predecessor_and_reserved_receipt_finish(self):
         with TemporaryDirectory() as temp:
             workspace = Path(temp)
