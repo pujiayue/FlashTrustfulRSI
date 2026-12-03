@@ -300,6 +300,14 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 raise ValueError('Unverified completed BrowseComp-Plus native retries')
             discarded_retries = expected['discarded_retries']
             reconstruction = expected['native_retries']
+        elif index.get('reconciler') == 'officeqa-mini-complete-source-error':
+            from trustrsi.integrations.flashrsi.officeqa_mini_archive import reconcile_officeqa_mini_archive
+
+            expected = reconcile_officeqa_mini_archive(source)
+            if index != expected or spec['budget'] != manifest['budget']:
+                raise ValueError('Unverified OfficeQA source failure or completed audit')
+            discarded = expected['discarded']
+            reconstruction = expected['reconstruction']
         elif index.get('reconciler') == 'spreadsheet-claude-read-alias':
             from trustrsi.evidence.claude_receipts import reconcile_claude_audit
             from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import SpreadsheetClaudeReadTail

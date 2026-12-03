@@ -34,17 +34,23 @@ def verify_officeqa_rollout(corpus, benchmark, task, row, folder, calls):
         or raw["status"] != row["status"] or row["status"] != "finished"
     ):
         raise ValueError("OfficeQA execution does not match its native request")
+    operation_count = verify_corpus_operations(corpus, task, retrieval)
+    rollout = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
+    graded, = benchmark.grade((rollout,))
+    if graded.metrics != row["metrics"]:
+        raise ValueError("OfficeQA source score did not reproduce")
+    return snapshot, graded, files, operation_count
+
+
+def verify_corpus_operations(corpus, task, retrieval):
+    """Check the recorded document source and reproduce its read-only tool results."""
     tools = CorpusTools(corpus.docs, task.task_id)
     if retrieval["type"] != "OfficeQACorpus" or any(retrieval[k] != v for k, v in tools.identity.items()):
         raise ValueError("OfficeQA archive points to a different corpus")
     for operation in retrieval["operations"]:
         if tools.call({"name": operation["tool"], "arguments": operation["arguments"]}) != operation["result"]:
             raise ValueError("OfficeQA corpus operation did not reproduce")
-    rollout = native_adapter.records.decode({k: v for k, v in row.items() if k != "task"}, task=task)
-    graded, = benchmark.grade((rollout,))
-    if graded.metrics != row["metrics"]:
-        raise ValueError("OfficeQA source score did not reproduce")
-    return snapshot, graded, files, len(tools.records)
+    return len(tools.records)
 
 
 class OfficeQASourceArchive:

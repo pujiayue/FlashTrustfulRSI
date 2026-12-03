@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from trustrsi.evidence.provider_receipts import (
     official_provider_counts,
@@ -16,9 +16,25 @@ from trustrsi.evidence.provider_receipts import (
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
 from trustrsi.integrations.flashrsi.jobbench_codex_source import _JobBenchSecondSourceArchive, _READ_INPUT
+from trustrsi.integrations.flashrsi.officeqa_mini_archive import _verify_malformed_reply
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_officeqa_source_witness_requires_malformed_unexecuted_search(self):
+        request = {"tools": [{"function": {"name": "corpus_search"}}]}
+        arguments = '{"query"'
+        tool = {"id": "original", "function": {"name": "corpus_search", "arguments": arguments}}
+        answer = {"finish_reason": "tool_calls", "message": {"tool_calls": [tool]}}
+        with self.assertRaises(json.JSONDecodeError) as caught:
+            json.loads(arguments)
+        error = f"JSONDecodeError: {caught.exception}"
+        with patch("trustrsi.integrations.flashrsi.officeqa_mini_archive.verified_invalid_chat_reply",
+                   return_value=(error, request, answer)):
+            self.assertEqual(_verify_malformed_reply(Path("/unused")), (request, "original"))
+            tool["function"]["arguments"] = '{"query": "document"}'
+            with self.assertRaisesRegex(ValueError, "Expected malformed tool arguments"):
+                _verify_malformed_reply(Path("/unused"))
+
     def test_jobbench_input_normalization_preserves_task_and_executable_contents(self):
         archive = object.__new__(_JobBenchSecondSourceArchive)
         archive.original_task_root = "/original/task"
