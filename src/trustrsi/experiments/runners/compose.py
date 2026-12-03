@@ -352,7 +352,8 @@ async def execute(args):
             else:
                 replay = (getattr(environment_prefix, 'miniagent_prefix', None) if environment_prefix else prefix
                           ) if role == 'source' else None
-                audit_tail = (resume_plan.get('gdpval_audit_tail') or
+                audit_tail = (resume_plan.get('spreadsheet_audit_tail') or
+                              resume_plan.get('gdpval_audit_tail') or
                               resume_plan.get('appworld_mini_audit_tail') or
                               resume_plan.get('library_audit_tail') or
                               resume_plan.get('swe_mini_audit_tail')) if resume_plan else None

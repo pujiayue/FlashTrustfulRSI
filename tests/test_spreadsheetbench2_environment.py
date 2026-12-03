@@ -13,6 +13,19 @@ from trustrsi.integrations.flashrsi.spreadsheetbench2_receipts import (
 
 
 class SpreadsheetContinuationTests(unittest.TestCase):
+    def test_miniagent_audit_ignores_formula_address_but_preserves_cells(self):
+        from trustrsi.integrations.flashrsi.spreadsheet_mini_audit import _MiniWorkbookBudgetTail
+
+        def request(address, value):
+            return {"messages": [{"role": "tool", "tool_call_id": "read-1", "content": json.dumps({
+                "rows": [[f"<openpyxl.worksheet.formula.ArrayFormula object at {address}>", value]],
+            })}]}
+
+        original = request("0x123", 5)
+        matches = _MiniWorkbookBudgetTail.matches_request
+        self.assertTrue(matches(original, request("0x456", 5)))
+        self.assertFalse(matches(original, request("0x456", 6)))
+
     def test_claude_workbook_read_alias_preserves_arguments_and_declared_tool(self):
         from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import _restore_read_name
 

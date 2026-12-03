@@ -160,6 +160,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified Spreadsheet audit receipt')
             discarded = index.get('discarded')
+        if index.get('reconciler') == 'spreadsheet-mini-audit-budget':
+            from trustrsi.integrations.flashrsi.spreadsheet_mini_audit import reconcile_spreadsheet_mini_audit
+
+            expected, spreadsheet_tail = reconcile_spreadsheet_mini_audit(source)
+            if index != expected:
+                raise ValueError('Unverified MiniAgent workbook audit remainder')
         if index.get('reconciler') in {'spreadsheet-codex-budget', 'spreadsheet-codex-output'}:
             from trustrsi.integrations.flashrsi.spreadsheet_codex_audit import reconcile_spreadsheet_codex_audit
 
@@ -366,6 +372,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         ledgers['supplement:provider-chat'] = workbook_ledger
     if supplemental_submission := getattr(spreadsheet_tail, 'supplement_ledger', None):
         ledgers['supplement:provider-chat'] = supplemental_submission
+    if inherited_spreadsheet := getattr(spreadsheet_tail, 'inherited_ledger', None):
+        ledgers['source:provider-chat'] = inherited_spreadsheet
     if manifest.get('resume_from'):
         previous = inspect_sealed_run(manifest['resume_from'], manifest, ancestors=ancestors | {source})
         if manifest.get('resumed_frozen_audit') is True:
