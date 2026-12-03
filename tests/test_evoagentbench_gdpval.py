@@ -13,6 +13,29 @@ from unittest.mock import Mock, patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class GDPValSubsetTest(unittest.TestCase):
+    def test_hermes_word_replay_keeps_tool_observations_and_matches_json_arguments(self):
+        from trustrsi.integrations.flashrsi.gdpval_hermes_audit import _verify_conversation
+
+        initial = [{'role': 'system', 'content': 'Office task'}, {'role': 'user', 'content': 'Draft a memo.'}]
+        call = {'id': 'tool-1', 'type': 'function',
+                'function': {'name': 'read_file', 'arguments': '{"path":"notes.txt"}'}}
+        answer = {'role': 'assistant', 'content': None, 'tool_calls': [call]}
+        observation = {'role': 'tool', 'tool_call_id': 'tool-1', 'content': 'Figures for June'}
+        rows = [('call-1', {'messages': initial}, {
+            'choices': [{'finish_reason': 'tool_calls', 'message': answer}],
+        }, 0, 0, 'receipt')]
+        recorded = {**call, 'function': {**call['function'], 'arguments': '{ "path": "notes.txt" }'}}
+        transcript = {'messages': [initial[1], {**answer, 'tool_calls': [recorded]}, observation]}
+        terminal = {'messages': [*initial, answer, observation]}
+        _verify_conversation(rows, terminal, transcript)
+        with self.assertRaisesRegex(ValueError, 'native transcript'):
+            _verify_conversation(rows, terminal, {'messages': [*transcript['messages'][:-1],
+                                                                {**observation, 'content': 'Different figures'}]})
+        with self.assertRaisesRegex(ValueError, 'lost its paid reply'):
+            _verify_conversation([('call-1', {'messages': initial}, {'choices': [
+                {'finish_reason': 'stop', 'message': answer},
+            ]}, 0, 0, 'receipt')], terminal, transcript)
+
     def test_crossover_only_reissues_the_rejected_request_after_replaying_the_prefix(self):
         from trustrsi.integrations.flashrsi.gdpval_source import GDPValCrossoverPrefix
 

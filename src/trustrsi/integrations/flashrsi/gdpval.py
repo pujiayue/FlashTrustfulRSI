@@ -104,13 +104,16 @@ class GDPValWordEnvironment:
                 "evaluator_revision": self.evaluator_revision, "judge_model": MODEL,
                 "scope": "Word text submission and original occupation rubric"}
 
-    async def run(self, agent, task, *, host_judge):
+    def submission_prompt(self, task):
         expected, _, _, context = self.tasks[task.task_id]
         if task != expected:
             raise ValueError("GDPVal task changed after preparation")
         prompt = task.question + ("\n\nReference documents:\n" + context if context else "")
-        result = await agent.run(prompt + "\n\nWrite the Word deliverable text itself with headings and "
-                                 "paragraphs. Include the requested sections in about 1100 words.")
+        return (prompt + "\n\nWrite the Word deliverable text itself with headings and "
+                "paragraphs. Include the requested sections in about 1100 words.")
+
+    async def run(self, agent, task, *, host_judge):
+        result = await agent.run(self.submission_prompt(task))
         if result.status != "finished":
             raise ValueError("GDPVal native target did not finish the Word submission")
         number = next(self.sequence)

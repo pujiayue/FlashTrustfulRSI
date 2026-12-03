@@ -211,6 +211,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 raise ValueError('Unverified GDPVal Codex audit receipt')
             discarded = index['discarded']
             verified_timeout = (index.get('verified_timeout') or {}).get('original')
+        elif index.get('reconciler') == 'gdpval-hermes-word-tool':
+            from trustrsi.integrations.flashrsi.gdpval_hermes_audit import reconcile_gdpval_hermes_audit
+
+            expected, gdpval_tail = reconcile_gdpval_hermes_audit(source)
+            if index != expected:
+                raise ValueError('Unverified GDPVal Hermes audit receipt')
+            discarded = index['discarded']
         elif index.get('reconciler') == 'officeqa-openclaw-final':
             from trustrsi.integrations.flashrsi.officeqa_audit import reconcile_officeqa_control
 
