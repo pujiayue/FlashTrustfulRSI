@@ -1,9 +1,11 @@
 """Continue interrupted native software evaluation from sealed source evidence."""
 
 from dataclasses import replace
+from itertools import groupby
 import json
 from pathlib import Path
 import re
+import shlex
 
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
@@ -87,6 +89,117 @@ class AceAlgebraCodexOutputContinuation(SweCodexOutputContinuation):
         return {**body, "input": [*body["input"], {
             "type": "message", "role": "user",
             "content": [{"type": "input_text", "text": _FINAL_INSTRUCTION}],
+        }]}
+
+
+class _DeepSWEReadArchive(CodexResponseArchive):
+    _LIST_COMMAND = "pwd; ls -la; ls -la /workspace 2>/dev/null | head"
+
+    @staticmethod
+    def _rebase_workdir(item, current, replacement):
+        if item.get("type") == "function_call" and item.get("name") == "exec_command":
+            command = json.loads(item["arguments"])["cmd"]
+            if command not in (_DeepSWEReadArchive._LIST_COMMAND, "wc -c etree.go helpers.go path.go"):
+                words = shlex.split(command)
+                if words not in (["python", "/workspace/environment/tool.py", "--list"],
+                                 ["python", "/workspace/environment/tool.py", "--describe", "library_files"]):
+                    if len(words) != 4 or words[:3] != ["python", "/workspace/environment/tool.py", "library_files"]:
+                        raise ValueError("Unexpected shell command in the sealed DeepSWE tool prefix")
+                    args = json.loads(words[3])
+                    if args.get("operation") not in {"list", "read", "find", "edit"}:
+                        raise ValueError("Unexpected operation on the sealed DeepSWE task workspace")
+        elif item.get("type") in {"function_call", "custom_tool_call"} and item.get("name") != "update_plan":
+            raise ValueError("Unexpected Codex tool in the sealed DeepSWE prefix")
+        return CodexResponseArchive._rebase_workdir(item, current, replacement)
+
+    @staticmethod
+    def _normalize_command_output(call, output, root, *, request_size=None):
+        output = CodexResponseArchive._normalize_command_output(call, output, root)
+        if (root and call.get("name") == "exec_command"
+                and json.loads(call["arguments"])["cmd"] == _DeepSWEReadArchive._LIST_COMMAND):
+            output = CodexResponseArchive._normalize_scratch_listing(output, root)
+            output = re.sub(
+                r"(?m)^([-d][rwx-]{9}\s+\d+\s+root\s+root\s+\d+\s+)"
+                r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}"
+                r"(?= (?:\.{1,2}|entry\.py|environment|harness|relay\.py|request\.json|trajectory_wire\.py)$)",
+                r"\1<isolated listing time>", output,
+            )
+            if request_size is not None:
+                output = re.sub(
+                    rf"(?m)^(-rw-r--r--\s+1 root root\s+){request_size}(?= <isolated listing time> request\.json$)",
+                    r"\1<verified input bytes>", output, count=1,
+                )
+        return output
+
+    @staticmethod
+    def _order_read_counters(body):
+        commands = {item["call_id"]: item for item in body["input"]
+                    if item.get("type") == "function_call" and item["name"] == "exec_command"}
+        for is_output, group in groupby(body["input"], lambda item: item.get("type") == "function_call_output"):
+            if not is_output:
+                continue
+            reads = []
+            for item in group:
+                call = commands.get(item["call_id"])
+                if call is None:
+                    break
+                words = shlex.split(json.loads(call["arguments"])["cmd"])
+                if (len(words) != 4 or words[:3] != ["python", "/workspace/environment/tool.py", "library_files"]
+                        or json.loads(words[3]).get("operation") not in {"list", "read", "find"}):
+                    break
+                header, divider, text = item["output"].partition("\nOutput:\n")
+                try:
+                    result = json.loads(text)
+                except json.JSONDecodeError:
+                    break
+                count = result.get("remaining_operations") if isinstance(result, dict) else None
+                if not divider or type(count) is not int or count < 0:
+                    break
+                reads.append((item, header, result, count))
+            else:
+                if len(reads) < 2:
+                    continue
+                counts = sorted(row[-1] for row in reads)
+                for (item, header, result, _), count in zip(reads, counts, strict=True):
+                    result["remaining_operations"] = count
+                    header = re.sub(r"(?m)^Original token count: \d+$", "Original token count: <parallel reads>", header)
+                    item["output"] = header + "\nOutput:\n" + json.dumps(result, ensure_ascii=False, sort_keys=True)
+
+    def _match_sessions(self, expected, actual):
+        for request in (expected, actual):
+            self._order_read_counters(request)
+        super()._match_sessions(expected, actual)
+
+
+class DeepSweAheCodexOutputContinuation(CodexSourceOutputContinuation):
+    benchmark = "deepswe"
+    algorithm = "ahe"
+    environment = "deepswe-native-patch"
+    binding_name = "deepswe_ahe_codex_output_limit"
+    truncated_call = 15
+    initial_output_cap = 16384
+    archive_type = _DeepSWEReadArchive
+
+    def verify_original_input(self, manifest):
+        task = "datacurve/etree-xml-diff-patch"
+        environment = self.inputs["environment"]
+        if (manifest["input_membership"]["source"]["train"] != [task]
+                or environment["task_id"] != task or not manifest["target"].get("container_sandbox")):
+            raise ValueError("Expected the original isolated DeepSWE library task")
+
+    def bind(self, output, payload, invoke):
+        self.archive.native_input_sizes = (
+            (output / "input.json").stat().st_size,
+            (self.source / "invocations" / self.invocation / "input.json").stat().st_size,
+        )
+        return super().bind(output, payload, invoke)
+
+    @staticmethod
+    def after_output_limit(body):
+        return {**body, "input": [*body["input"], {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text":
+                "Complete the requested library change using the declared task tools. "
+                "Keep the completion concise and submit the result through the task interface."}],
         }]}
 
 

@@ -172,6 +172,30 @@ class InvocationPrefixTests(unittest.TestCase):
             CodexResponseArchive._normalize_workbook_read_counters(items, calls)
         self.assertEqual(sparse, shifted)
 
+    def test_codex_deepswe_orders_read_counters_without_changing_content_or_edits(self):
+        from trustrsi.integrations.flashrsi.swe_source_recovery import _DeepSWEReadArchive
+
+        def request(counts, operations=("read", "find"), text="source"):
+            calls, outputs = [], []
+            for ident, (count, operation) in enumerate(zip(counts, operations, strict=True)):
+                command = "python /workspace/environment/tool.py library_files " + repr(json.dumps({"operation": operation}))
+                calls.append({"type": "function_call", "call_id": str(ident), "name": "exec_command",
+                              "arguments": json.dumps({"cmd": command})})
+                output = json.dumps({"remaining_operations": count, "content": text + str(ident)})
+                outputs.append({"type": "function_call_output", "call_id": str(ident),
+                                "output": "Original token count: 6\nOutput:\n" + output})
+            return {"input": [*calls, *outputs]}
+
+        left, right = request((37, 38)), request((38, 37))
+        changed_content, changed_budget = request((38, 37), text="other"), request((38, 36))
+        edit_before, edit_after = request((37, 38), ("read", "edit")), request((38, 37), ("read", "edit"))
+        for body in (left, right, changed_content, changed_budget, edit_before, edit_after):
+            _DeepSWEReadArchive._order_read_counters(body)
+        self.assertEqual(left, right)
+        self.assertNotEqual(left, changed_content)
+        self.assertNotEqual(left, changed_budget)
+        self.assertNotEqual(edit_before, edit_after)
+
     def test_only_identical_empty_analyses_may_drop_the_sealed_note(self):
         note = "Reasoning notes (kept out of the JSON per format rules): No change is supported."
         rejection = "Extra data: line 3 column 1 (char 4)"

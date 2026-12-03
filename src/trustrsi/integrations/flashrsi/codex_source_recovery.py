@@ -24,6 +24,7 @@ class CodexSourceOutputContinuation:
     auxiliary_ledgers = ("chat",)
     supports_text_retry = False
     after_output_limit = None
+    initial_output_cap = 8192
 
     def __init__(self, binding, recipe, image, upstream):
         self.source = Path(binding["directory"]).resolve()
@@ -51,7 +52,7 @@ class CodexSourceOutputContinuation:
             or [p.name for p in (self.source / "invocations").iterdir()] != [self.invocation]
             or [e["name"] for e in old["environments"]] != [self.environment]
             or any(old.get(key) != value for key, value in recipe.items() if key not in ("budget", "first_source_call"))
-            or budget["per_call_output"] != (32768 if self.text_only else 8192)
+            or budget["per_call_output"] != (32768 if self.text_only else self.initial_output_cap)
             or recipe["budget"] != {**budget, "per_call_output": 32768}
         ):
             raise ValueError("Expected a first Codex rollout stopped at its archived output cap")

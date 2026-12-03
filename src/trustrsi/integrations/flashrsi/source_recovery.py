@@ -23,6 +23,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .swe_source_recovery import AceAlgebraCodexOutputContinuation
 
         return AceAlgebraCodexOutputContinuation(binding, recipe, image, upstream)
+    if binding.get("deepswe_ahe_codex_output_limit") is True:
+        from .swe_source_recovery import DeepSweAheCodexOutputContinuation
+
+        return DeepSweAheCodexOutputContinuation(binding, recipe, image, upstream)
     if binding.get("jobbench_codex_output_limit") is True:
         from .jobbench_source import JobBenchCodexOutputContinuation
 
