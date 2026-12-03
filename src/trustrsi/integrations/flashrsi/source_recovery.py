@@ -186,7 +186,7 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         prefix = TauFirstEpisodePrefix(binding, recipe, image, upstream)
         await prefix.recover()
         return prefix
-    if "bfcl_turn_limit" in binding:
+    if "bfcl_turn_limit" in binding or binding.get("bfcl_codex_episode_prefix") is True:
         from .bfcl_receipts import BFCLFirstEpisodePrefix
 
         return BFCLFirstEpisodePrefix(binding, recipe, image, upstream)

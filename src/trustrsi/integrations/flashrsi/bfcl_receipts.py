@@ -15,11 +15,21 @@ from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 from trustrsi.provider import write_json
 
 from .bfcl import BFCLEnvironment, BFCLTools
+from .runtime.responses import DeepSeekResponsesProvider, validate_response
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 _FIRST_USER_TURN = "First user turn:\n"
 _CONTINUED_USER_TURN = "Continue the same simulated conversation. Prior turns and tool results:\n"
 _NEW_USER_TURN = "\nNew user turn:\n"
+# Before the optional remaining-call hint, the same simulator omitted one public field.
+_BEFORE_CALL_HINTS = (
+    "dc71810d31ae027eaecdbf678fb91360f03532e4e5ae791aecfec940302295af",
+    "bb801e6bfe6e8afd400c89c1bce0a35c1e9a25a51221258648275eac6479fde4",
+)
+_WITH_CALL_HINTS = (
+    "cc5ea0fdc4716c692920e04c43689d2daabca99060ac4bfd1d286b6f9f911715",
+    "c93fbfcd4d272918fad7561d5d33e63e2850199cbb6997c937bd610d8c0d449f",
+)
 
 
 def _read(path):
@@ -148,14 +158,20 @@ def _replay_conversation(simulator, tools, archive, turns):
     _require(handoffs == archive["handoffs"], "BFCL controller replay differed")
 
 
-def replay_simulator(benchmark, task, config, archive, inputs, *, turns=()):
+def replay_simulator(benchmark, task, config, archive, inputs, *, turns=(), archived_without_hints=False):
     """Independently regrade the archived tool operations and controller handoffs."""
     with TemporaryDirectory(prefix="trustrsi-bfcl-replay-") as temporary:
         work = Path(temporary)
         runtime = BFCLEnvironment(SimpleNamespace(
             directory=work, config=config, native_benchmarks=(benchmark,)))
         runtime.prepare((task,))
-        _require(runtime.identity == archive["runtime"] == inputs["environment"],
+        comparable = archive["runtime"]
+        identity_fields = ("implementation_sha256", "bridge_sha256")
+        if (archived_without_hints and not config.get("report_remaining_calls")
+                and tuple(comparable[k] for k in identity_fields) == _BEFORE_CALL_HINTS
+                and tuple(runtime.identity[k] for k in identity_fields) == _WITH_CALL_HINTS):
+            comparable = {**comparable, **dict(zip(identity_fields, _WITH_CALL_HINTS, strict=True))}
+        _require(runtime.identity == comparable and archive["runtime"] == inputs["environment"],
                  "BFCL simulator implementation or bounds differ")
         simulator = runtime._start(task, work)
         try:
@@ -168,12 +184,25 @@ def replay_simulator(benchmark, task, config, archive, inputs, *, turns=()):
             simulator.close()
 
 
+def _verify_codex_tool_rejections(errors, calls):
+    for turn in {error["calls"] for error in errors}:
+        _require(0 < turn < len(calls), "BFCL Codex tool rejection has no following request")
+        error_rows = [r for r in errors if r["calls"] == turn]
+        ids = {item["call_id"] for item in calls[turn-1][2]["output"] if item["type"] == "function_call"}
+        outputs = [item["output"] for item in calls[turn][1]["input"]
+                   if item["type"] == "function_call_output" and item["call_id"] in ids]
+        _require(sum(_observed_tool_rejections(output) for output in outputs) == len(error_rows)
+                 and all(row["error_type"] == "ValueError" for row in error_rows),
+                 "Unverified BFCL tool error in the Codex receipt")
+
+
 class BFCLFirstEpisodePrefix:
     def __init__(self, binding, recipe, image, upstream):
         self.source = source = Path(binding["directory"]).resolve()
         manifest = source / "manifest.json"
         old = _read(manifest)
         status = _read(source / "status.json")
+        codex = binding.get("bfcl_codex_episode_prefix") is True
         _require(
             digest(manifest) == binding["manifest_sha256"]
             and old["image"] == image
@@ -181,25 +210,34 @@ class BFCLFirstEpisodePrefix:
             and old["model"] == "deepseek-flash"
             and old["source"]["name"] == "bfcl"
             and old["algorithm"]["name"] == "opro"
-            and old["harness"] in ("pi", "hermes")
+            and old["harness"] in (("codex",) if codex else ("pi", "hermes"))
             and old["runs_formal_eval"] is False
             and not old.get("invocation_prefix")
             and status["status"] == "failed"
             and (
                 "reached max_turns" in status["error"]
                 or "tool_rpc_limit" in status["error"]
+                or (codex and status["error"] == "BFCL conversation has no complete native replay verdict")
             )
             and not (source / "trust/selection.json").exists()
             and not (source / "trust/events.json").exists(),
             "Expected an interrupted native OPRO BFCL source batch",
         )
-        cap = binding["bfcl_turn_limit"]
         (environment,) = old["environments"]
+        target = old["target"]
+        if codex:
+            _require(set(binding) == {"directory", "manifest_sha256", "bfcl_codex_episode_prefix"}
+                     and target.get("container_sandbox") is True
+                     and old["scope"] == "development_only" and not old["formal_data_used"],
+                     "Expected the isolated Codex BFCL tool limit")
+        else:
+            cap = binding["bfcl_turn_limit"]
+            _require(type(cap) is int and target["max_turns"] < cap <= 64,
+                     "BFCL continuation requires a bounded increase in target turns")
+            target = {**target, "max_turns": cap}
         _require(
             environment["name"] == "bfcl-native-runtime"
-            and type(cap) is int
-            and old["target"]["max_turns"] < cap <= 64
-            and recipe["target"] == {**old["target"], "max_turns": cap}
+            and recipe["target"] == target
             and recipe["environments"]
             == [{**environment, "report_remaining_calls": True}],
             "BFCL continuation may only clarify the native tool allowance and increase target turns",
@@ -207,7 +245,17 @@ class BFCLFirstEpisodePrefix:
         for key, value in recipe.items():
             if key not in ("invocation_prefix", "target", "environments"):
                 _require(old.get(key) == value, f"BFCL continuation changed {key}")
-        calls = tuple(settled(source, "chat", _CHAT))
+        if codex:
+            terminal = _read(source / "environment-bfcl/000002.json")
+            _require(terminal["status"] == "failed" and not terminal["native"]["evidence"]["complete"]
+                     and terminal["native"]["evidence"]["interrupted"] == "tool_rpc_limit"
+                     and not tuple(settled(source, "chat", _CHAT)),
+                     "Expected no native worker calls and an incomplete second BFCL episode")
+            calls = tuple(settled(source, "responses", DeepSeekResponsesProvider.endpoint))
+            for _, _, response, *_ in calls:
+                validate_response(response)
+        else:
+            calls = tuple(settled(source, "chat", _CHAT))
         _require(
             all(call.startswith("source-") for call, *_ in calls),
             "Unexpected BFCL worker call",
@@ -255,8 +303,9 @@ class BFCLFirstEpisodePrefix:
             == self.task.metadata["task_checksum"],
             "Retained BFCL target does not match its official requests or task",
         )
-        _verify_rejected_tools(proc["wire_errors"], target_calls)
-        replay_simulator(benchmark, self.task, environment, archive, inputs)
+        validate_rejections = _verify_codex_tool_rejections if codex else _verify_rejected_tools
+        validate_rejections(proc["wire_errors"], target_calls)
+        replay_simulator(benchmark, self.task, environment, archive, inputs, archived_without_hints=codex)
         from flashrsi.core.agent import _config_record
 
         configuration = {

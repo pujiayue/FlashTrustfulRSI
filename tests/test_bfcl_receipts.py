@@ -4,10 +4,27 @@ import re
 import unittest
 
 from trustrsi.integrations.flashrsi.bfcl_digest import compact_verified_quote
-from trustrsi.integrations.flashrsi.bfcl_receipts import _redacted_schema_rejections, _verify_rejected_tools
+from trustrsi.integrations.flashrsi.bfcl_receipts import (
+    _redacted_schema_rejections,
+    _verify_codex_tool_rejections,
+    _verify_rejected_tools,
+)
 
 
 class BFCLReceiptTests(unittest.TestCase):
+    def test_codex_rejection_must_be_bound_to_the_returned_call_id(self):
+        observed = {"type": "function_call_output", "call_id": "same-call",
+                    "output": '{"error":{"message":"ValueError","type":"ftrsi_inference_error"}}'}
+        calls = [
+            ("one", {}, {"output": [{"type": "function_call", "call_id": "same-call"}]}),
+            ("two", {"input": [observed]}, {}),
+        ]
+        errors = [{"calls": 1, "error_type": "ValueError"}]
+        _verify_codex_tool_rejections(errors, calls)
+        observed["call_id"] = "different-call"
+        with self.assertRaisesRegex(ValueError, "Unverified BFCL tool error"):
+            _verify_codex_tool_rejections(errors, calls)
+
     def test_redacted_errors_match_only_the_witnessed_bfcl_tool_shapes(self):
         command = """python /workspace/environment/tool.py bfcl_call '{"name":"unknown","arguments":{}}'"""
         relative = command.replace("/workspace/environment/tool.py", "environment/tool.py")
