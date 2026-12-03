@@ -386,7 +386,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     if any(name not in {a['name'] for a in spec['audits']} or (role,rep) not in expected
            for name,role,rep in cached):
         raise ValueError('Judge supplement falls outside the frozen audit schedule')
-    reconciled = load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']])
+    reconciled = ({} if extended_repeats
+                  else load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']]))
     for audit in spec['audits']:
         name = audit['name']
         if supplement or jobbench_rubric or retail_replay or ace_workbooks:
@@ -428,9 +429,14 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             cached.update({(name, e.role, e.repetition): e.rows for e in verified})
         else:
             complete.append(name)
+    witnessed_repeat = swe_claude_tail is not None and swe_claude_tail.repeat
+    if witnessed_repeat:
+        for key, rows in previous['cached'].items():
+            if key[1:] == ('frozen', 1):
+                cached.setdefault(key, rows)
     result={'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'frozen_source':frozen_source,
-            'extension_binding':binding if extended_repeats else None,
+            'extension_binding':binding if extended_repeats or witnessed_repeat else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,

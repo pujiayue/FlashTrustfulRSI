@@ -2,10 +2,31 @@ import json
 import unittest
 
 from trustrsi.evidence.claude_source import canonical_request
-from trustrsi.integrations.flashrsi.swe_claude_audit import _failed_grep_request
+from trustrsi.integrations.flashrsi.swe_claude_audit import (
+    _failed_grep_request,
+    _order_empty_glob_results,
+    _rebase_readonly_paths,
+    _repeat_request,
+)
 
 
 class ClaudeSourceReplayTests(unittest.TestCase):
+    def test_parallel_empty_globs_are_ordered_without_changing_cache_placement(self):
+        calls = [{"type": "tool_use", "name": "Glob", "id": ident} for ident in ("one", "two")]
+        results = [
+            {"type": "tool_result", "content": "No files found", "tool_use_id": "two"},
+            {"type": "tool_result", "content": "No files found", "tool_use_id": "one",
+             "cache_control": {"type": "ephemeral"}},
+        ]
+        _order_empty_glob_results(calls, results)
+        self.assertEqual([r["tool_use_id"] for r in results], ["one", "two"])
+        self.assertNotIn("cache_control", results[0])
+        self.assertEqual(results[1]["cache_control"], {"type": "ephemeral"})
+        results[0].update(content="sympy/core/example.py", tool_use_id="two")
+        results[1]["tool_use_id"] = "one"
+        _order_empty_glob_results(calls, results)
+        self.assertEqual([r["tool_use_id"] for r in results], ["two", "one"])
+
     def test_failed_grep_rebases_only_the_directory_reported_by_native_process(self):
         path = '/tmp/flashrsi-claude-code-old/work/sympy/matrices/common.py'
 
@@ -36,6 +57,13 @@ class ClaudeSourceReplayTests(unittest.TestCase):
         changed_target = request('new', path.replace('common.py', 'other.py'))
         self.assertEqual(_failed_grep_request(original), _failed_grep_request(same_observation))
         self.assertNotEqual(_failed_grep_request(original), _failed_grep_request(changed_target))
+        rebased_target = request('new', path.replace('-old/', '-new/'))
+        self.assertEqual(_repeat_request(original), _repeat_request(rebased_target))
+        self.assertNotEqual(_repeat_request(original), _repeat_request(changed_target))
+        with self.assertRaisesRegex(ValueError, 'sealed read-only software tool'):
+            _rebase_readonly_paths(
+                [{'type':'tool_use','name':'Bash','input':{}}], '/tmp/old', '/tmp/new',
+            )
         same_observation['messages'][-1]['content'][0]['is_error'] = False
         with self.assertRaisesRegex(ValueError, 'failed read-only Grep'):
             _failed_grep_request(same_observation)

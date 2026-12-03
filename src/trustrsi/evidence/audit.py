@@ -87,6 +87,17 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
         else:
             recovered = load_reconciled_manifests(recovery_binding, source, [a["name"] for a in source_plan["audits"]])
             original = {r["evidence"]: r for r in recovered.get(audit, {}).get("executions", ())}
+        locations = {}
+        extension = source_plan.get("resume_from") or {}
+        if recovery_binding.get("reconciled_index") and extension.get("extend_audit_repeats") is True:
+            # A repeat may stop before the already-paid frozen control is copied locally.
+            parent = Path(extension["directory"]).resolve()
+            prior = load_reconciled_manifests(extension, parent, [audit], ancestors=frozenset({source}))
+            for record in prior[audit]["executions"]:
+                name = record["evidence"]
+                if record["role"] == "frozen" and name not in original and not (source / "trust" / name).exists():
+                    original[name] = record
+                    locations[name] = parent
         verified = []
         for run in executions:
             if not run.reused or run.evidence not in original:
@@ -95,7 +106,7 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
             if (record.get("reused", False) or record["role"] != run.role or record["repetition"] != run.repetition
                     or record["snapshot_id"] != run.snapshot_id
                     or record["sha256"] != digest(Path(directory) / run.evidence)
-                    or record["sha256"] != digest(source / "trust" / run.evidence)):
+                    or record["sha256"] != digest(locations.get(run.evidence, source) / "trust" / run.evidence)):
                 raise ValueError("Recovered audit differs from the witnessed source execution")
             verified.append(run.evidence)
         manifest = dict(manifest, witnessed_recovered_executions=tuple(verified))
@@ -136,6 +147,22 @@ def independent_first_round(source, plan, binding, audit, benchmark, *, verify_p
 def load_reconciled_manifests(binding, source, audits, *, ancestors=frozenset()):
     """Read an explicitly supplied legacy index and recheck its independent witnesses."""
     ref = binding.get("reconciled_index")
+    if ref is None and binding.get('extend_audit_repeats') is True:
+        from trustrsi.integrations.flashrsi import create_benchmark
+
+        path = source / 'manifest.json'
+        if source in ancestors or digest(path) != binding['manifest_sha256']:
+            raise ValueError('Repeat extension source changed')
+        plan = json.loads(path.read_bytes())
+        first_round = {}
+        for item in plan['audits']:
+            name = item['name']
+            if name not in audits:
+                continue
+            context = independent_first_round(source, plan, binding, name, create_benchmark(item['benchmark']))
+            first_round[name] = {'task_ids': context.provenance['task_ids'],
+                                 'executions': [{**r, 'reused': False} for r in context.provenance['executions']]}
+        return first_round
     if ref is None:
         return {}
     path = Path(ref["path"])

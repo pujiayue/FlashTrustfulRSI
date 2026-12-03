@@ -10,7 +10,7 @@ from contextlib import closing
 from threading import Event
 from types import SimpleNamespace
 
-from trustrsi.evidence.claude_source import canonical_request
+from trustrsi.evidence.claude_source import _working_directory, canonical_request
 from trustrsi.evidence.claude_receipts import reconcile_claude_audit
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
@@ -86,6 +86,54 @@ def _failed_grep_request(body):
     return request
 
 
+def _rebase_readonly_paths(blocks, root, replacement):
+    for block in blocks:
+        if block.get("type") == "tool_use":
+            if block.get("name") not in {"Grep", "Glob", "Read"}:
+                raise ValueError("Expected a sealed read-only software tool")
+            for key in ("path", "file_path"):
+                value = block["input"].get(key)
+                if isinstance(value, str) and (value == root or value.startswith(root + "/")):
+                    if ".." in Path(value).parts:
+                        raise ValueError("Archived software tool path escapes its checkout")
+                    block["input"][key] = replacement + value[len(root):]
+        if block.get("type") == "tool_result" and block.get("is_error") is True:
+            value = block.get("content")
+            if isinstance(value, str) and value.startswith(("Path does not exist: ", "EISDIR: ")):
+                block["content"] = value.replace(root, replacement)
+
+
+def _repeat_request(body):
+    root = _working_directory(body)
+    request = canonical_request(body)
+    previous = []
+    for message in request["messages"]:
+        if isinstance(message["content"], list):
+            _rebase_readonly_paths(message["content"], root, "<isolated checkout>")
+            if message["role"] == "user":
+                _order_empty_glob_results(previous, message["content"])
+        previous = message["content"] if message["role"] == "assistant" else []
+    return request
+
+
+def _order_empty_glob_results(calls, results):
+    """Match two identical parallel observations while keeping cache markers in place."""
+    if not isinstance(calls, list) or len(calls) != 2 or len(results) != 2:
+        return
+    if not all(c.get("type") == "tool_use" and c.get("name") == "Glob" for c in calls):
+        return
+    if not all(
+        r.get("type") == "tool_result" and r.get("content") == "No files found"
+        and r.keys() <= {"type", "content", "tool_use_id", "cache_control"}
+        for r in results
+    ):
+        return
+    ids = [c["id"] for c in calls]
+    if len(set(ids)) == 2 and set(ids) == {r.get("tool_use_id") for r in results}:
+        for block, ident in zip(results, ids, strict=True):
+            block["tool_use_id"] = ident
+
+
 class SweClaudeAuditTail:
     """Replay matched accepted turns and replace only the rejected inference."""
 
@@ -93,17 +141,23 @@ class SweClaudeAuditTail:
         discarded = index["discarded"]
         call_id = discarded["call_id"]
         audit = manifest["audits"][0]["name"]
-        self.role = f"{audit}-selected"
+        repeat = manifest.get("resume_from", {}).get("extend_audit_repeats") is True
+        self.repeat = repeat
+        self.role = f"{audit}-selected" + ("-rep2" if repeat else "")
         self.invocation = f"{self.role}-000001"
         domain = manifest["source"]["name"]
         turn = {"swe_bench": 1, "evoagentbench-software-subset": 2}.get(domain)
+        if repeat and domain == "evoagentbench-software-subset":
+            turn = 7
+        self.request_key = _repeat_request if repeat else canonical_request
         if (
             manifest["scope"] != "development_only"
             or manifest["formal_data_used"]
             or manifest["algorithm"]["name"] != "opro"
             or turn is None
+            or (repeat and domain != "evoagentbench-software-subset")
             or manifest["environments"] != [{"name": "swe-sympy-localized"}]
-            or manifest.get("resume_from")
+            or (manifest.get("resume_from") and not repeat)
             or discarded["provider"] != "provider-messages"
             or call_id != f"{self.invocation}-{turn:04d}"
         ):
@@ -114,7 +168,7 @@ class SweClaudeAuditTail:
         result = json.loads((path / "result.json").read_bytes())
         self.original = run
         self.expected = [
-            (name, canonical_request(body), reply, checksum)
+            (name, self.request_key(body), reply, checksum)
             for name, body, reply, _, _, checksum in settled(
                 run, "messages", MESSAGES_URL, witnessed_rejection=call_id
             )
@@ -139,9 +193,13 @@ class SweClaudeAuditTail:
             or sha256((MESSAGES_URL + "\0" + raw).encode()).hexdigest() != checksum
         ):
             raise ValueError("The interrupted turn is not the settled tool refusal")
-        self.normalize = _failed_grep_request if self.expected else canonical_request
+        self.normalize = (_repeat_request if repeat else
+                          _failed_grep_request if self.expected else canonical_request)
+        self.archived_root = _working_directory(request) if repeat else None
         for _, _, response, _ in self.expected:
             validate_message(response)
+            if repeat:
+                _rebase_readonly_paths(deepcopy(response["content"]), self.archived_root, "<isolated checkout>")
         first_content = request["messages"][-1]["content"]
         if turn == 1 and (len(request["messages"]) != 1 or request["messages"][0]["role"] != "user"
                           or not isinstance(first_content, list) or [row["type"] for row in first_content] != ["text"]):
@@ -217,10 +275,13 @@ class SweClaudeAuditTail:
                 raise ValueError("Unexpected additional request after the localized final answer")
             if len(self.restored) < len(self.expected):
                 name, request, reply, checksum = self.expected[len(self.restored)]
-                if request_id != name or canonical_request(body) != request:
+                if request_id != name or self.request_key(body) != request:
                     raise ValueError("The settled localized software turn changed")
                 self.restored.append({"call_id": name, "request_sha256": checksum})
-                return deepcopy(reply)
+                response = deepcopy(reply)
+                if self.repeat:
+                    _rebase_readonly_paths(response["content"], self.archived_root, _working_directory(body))
+                return response
             if self.continued is not None:
                 return self._after_tool(provider, output, protocol, body, request_id)
             if request_id != self.rejected_id or self.normalize(body) != self.rejected:
@@ -230,7 +291,7 @@ class SweClaudeAuditTail:
                 "reused": self.restored, "retried_request": request_id,
                 "rejected_request_sha256": self.rejected_sha256,
             })
-            return provider.invoke(protocol, _ask_for_replacement(body), request_id=request_id)
+            return provider.invoke(protocol, _ask_for_replacement(body, text_only=self.repeat), request_id=request_id)
 
         return SimpleNamespace(budget=provider.budget, db=provider.db, invoke=invoke)
 
