@@ -47,6 +47,23 @@ class JobBenchRubricReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'original rubric scores'):
                 JobBenchEnvironment.verify_submission(record, execution, run, config)
 
+            event['judge_calls'] = 0
+            self.assertIsNone(JobBenchEnvironment.verify_submission(record, execution, run, config))
+            grades['rubrics'][0]['result'].update(
+                passed=False, criteria_passed=0,
+                overall_reasoning='No output files found in the model output directory.',
+            )
+            details.write_text(json.dumps(grades))
+            empty = JobBenchEnvironment.verify_submission(record, execution, run, config)
+            self.assertEqual((empty['grader'], empty['judge_calls'], empty['scores']),
+                             ('native_empty_submission', 0, {'reward': 0}))
+            with tarfile.open(archive, 'w') as sealed:
+                member = tarfile.TarInfo('deliverable.txt')
+                member.size = 1
+                sealed.addfile(member, io.BytesIO(b'a'))
+            event.update(submitted_files=1, submission_sha256=digest(archive))
+            self.assertIsNone(JobBenchEnvironment.verify_submission(record, execution, run, config))
+
     def test_holdout_replay_accepts_listing_metadata_only_and_uses_next_request(self):
         payload = {"config": {"source_dir": "/recorded/seed"}}
         fresh = {"config": {"source_dir": "/new/seed"}}

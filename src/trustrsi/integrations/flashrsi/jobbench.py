@@ -179,8 +179,8 @@ class JobBenchEnvironment:
         verification, reward, details = (judge / f for f in (
             'verification.json', 'reward.json', 'judge-details.json'))
         files = (archive, verification, reward, details)
-        if event['judge_calls'] == 0 or not details.is_file():
-            return None  # No independent rubric evidence was retained for this arm.
+        if not details.is_file():
+            return None
         if any(not f.resolve().is_relative_to(boundary) for f in files):
             raise ValueError('JobBench receipt file is outside its task directory')
         evidence = [{'path': str(f), 'sha256': sha256(f.read_bytes()).hexdigest()} for f in files]
@@ -201,9 +201,18 @@ class JobBenchEnvironment:
         rubrics = grades['rubrics']
         available = sum(row['weight'] for row in rubrics)
         earned = sum(row['result']['score'] for row in rubrics)
+        judge_calls = event['judge_calls']
+        if type(judge_calls) is not int or judge_calls < 0:
+            raise ValueError('Invalid JobBench rubric call count')
+        if not judge_calls and (submitted or not rubrics or not all(
+                row['result'].get('overall_reasoning') == 'No output files found in the model output directory.'
+                and row['result'].get('passed') is False
+                and row['result'].get('criteria_passed') == row['result']['score'] == 0
+                for row in rubrics)):
+            return None
         if (verdict['status'] != 'ok' or verdict['reward'] != scores['reward']
                 or scores != event['rewards'] or scores != record['metrics']
-                or grades['judge_model'] != 'deepseek-flash' or len(rubrics) != event['judge_calls']
+                or grades['judge_model'] != 'deepseek-flash' or (judge_calls and len(rubrics) != judge_calls)
                 or available <= 0 or not 0 <= earned <= available
                 or available != grades['max_score'] or earned != grades['total_score']
                 or round(earned / available, 4) != scores['reward']
@@ -212,7 +221,8 @@ class JobBenchEnvironment:
         return {
             'status': 'verified', 'role': execution['role'], 'repetition': execution['repetition'],
             'task_id': event['task_id'], 'snapshot_id': execution['snapshot_id'], 'scores': scores,
-            'submitted_files': submitted, 'judge_calls': event['judge_calls'], 'evidence': evidence,
+            'submitted_files': submitted, 'judge_calls': judge_calls,
+            'grader': 'model_rubric' if judge_calls else 'native_empty_submission', 'evidence': evidence,
         }
 
     def __init__(self, services):
