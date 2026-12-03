@@ -99,6 +99,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .web_analysis import WebAnalysisRevisionPrefix
 
         return await WebAnalysisRevisionPrefix.prepare(binding, recipe, image, upstream)
+    if binding.get('web_ambiguous_analysis_prefix') is True:
+        from .web_analysis import WebAmbiguousAnalysisPrefix
+
+        return await WebAmbiguousAnalysisPrefix.prepare(binding, recipe, image, upstream)
     if binding.get('web_analysis_prefix') is True:
         from .web_analysis import WebAnalysisPrefix
 

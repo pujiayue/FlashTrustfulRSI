@@ -328,8 +328,8 @@ class DigestEvidenceCorrection:
         return revise
 
 
-class ModularFindingFinalAnswer:
-    """Request the missing change field using the already observed analysis context."""
+class ModularAnalysisRevision:
+    """Ask for a single stateless revision of a specific sealed analysis result."""
 
     remaining = 0
 
@@ -348,35 +348,22 @@ class ModularFindingFinalAnswer:
         terminal, request, response, _, _, request_hash = rows[-1]
         (choice,) = response["choices"]
         answer = choice["message"]["content"]
-        (finding,) = json.loads(answer)
-        if not isinstance(finding, dict):
-            raise ValueError("Expected one sealed native finding object")
-        fields = dict(line.split(": ", 1) for line in original["prompt"].splitlines()[1:4])
-        targets = json.loads(fields["Editable module files"])
-        tasks = {row["task_id"] for row in json.loads(fields["Contrastive task evidence"])}
-        cited = finding.get("task_ids")
-        if (reason != "finding must cite an editable file and supplied tasks"
-                or original["editing"] or not original["prompt"].startswith("[ModularRSI: analyze]\n")
+        if (original["editing"] or not original["prompt"].startswith("[ModularRSI: analyze]\n")
                 or signature(original) != saved["input_sha256"]
                 or process["returncode"] or process["inference_calls"] != len(rows)
                 or [row[0] for row in rows] != [f"{name}-{i:04d}" for i in range(1, len(rows)+1)]
                 or native["stop_reason"] != "completed" or native["answer"] != answer
-                or choice["finish_reason"] != "stop" or choice["message"].get("tool_calls")
-                or set(finding) != {"target", "task_ids", "rationale"} or finding["target"] not in targets
-                or not isinstance(cited, list) or not cited or not set(cited) <= tasks
-                or not isinstance(finding["rationale"], str) or not finding["rationale"].strip()):
-            raise ValueError("Expected an otherwise valid analysis missing only the change field")
+                or choice["finish_reason"] != "stop" or choice["message"].get("tool_calls")):
+            raise ValueError("Expected the sealed stateless ModularRSI analysis reply")
+        feedback, reason_witness = self.revision(answer, original["prompt"], reason)
         self.first = rows[0][1]["messages"]
         if request["messages"][:len(self.first)] != self.first:
             raise ValueError("The terminal analysis changed its original task context")
-        feedback = ("Your previous finding lacked the required change field. Return one JSON array. "
-                    "Each finding must contain target, task_ids, rationale, and change. Use only supplied files "
-                    "and task IDs. Return [] if the available evidence does not support an actionable change.")
         self.context = [*request["messages"], {"role": "assistant", "content": answer},
                         {"role": "user", "content": feedback}]
         self.receipt = {"original_request": terminal, "request_sha256": request_hash,
                         "original_result_sha256": sha256((path / "result.json").read_bytes()).hexdigest(),
-                        "prior_official_calls": len(rows), "missing_field": "change"}
+                        "prior_official_calls": len(rows), **reason_witness}
 
     def bind(self, invoke, output):
         def revise(protocol, body, request_id=None):
@@ -388,3 +375,28 @@ class ModularFindingFinalAnswer:
             return invoke(protocol, {**body, "messages": self.context}, request_id=request_id)
 
         return revise
+
+
+class ModularFindingFinalAnswer(ModularAnalysisRevision):
+    """Request the missing change field using the already observed analysis context."""
+
+    @staticmethod
+    def revision(answer, prompt, reason):
+        (finding,) = json.loads(answer)
+        if not isinstance(finding, dict):
+            raise ValueError("Expected one sealed native finding object")
+        fields = dict(line.split(": ", 1) for line in prompt.splitlines()[1:4])
+        targets = json.loads(fields["Editable module files"])
+        tasks = {row["task_id"] for row in json.loads(fields["Contrastive task evidence"])}
+        cited = finding.get("task_ids")
+        if (reason != "finding must cite an editable file and supplied tasks"
+                or set(finding) != {"target", "task_ids", "rationale"} or finding["target"] not in targets
+                or not isinstance(cited, list) or not cited or not set(cited) <= tasks
+                or not isinstance(finding["rationale"], str) or not finding["rationale"].strip()):
+            raise ValueError("Expected an otherwise valid analysis missing only the change field")
+        return (
+            "Your previous finding lacked the required change field. Return one JSON array. "
+            "Each finding must contain target, task_ids, rationale, and change. Use only supplied files "
+            "and task IDs. Return [] if the available evidence does not support an actionable change.",
+            {"missing_field": "change"},
+        )

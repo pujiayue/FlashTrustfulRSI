@@ -153,6 +153,11 @@ class InvocationPrefix:
         archived_codex_analysis |= archived_source is not None and binding.get("finance_incomplete_json_worker") is True and (
             old["source"]["name"], old["algorithm"]["name"], old["harness"]
         ) == ("evopath-finance-subset", "modular_rsi", "codex")
+        archived_codex_analysis |= terminal_worker is not None and (
+            getattr(archived_source, "worker_reply_rule", None) == "competing_analysis_arrays"
+            and (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            == ("browsecomp", "modular_rsi", "codex")
+        )
         archived_mini_analysis = bool(
             correction and correction["rule"] == "modular_repeated_empty_analysis"
             and (old["source"]["name"], old["algorithm"]["name"], old["harness"]) == ("searchqa", "modular_rsi", "miniagent")
