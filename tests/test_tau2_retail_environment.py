@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.protocols.holdout import validate_holdout
 from trustrsi.integrations.flashrsi.tau2 import TauRetailEnvironment
-from trustrsi.integrations.flashrsi.tau_bank_tail import BankingRejectedToolTail
+from trustrsi.integrations.flashrsi.tau_bank_tail import BankingRejectedToolTail, BankingSimulatorRetryTail
 from trustrsi.integrations.flashrsi.tau_receipts import _messages_turn_receipts, _same_replayed_turn, snapshot_turn
 
 
@@ -62,6 +62,28 @@ class TauRoleUsageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BankingSimulatorReplayTests(unittest.TestCase):
+    def test_rate_limited_simulator_only_sends_the_matching_request_after_target_replay(self):
+        tail = BankingSimulatorRetryTail.__new__(BankingSimulatorRetryTail)
+        prompt = {"model": "deepseek-flash", "messages": [{"role": "user", "content": "Continue."}]}
+        tail.boundary = {"stream": False, "thinking": {"type": "disabled"}, **prompt}
+        tail.ordinal = 2
+        tail.simulator_rows = deque()
+        tail.turns = deque([object()])
+        tail.retried = tail.closed = False
+        tail.proof = {"simulator_replacement": {}}
+        provider = SimpleNamespace(invoke=Mock(return_value={"official": "reply"}), budget=object())
+        replay = tail.simulator(provider)
+        request_id = "tau2-1-simulator-2"
+        with self.assertRaisesRegex(ValueError, "did not reconstruct"):
+            replay.invoke("chat", prompt, request_id)
+        tail.turns.clear()
+        with self.assertRaisesRegex(ValueError, "did not reconstruct"):
+            replay.invoke("chat", {**prompt, "messages": []}, request_id)
+        provider.invoke.assert_not_called()
+        self.assertEqual(replay.invoke("chat", prompt, request_id), {"official": "reply"})
+        provider.invoke.assert_called_once_with("chat", prompt, request_id)
+        self.assertEqual(tail.proof["simulator_replacement"]["resumed_request"], request_id)
+
     def test_replayed_turn_allows_only_the_native_integer_count_encoding(self):
         original = {'output': 'Proceed.', 'usage': {'model_calls': 2, 'input_tokens': 150}}
         archived = {'output': 'Proceed.', 'usage': {'model_call_count': 2, 'input_tokens': 150}}

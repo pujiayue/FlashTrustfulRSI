@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
@@ -193,6 +194,93 @@ class SpreadsheetClaudeBudgetTail(_SpreadsheetClaudeAuditTail):
             return provider.invoke(protocol, body, request_id=request_id)
 
         return super().transport(SimpleNamespace(budget=provider.budget, db=provider.db, invoke=resume), output)
+
+
+class SpreadsheetClaudeReviewTail(_SpreadsheetClaudeAuditTail):
+    """Rebuild the workbook in a fresh sandbox and replace the undeclared review call."""
+
+    role = "heldout-frozen"
+    invocation = "heldout-frozen-000001"
+    tool = "mcp__trustrsi_task__workbook_review"
+
+    def __init__(self, run, manifest, index):
+        path = run / "invocations" / self.invocation
+        self.inputs, process, result = (_read(path / name) for name in ("input.json", "process.json", "result.json"))
+        audit = manifest["audits"][0]
+        task, = create_benchmark(audit["benchmark"]).load()["test"]
+        count = process["inference_calls"]
+        interrupted = f"{self.invocation}-{count:04d}"
+        selection = _read(run / "trust/selection.json")["snapshots"]
+        expected = {"provider": "provider-messages", "call_id": interrupted, "state": "invalid_response"}
+        if (
+            index["discarded"] != expected or process["returncode"] or count < 2
+            or signature(self.inputs) != result["input_sha256"] or result["document"]["status"] != "error"
+            or self.inputs["editing"] or self.inputs["snapshot_id"] != selection["initial"]["id"]
+            or self.inputs["environment"]["task_id"] != task.task_id
+            or self.inputs["environment"]["task_checksum"] != task.metadata["task_checksum"]
+        ):
+            raise ValueError("Expected the archived frozen worksheet with an undeclared review call")
+        rows = [row for row in settled(run, "messages", MESSAGES_URL, witnessed_rejection=interrupted)
+                if row[0].startswith(self.invocation + "-")]
+        if [row[0] for row in rows] != [f"{self.invocation}-{i:04d}" for i in range(1, count)]:
+            raise ValueError("Frozen workbook is missing settled Messages turns")
+        db = run / "provider-messages/deepseek-debug.sqlite3"
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as ledger:
+            raw, answer, checksum, error = ledger.execute(
+                "SELECT request,response,request_hash,error FROM calls WHERE call_id=? AND status='invalid_response'",
+                (interrupted,),
+            ).fetchone()
+        request, answer = json.loads(raw), json.loads(answer)
+        validate_message(answer)
+        tools = {tool["name"] for tool in request["tools"]}
+        if (error != f"ValueError: Provider returned an undeclared Messages tool: {self.tool}"
+                or sha256((MESSAGES_URL + "\0" + raw).encode()).hexdigest() != checksum
+                or self.tool in tools or _DECLARED not in tools
+                or {item["name"] for item in answer["content"] if item["type"] == "tool_use"} != {self.tool}):
+            raise ValueError("The interrupted workbook did not request the witnessed review tool")
+        for _, _, reply, *_ in rows:
+            validate_message(reply)
+        self.expected = [(name, self.canonical(body), reply, sha) for name, body, reply, _, _, sha in rows]
+        self.boundary = self.canonical(request)
+        self.receipt = {"original": str(run), "rejected_request": interrupted, "request_sha256": checksum,
+                        "invocation_sha256": digest(path / "input.json"), "stop_sha256": digest(path / "result.json")}
+        self.tails = {self.invocation: self}
+        self.restored = []
+        self.resumed = False
+        self.ready = Event()
+
+    def transport(self, provider, output):
+        def resume(protocol, body, request_id):
+            if not self.resumed:
+                if self.canonical(body) != self.boundary:
+                    raise ValueError("The reconstructed workbook request differs at its rejected turn")
+                body = deepcopy(body)
+                content = body["messages"][-1]["content"]
+                if body["messages"][-1]["role"] != "user" or not isinstance(content, list):
+                    raise ValueError("Expected a native worksheet observation before the replacement request")
+                content.append({"type": "text", "text": "Use only the declared workbook tools. "
+                                "If the worksheet is complete, use the declared submission tool."})
+                write_json(output / "continued-workbook-review.json",
+                           {**self.receipt, "reused": self.restored, "replacement_request_sha256": signature(body)})
+            return provider.invoke(protocol, body, request_id=request_id)
+
+        return super().transport(SimpleNamespace(budget=provider.budget, db=provider.db, invoke=resume), output)
+
+
+def reconcile_workbook_claude_review(run):
+    manifest = _read(run / "manifest.json")
+    if ((manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
+            != ("spreadsheetbench2", "darwinx", "claude_code")
+            or manifest["scope"] != "development_only" or manifest["formal_data_used"]
+            or manifest["runs_formal_eval"] or manifest.get("resume_from")):
+        raise ValueError("Expected the original interrupted DarwinX workbook audit")
+    index = reconcile_claude_audit(run)
+    (audit,) = index["audits"].values()
+    if {(item["role"], item["repetition"]) for item in audit["executions"]} != {
+            ("initial", 1), ("initial", 2), ("selected", 1), ("selected", 2)}:
+        raise ValueError("Workbook continuation requires four verified native grades")
+    tail = SpreadsheetClaudeReviewTail(run, manifest, index)
+    return {**index, "reconciler": "spreadsheet-claude-undeclared-review", "interruption": tail.receipt}, tail
 
 
 def reconcile_workbook_claude_budget(run):

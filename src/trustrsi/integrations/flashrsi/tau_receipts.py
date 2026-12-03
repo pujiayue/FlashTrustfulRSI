@@ -9,7 +9,7 @@ import sqlite3
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, verified_http_interruption
 from trustrsi.legacy.deepseek_anthropic import MESSAGES_URL, native_inference_payload
 
 from .tau2 import recorded_turn_usage
@@ -44,7 +44,8 @@ def _invocation(run, name, snapshot):
     return files, process, native
 
 
-def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None, reused_simulator=0):
+def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None, reused_simulator=0,
+                    simulator_rejection=None):
     event = row["messages"][-1]
     directory = run / ("environment-" + environment)
     candidates = (expected_receipt,) if expected_receipt else directory.glob("*.json")
@@ -68,7 +69,8 @@ def _audit_episodes(run, environment, row, snapshot, *, expected_receipt=None, r
     )
     sequence = int(receipt.stem)
     for role in ("simulator", "judge"):
-        rows = settled(run, role, _CHAT)
+        rows = settled(run, role, _CHAT, witnessed_rejection=simulator_rejection if role == "simulator" else None,
+                       rejected_state="http_error")
         matching = [c for c, *_ in rows if c.startswith(f"tau2-{sequence}-{role}-")]
         _require(
             len(matching) + (reused_simulator if role == "simulator" else 0)
@@ -102,7 +104,7 @@ def reconcile_tau_audit(run):
                      and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
     later_banking_arm = (benchmark == 'tau3_banking'
                          and (manifest['algorithm']['name'], manifest['harness']) in {
-                             ('ahe', 'openclaw'), ('arbor', 'pi'),
+                             ('ahe', 'openclaw'), ('arbor', 'pi'), ('rrsi', 'hermes'), ('evoprompt', 'pi'),
                          }
                          and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
     banking_audit_condition = (manifest.get('verified_frozen_source') or {}).get('audit_condition', {})
@@ -281,14 +283,14 @@ def _messages_turn_receipts(run, invocation, count, cap, provider_rows):
 
 
 def _completed_snapshot_arm(run, db, name, role, repetition, snapshot, environment, receipt,
-                            *, tail=None, endpoint=_CHAT):
+                            *, tail=None, endpoint=_CHAT, simulator_rejection=None):
     stem = _arm_name(name, role, repetition)
     archive = run / "trust" / f"{stem}.json"
     (row,) = _load(archive)
     reused_simulator = len(tail.simulator_rows) if tail else 0
     reused_targets = tuple(document for _, document in tail.turns) if tail else ()
     witness_paths = [_audit_episodes(run, environment, row, snapshot, expected_receipt=receipt,
-                                     reused_simulator=reused_simulator)]
+                                     reused_simulator=reused_simulator, simulator_rejection=simulator_rejection)]
     turns = [
         message["trajectory"]
         for message in row["messages"]
@@ -432,12 +434,14 @@ def _reconcile_snapshot_audit(run, name, environment, repeats):
 
 def load_banking_audit_tail(run, index):
     """Verify the sealed episode used by the Banking continuation."""
-    from .tau_bank_tail import BankingRejectedToolTail
+    from .tau_bank_tail import BankingRejectedToolTail, BankingSimulatorRetryTail
 
     spec = index['banking_audit_tail']
     episode = run/'environment-tau3-banking'/f"{spec['episode']:06d}.json"
     _require(digest(episode) == spec['sha256'], 'Banking audit interruption receipt changed')
     rejected = index['discarded']
+    if rejected['provider'] == 'provider-simulator':
+        return BankingSimulatorRetryTail(run, _load(episode), spec['episode'], spec['role'], rejected['call_id'])
     if rejected['provider'] == 'provider-responses':
         from .runtime.responses import DeepSeekResponsesProvider
 
@@ -491,8 +495,21 @@ def _reconcile_banking_audit(run, manifest, name, environment):
     stem = _arm_name(name, role, rep)
     snapshot = snapshots['initial' if role == 'frozen' else role]['id']
     path, failure = episodes[-1]
+    simulator_stop = (manifest['algorithm']['name'], manifest['harness'], role) == ('evoprompt', 'pi', 'frozen')
+    simulator_rejection = None
+    if simulator_stop:
+        episode = int(path.stem)
+        number = failure['role_calls']['simulator'] + 1
+        simulator_rejection = f'tau2-{episode}-simulator-{number}'
+        response = verified_http_interruption(run/'provider-simulator/deepseek-debug.sqlite3',
+                                              simulator_rejection, _CHAT)
+        _require(response['http_status'] == 429
+                 and failure['inference_failures'] == [{'role': 'simulator', 'error_type': 'TransportError'}]
+                 and failure['native_error'] == 'litellm.BadGatewayError: BadGatewayError: OpenAIException - Error code: 502',
+                 'Expected an official simulator rate limit on the frozen control')
     _require(failure['snapshot_id'] == snapshot and not failure['timeout'] and not failure['child_exit']
-             and not failure['inference_failures'] and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
+             and (simulator_stop or (not failure['inference_failures']
+                                     and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'))
              and (previous_tail is None or previous_tail[0] != stem),
              'The Banking audit must stop at a new native target episode')
     codex = manifest['harness'] == 'codex'
@@ -515,9 +532,22 @@ def _reconcile_banking_audit(run, manifest, name, environment):
             tail = previous_tail[1] if previous_tail and previous_tail[0] == saved_stem else None
             saved_task_id, entry = _completed_snapshot_arm(
                 run, db, name, saved_role, saved_rep, saved_snapshot, environment, receipt, tail=tail,
-                endpoint=endpoint)
+                endpoint=endpoint, simulator_rejection=simulator_rejection)
             _require(task_id == saved_task_id, 'The retained Banking audit changed task')
             entries.append(entry)
+        if simulator_stop:
+            _require(not db.execute("SELECT 1 FROM calls WHERE status!='success' LIMIT 1").fetchone(),
+                     'The frozen simulator stop must not discard target calls')
+            index = {
+                'schema': 'trustrsi.reconciled-executions.v1', 'reconciler': 'tau-text', 'source': str(run),
+                'manifest_sha256': digest(run/'manifest.json'), 'model_calls': 0,
+                'audits': {name: {'task_ids': [task_id], 'executions': entries}},
+                'discarded': {'provider': 'provider-simulator', 'call_id': simulator_rejection,
+                              'state': 'http_error'},
+                'banking_audit_tail': {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)},
+            }
+            load_banking_audit_tail(run, index)
+            return index
         (rejected,) = db.execute(
             "SELECT call_id,status,error,request,response,request_hash FROM calls WHERE status!='success'").fetchall()
     call, state, *_ = rejected

@@ -1,12 +1,15 @@
 """Reconstruct an interrupted Banking episode from settled target and simulator turns."""
 
 from collections import deque
+from contextlib import closing
 from copy import deepcopy
 import json
+import re
+import sqlite3
 from types import SimpleNamespace
 
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.provider_receipts import settled, verified_http_interruption
 from trustrsi.integrations.flashrsi import native_adapter
 
 from .tau_receipts import snapshot_turn
@@ -23,7 +26,7 @@ class _BankingEpisodeWindow:
     retry_note = _RETRY_NOTE
 
     def __init__(self, source, receipt, episode, first_turn, last, rejection, *, role_stem='source',
-                 target_route=('chat', _CHAT), rejected_state='invalid_response'):
+                 target_route=('chat', _CHAT), rejected_state='invalid_response', simulator_rejection=None):
         self.task_id = receipt['task_id']
         self.task_checksum = receipt['task_checksum']
         self.snapshot = receipt['snapshot_id']
@@ -54,7 +57,9 @@ class _BankingEpisodeWindow:
         if target:
             raise ValueError('Unexpected retained Banking target turn')
         prefix = f'tau2-{episode}-simulator-'
-        self.simulator_rows = deque(row for row in settled(source, 'simulator', _CHAT)
+        self.simulator_rows = deque(row for row in settled(source, 'simulator', _CHAT,
+                                                           witnessed_rejection=simulator_rejection,
+                                                           rejected_state='http_error')
                                     if row[0].startswith(prefix))
         if (not self.simulator_rows or [row[0] for row in self.simulator_rows] !=
                 [f'{prefix}{i}' for i in range(1, receipt['role_calls']['simulator']+1)]):
@@ -160,3 +165,40 @@ class BankingClosedEpisode(_BankingEpisodeWindow):
             raise ValueError('Expected a complete independently scored Banking episode')
         super().__init__(source, receipt, episode, first_turn, last, rejected_call)
         self.proof['expected_reward'] = receipt['reward']
+
+
+class BankingSimulatorRetryTail(_BankingEpisodeWindow):
+    """Resume the simulator's first rate-limited request after the observed dialogue."""
+
+    def __init__(self, source, failure, episode, role, rejected):
+        provider = source/'provider-simulator/deepseek-debug.sqlite3'
+        receipt = verified_http_interruption(provider, rejected, _CHAT)
+        self.ordinal = failure['role_calls']['simulator'] + 1
+        if receipt['http_status'] != 429 or rejected != f'tau2-{episode}-simulator-{self.ordinal}':
+            raise ValueError('The next Banking simulator request does not match its historical rate limit')
+        with closing(sqlite3.connect(provider.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            (raw,) = db.execute('SELECT request FROM calls WHERE call_id=?', (rejected,)).fetchone()
+        self.boundary = json.loads(raw)
+        invocations = sorted(p for p in (source/'invocations').glob(role+'-*')
+                             if re.fullmatch(re.escape(role)+r'-[0-9]{6}', p.name))
+        if not invocations or [p.name for p in invocations] != [
+                f'{role}-{i:06d}' for i in range(1, len(invocations)+1)]:
+            raise ValueError('The stopped Banking simulator lacks a contiguous target history')
+        super().__init__(source, failure, episode, 1, len(invocations)+1, None,
+                         role_stem=role, simulator_rejection=rejected)
+        self.proof['simulator_replacement'] = {'replaced_request': rejected, **receipt}
+
+    def simulator(self, provider):
+        previous = super().simulator(provider)
+
+        def invoke(protocol, body, request_id):
+            if not self.simulator_rows and not self.retried:
+                current = {'stream': False, 'thinking': {'type': 'disabled'}, **body}
+                if (self.turns or protocol != 'chat' or current != self.boundary
+                        or request_id.rsplit('-', 2)[-2:] != ['simulator', str(self.ordinal)]):
+                    raise ValueError('The simulator did not reconstruct the sealed Banking request')
+                self.retried = True
+                self.proof['simulator_replacement']['resumed_request'] = request_id
+            return previous.invoke(protocol, body, request_id)
+
+        return SimpleNamespace(budget=provider.budget, invoke=invoke)

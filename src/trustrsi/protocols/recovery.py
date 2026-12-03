@@ -308,6 +308,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, spreadsheet_claude_tail = reconcile_workbook_claude_budget(source)
             if index != expected:
                 raise ValueError('Unverified Claude workbook request boundary')
+        elif index.get('reconciler') == 'spreadsheet-claude-undeclared-review':
+            from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import reconcile_workbook_claude_review
+
+            expected, spreadsheet_claude_tail = reconcile_workbook_claude_review(source)
+            if index != expected:
+                raise ValueError('Unverified frozen Claude workbook review boundary')
+            discarded = expected['discarded']
         elif index.get('reconciler') == 'web-claude-declared-tools':
             from trustrsi.integrations.flashrsi.web_claude_audit import reconcile_web_claude_audit
 
