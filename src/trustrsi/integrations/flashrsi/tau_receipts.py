@@ -105,7 +105,8 @@ def reconcile_tau_audit(run):
                          and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
     banking_audit_condition = (manifest.get('verified_frozen_source') or {}).get('audit_condition', {})
     frozen_banking_tail = (
-        benchmark == 'tau3_banking' and manifest['harness'] == 'hermes'
+        benchmark == 'tau3_banking'
+        and (manifest['harness'] == 'hermes' or (manifest['algorithm']['name'], manifest['harness']) == ('ahe', 'pi'))
         and (manifest.get('frozen') or manifest.get('resumed_frozen_audit') is True)
         and banking_audit_condition.get('benchmark') == 'tau3_banking'
         and banking_audit_condition.get('frozen_audit_max_steps') == config.get('max_steps')
