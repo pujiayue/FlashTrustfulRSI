@@ -212,6 +212,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .appworld_receipts import AppWorldSourcePrefix
 
         return AppWorldSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("appworld_analysis_prefix") is True:
+        from .appworld_receipts import AppWorldAnalysisPrefix
+
+        return AppWorldAnalysisPrefix(binding, recipe, image, upstream)
     if binding.get("appworld_arbor_balance_prefix") is True:
         from .appworld_pi_balance import AppWorldArborBalancePrefix
 

@@ -1,11 +1,11 @@
 """Reuse a witnessed AppWorld baseline before repeating an interrupted candidate."""
 
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import replace
 import json
 from pathlib import Path
 
-from trustrsi.evidence.invocation_prefix import settled_spend, signature
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
@@ -59,6 +59,141 @@ def _witnessed_episode(benchmark, task, record, path, snapshot, max_turns, calls
         dict(graded.metrics) == record["metrics"], "AppWorld native scores changed"
     )
     return graded, files
+
+
+def _appworld_tool_failure_counts(document, requests):
+    """Count native tool errors that reached the next settled actor request."""
+    ordinal, errors = 0, Counter()
+    marker = 'RuntimeError: Tenant tool failed: '
+    code = {'error': {'message': 'RuntimeError', 'type': 'ftrsi_inference_error'}}
+    for event in document['messages']:
+        if event.get('type') == 'api_request':
+            ordinal += 1
+        if event.get('role') != 'tool' or not isinstance(event.get('content'), str):
+            continue
+        try:
+            payload = json.loads(event['content'])
+        except json.JSONDecodeError:
+            continue
+        output = payload.get('output') if isinstance(payload, dict) else None
+        if not isinstance(output, str) or marker not in output:
+            continue
+        _require(0 < ordinal < len(requests), 'AppWorld tool error has no subsequent model receipt')
+        originals = [row for row in requests[ordinal][1]['messages'] if row.get('role') == 'tool'
+                     and row.get('tool_call_id') == event['tool_call_id'] and row.get('content') == event['content']]
+        _require(len(originals) == 1, 'AppWorld tool error changed before the next model request')
+        for line in output.splitlines():
+            if marker not in line:
+                continue
+            value, _ = json.JSONDecoder().raw_decode(line.split(marker, 1)[1].lstrip())
+            _require(value == code, 'Unexpected original AppWorld tool error')
+            errors[ordinal] += 1
+    _require(ordinal == len(requests), 'AppWorld trajectory request count differs from the settled calls')
+    return errors
+
+
+class _AppWorldContrastArchive:
+    """Restore graded contrast episodes in order, including witnessed tool failures."""
+
+    auxiliary = ()
+    worker_reply_rule = 'identical_json_repeat'
+
+    def __init__(self, source, old):
+        benchmark = create_benchmark(old['source'])
+        splits = benchmark.load()
+        _require(not splits['test'], 'AppWorld optimizer must only see development tasks')
+        tasks = {task.task_id: task for split in ('train', 'dev') for task in splits[split]}
+        environment, = old['environments']
+        _require(environment['name'] == 'appworld-native-api', 'Expected the original AppWorld grader')
+        events = _read(source / 'trust/events.json')
+        _require([(event['kind'], event['native_sequence']) for event in events]
+                 == [('contrast', 1), ('contrast', 2), ('contrast_groups', 3), ('worker', 4)],
+                 'Expected the two graded AppWorld contrasts and one interrupted analysis')
+        self.entries, self.receipts, self.proof = {}, deque(), []
+        paid = tuple(settled(source, 'chat', _CHAT))
+        snapshot = native_adapter.snapshots.load_verified(source / 'trust/initial.json').id
+        for index in (1, 2):
+            trace = source / 'trust/native/trajectories' / f'{index:05d}-contrast.json'
+            native = _read(trace)
+            row, = native['trajectories']
+            task = tasks[row['task']['task_id']]
+            name = f'source-{index:06d}'
+            folder = source / 'invocations' / name
+            calls = [call for call in paid if call[0].startswith(name + '-')]
+            _require(bool(calls) and [call[0] for call in calls] ==
+                     [f'{name}-{i:04d}' for i in range(1, len(calls) + 1)], 'AppWorld source calls are not contiguous')
+            graded, files = _witnessed_episode(benchmark, task, row, folder, snapshot,
+                                                old['target']['max_turns'], len(calls))
+            document = _read(folder / 'result.json')['document']
+            process = _read(folder / 'process.json')
+            final, = calls[-1][2]['choices']
+            verdict = row['messages'][-1]
+            _require(final['finish_reason'] == 'stop' and not final['message'].get('tool_calls')
+                     and final['message']['content'] == document['output'] and native['snapshot_id'] == snapshot
+                     and verdict['image_id'] == environment['image'] and verdict['appworld_version'] == '0.1.3.post1'
+                     and type(verdict['success']) is bool,
+                     'The original AppWorld grade differs from its task image or final model response')
+            failures = process['wire_errors']
+            _require(all(entry.keys() == {'error_type', 'calls'} and entry['error_type'] == 'RuntimeError'
+                         and type(entry['calls']) is int for entry in failures)
+                     and Counter(entry['calls'] for entry in failures) == _appworld_tool_failure_counts(document, calls),
+                     'The original AppWorld tool failures are not fully witnessed')
+            witnesses = {str(path): digest(path) for path in (*files, trace)}
+            self.entries[name] = (len(calls), process)
+            self.receipts.append((snapshot, graded, witnesses))
+            self.proof.append({'invocation': name, 'task_id': task.task_id, 'score': dict(graded.metrics),
+                               'official_actor_calls': len(calls), 'observed_tool_failures': len(failures),
+                               'files': witnesses})
+
+    def confirm_paid_invocation(self, folder, process, count):
+        _require(self.entries.pop(folder.name, None) == (count, process),
+                 'Unexpected or changed AppWorld source invocation')
+
+    def bind(self, runtime):
+        async def run(agent, task):
+            if not self.receipts:
+                return await runtime(agent, task)
+            snapshot, row, witnesses = self.receipts[0]
+            _require(agent.snapshot.id == snapshot and task == row.task, 'AppWorld contrast task or snapshot changed')
+            _require(all(digest(Path(path)) == value for path, value in witnesses.items()),
+                     'AppWorld contrast result changed after verification')
+            self.receipts.popleft()
+            return row
+
+        return run
+
+
+class AppWorldAnalysisPrefix(InvocationPrefix):
+    """Reuse the original contrasts and losslessly normalize a repeated analysis reply."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        source = Path(binding['directory']).resolve()
+        path = source / 'manifest.json'
+        old = _read(path)
+        correction = binding.get('worker_reply_repair')
+        _require(set(binding) == {'directory', 'manifest_sha256', 'appworld_analysis_prefix', 'worker_reply_repair'}
+                 and binding['appworld_analysis_prefix'] is True and digest(path) == binding['manifest_sha256']
+                 and (old['source']['name'], old['harness'], old['algorithm']['name']) == ('appworld', 'hermes', 'modular_rsi')
+                 and old['scope'] == 'development_only' and old['formal_data_used'] is False
+                 and _read(source / 'status.json')['status'] == 'failed'
+                 and correction == {'invocation': 'worker-000001', 'rule': 'identical_json_repeat'},
+                 'Expected the original AppWorld analysis interruption')
+        self.archive = _AppWorldContrastArchive(source, old)
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
+        _require(not self.archive.entries, 'Unmatched original AppWorld source calls')
+
+    def worker_transport(self, provider):
+        return provider
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def verify_history(self, trust):
+        _require(not self.archive.receipts, 'Original AppWorld source episodes were not consumed')
+        super().verify_history(trust)
+        write_json(trust / 'continued-appworld-analysis.json', {'source': str(self.source),
+                   'source_episodes': self.archive.proof, 'reused_worker_invocations': len(self.used),
+                   'scope': 'development_only'})
 
 
 class AppWorldSourcePrefix:
