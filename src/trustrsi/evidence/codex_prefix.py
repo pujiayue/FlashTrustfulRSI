@@ -179,8 +179,9 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
         selection = self.source / 'trust/selection.json'
         state = read(self.source / 'status.json')
         old_budget, new_budget = original['budget'], recipe['budget']
+        required = {'directory', 'manifest_sha256', 'replayed_source', 'replayed_source_sha256'}
         require(
-            set(binding) == {'directory', 'manifest_sha256', 'replayed_source', 'replayed_source_sha256'}
+            required <= binding.keys() <= required | {'terminal_suffix'}
             and digest(manifest) == binding['manifest_sha256']
             and (original['source']['name'], original['algorithm']['name'], original['harness']) == (
                 'aime', 'modular_rsi', 'codex',
@@ -249,18 +250,27 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
                     and signature(read(folder / 'input.json')) == document['input_sha256'],
                     'A completed native invocation lost its evidence')
             self.pending[name] = {f: digest(folder / f) for f in ('input.json','process.json','result.json')}
-        final, final_run = self._terminal_reply(binding, original, counts[self.terminal])
+        if 'terminal_suffix' in binding:
+            from .codex_terminal_suffix import verify_terminal_suffix
+
+            require(digest(self.reconstruction / 'result.json') == binding['replayed_source_sha256'],
+                    'The sealed AIME result changed')
+            suffix, suffix_spend = verify_terminal_suffix(self.source, self.terminal, original, self.reconstruction,
+                                                        binding['terminal_suffix'], counts[self.terminal])
+        else:
+            final, final_run = self._terminal_reply(binding, original, counts[self.terminal])
+            suffix, suffix_spend = (final,), settled_spend(final_run, 1)
         terminal_location = self.reconstruction / 'invocations/source-000001'
         self.receipt_locations[self.terminal] = self.reconstruction, terminal_location
         self.pending[self.terminal] = {
             f: digest(terminal_location / f) for f in ('input.json','process.json','result.json')
         }
         self.original_names = frozenset(self.pending)
-        calls = (*responses, *chat, final)
+        calls = (*responses, *chat, *suffix)
         self.usage = {'requests': preceding.usage['requests'] + len(calls),
                       'input_tokens': preceding.usage['input_tokens'] + sum(row[3] for row in calls),
                       'output_tokens': preceding.usage['output_tokens'] + sum(row[4] for row in calls)}
-        self.spent = preceding.spent + settled_spend(self.source, len(calls) - 1) + settled_spend(final_run, 1)
+        self.spent = preceding.spent + settled_spend(self.source, len(responses) + len(chat)) + suffix_spend
 
     def _terminal_reply(self, binding, original, reused):
         from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
