@@ -10,12 +10,13 @@ from trustrsi.experiments.reports.coverage import collect_batch,report,metric_le
 from trustrsi.provider import write_json
 
 
-def recheck_attempts(attempts, batches):
+def recheck_attempts(attempts, batches, job_ids=None):
     """Refresh existing unaccepted rows once, leaving historical passes sealed."""
     refreshed = {}
+    found = set()
     existing = {(Path(row['batch']).resolve(), row['job_id']): row for row in attempts}
     for batch in batches:
-        for row in collect_batch(batch):
+        for row in collect_batch(batch, job_ids=job_ids):
             key = Path(row['batch']).resolve(), row['job_id']
             prior = existing.get(key)
             if prior is None or key in refreshed:
@@ -28,7 +29,12 @@ def recheck_attempts(attempts, batches):
                                     or prior.get('task_outcomes') != row.get('task_outcomes')
                                     or prior.get('snapshots') != row.get('snapshots')):
                 raise ValueError('A recheck cannot overwrite recorded scores or snapshots')
+            if job_ids is not None and row['job_id'] in found:
+                raise ValueError('A selected job ID matches more than one batch')
+            found.add(row['job_id'])
             refreshed[key] = row
+    if job_ids is not None and (missing := job_ids - found):
+        raise ValueError('Missing selected recheck jobs: ' + ', '.join(sorted(missing)))
     return [refreshed.get((Path(row['batch']).resolve(), row['job_id']), row) for row in attempts]
 
 
@@ -40,6 +46,7 @@ def main():
     p.add_argument('--append-batches',nargs='+',type=Path,default=[],help='Add only new run identities to a hashed snapshot')
     p.add_argument('--recheck-batches', nargs='+', type=Path, default=[],
                    help='Recheck existing unaccepted rows under the original runtime and data configuration')
+    p.add_argument('--recheck-jobs', nargs='+', help='Refresh only these job IDs in the rechecked batches')
     p.add_argument('--definedness-replays',nargs='+',type=Path,default=[],help='Fresh native regrades for mathematically undefined ratios')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
@@ -52,6 +59,8 @@ def main():
         p.error('Use either batches or one hashed coverage snapshot; a snapshot retains its existing DTap receipts')
     if (args.append_batches or args.recheck_batches) and not args.sealed_coverage:
         p.error('Appending or rechecking batches requires a hashed coverage snapshot')
+    if args.recheck_jobs and not args.recheck_batches:
+        p.error('Selected recheck jobs require --recheck-batches')
     captured=None
     if args.sealed_coverage:
         if file_receipt(args.sealed_coverage)['sha256'] != args.sealed_coverage_sha256:
@@ -62,7 +71,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     attempts=captured['attempts'] if captured else [row for root in args.batches for row in collect_batch(root)]
     if args.recheck_batches:
-        attempts = recheck_attempts(attempts, args.recheck_batches)
+        attempts = recheck_attempts(attempts, args.recheck_batches,
+                                    set(args.recheck_jobs) if args.recheck_jobs else None)
     if args.append_batches:
         attempts=merge_attempts(attempts,[row for root in args.append_batches for row in collect_batch(root)])
     passive_replay_skips=[]
@@ -84,6 +94,8 @@ def main():
         result['continued_from_coverage']=file_receipt(args.sealed_coverage)
         result['appended_batches']=[str(path.resolve()) for path in args.append_batches]
         result['rechecked_batches']=[str(path.resolve()) for path in args.recheck_batches]
+        if args.recheck_jobs:
+            result['rechecked_jobs'] = sorted(set(args.recheck_jobs))
     dtap=list(captured.get('dtap',[])) if captured else []
     from trustrsi.core.results import EvidenceRef
     from trustrsi.evidence.store import ArtifactStore

@@ -2,6 +2,39 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_recheck_only_reads_the_named_run_in_a_sealed_batch(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from scripts.pjy_matrix_report import recheck_attempts
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = {'algorithm': 'rrsi', 'harness': 'claude_code', 'source_benchmark': 'browsecomp'}
+            jobs = [{**config, 'job_id': name} for name in ('accepted', 'pending')]
+            (root / 'batch.json').write_text(json.dumps({'jobs': jobs}))
+            historical, pending = [
+                {**job, 'batch': str(root), 'audits': {}, 'online_verified': False} for job in jobs
+            ]
+            historical.update(state={'status': 'completed'}, online_verified=True)
+            pending['state'] = {'status': 'running'}
+            accepted_run = root / 'runs' / 'accepted'
+            accepted_run.mkdir(parents=True)
+            (accepted_run / 'result.json').write_text('would fail parsing if read')
+            result_dir = root / 'runs' / 'pending'
+            result_dir.mkdir()
+            (result_dir / 'status.json').write_text(json.dumps({'status': 'failed'}))
+
+            archived, updated = recheck_attempts([historical, pending], [root], {'pending'})
+            self.assertIs(archived, historical)
+            self.assertEqual(updated['state']['status'], 'failed')
+            (accepted_run / 'result.json').unlink()
+            with self.assertRaisesRegex(ValueError, 'previously accepted'):
+                recheck_attempts([historical, pending], [root], {'accepted'})
+            with self.assertRaisesRegex(ValueError, 'Missing selected recheck jobs: absent'):
+                recheck_attempts([historical, pending], [root], {'absent'})
+
     def test_minimal_launch_record_derives_transfer_from_the_sealed_manifest(self):
         inventory = {'algorithms': ['opro'], 'benchmarks': ['hotpotqa', 'musique'], 'harnesses': ['miniagent']}
         attempt = {'algorithm': 'opro', 'harness': 'miniagent', 'source_benchmark': 'hotpotqa',

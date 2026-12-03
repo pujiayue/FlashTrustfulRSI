@@ -74,9 +74,12 @@ def verified_calls(ledgers, config):
     return successful, verified, discarded if verified else []
 
 
-def collect_batch(root):
+def collect_batch(root, *, job_ids=None):
+    """Read all runs or only the named runs from a batch manifest."""
     root=Path(root);batch=read(root/'batch.json');rows=[]
     for job in batch['jobs']:
+        if job_ids is not None and job['job_id'] not in job_ids:
+            continue
         run=root/'runs'/job['job_id'];receipt=root/(job['job_id']+'.receipt.json')
         launcher = read(receipt) if receipt.is_file() else {}
         state=read(run/'status.json') if (run/'status.json').exists() else {'status':'not_started'}
