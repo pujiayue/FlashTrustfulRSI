@@ -1,5 +1,6 @@
 """Resume a native web research rollout from recorded public tool replies."""
 
+from collections import deque
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ from trustrsi.provider import write_json
 from .deepsearch_audit import PublicChatAuditTail
 from .runtime.public_search import PublicSearchTools
 from .web_research import archived_public_tools
+from .web_research_receipts import bind_web_episode_replay, replay_judge, verify_web_episode
 
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
@@ -223,6 +225,8 @@ def _openclaw_public_operations(replies, terminal):
 class OpenClawBrowseCompCompletion:
     """Continue the first MetaHarness source answer from the observed public results."""
 
+    replay_worker_invocations = False
+
     def __init__(self, binding, recipe, image, upstream):
         self.source = run = Path(binding["directory"]).resolve()
         manifest = run / "manifest.json"
@@ -285,3 +289,86 @@ class OpenClawBrowseCompCompletion:
 
     def verify_history(self, directory):
         self.partial_target.verify(directory)
+
+
+class OpenClawBrowseCompBaselinePrefix:
+    """Keep the recovered source grade when a stateless worker has yet to start."""
+
+    replay_worker_invocations = False
+
+    @classmethod
+    async def prepare(cls, binding, recipe, image, upstream):
+        from . import create_benchmark
+
+        run = Path(binding["directory"]).resolve()
+        manifest = run / "manifest.json"
+        old = _read(manifest)
+        state = _read(run / "status.json")
+        _require(
+            set(binding) == {"directory", "manifest_sha256", "openclaw_browsecomp_recovered_baseline"}
+            and digest(manifest) == binding["manifest_sha256"] and old["image"] == image
+            and old["upstream_commit"] == upstream and old["scope"] == "development_only"
+            and old["model"] == "deepseek-flash" and not old["formal_data_used"] and not old["runs_formal_eval"]
+            and all(k == "invocation_prefix" or old.get(k) == v for k, v in recipe.items())
+            and state["status"] == "failed"
+            and state["error"] == "'OpenClawBrowseCompCompletion' object has no attribute 'original_editor_instruction'"
+            and not (run / "trust/selection.json").exists()
+            and sorted(p.name for p in (run / "invocations").iterdir()) == [_INVOCATION, "worker-000001"]
+            and not any((run / "invocations/worker-000001").iterdir()),
+            "Expected the completed BrowseComp source interrupted before the editor request",
+        )
+        initial = OpenClawBrowseCompCompletion(old["invocation_prefix"], recipe, image, upstream)
+        (final,) = tuple(settled(run, "chat", _ENDPOINT))
+        (choice,) = final[2]["choices"]
+        tail = initial.partial_target
+        note = {"role": "user",
+                "content": "Use the public evidence already retrieved and return the requested final answer. Do not call more tools."}
+        expected = {**tail.terminal, "messages": [*tail.terminal["messages"], note], "tool_choice": "none"}
+        _require(final[:2] == (initial.stopped, expected)
+                 and choice["finish_reason"] == "stop" and not choice["message"].get("tool_calls"),
+                 "Recovered BrowseComp answer does not match the original continuation")
+        trace = run / "trust/native/trajectories/00001-baseline.json"
+        (row,) = _read(trace)["trajectories"]
+        _require(choice["message"]["content"] == row["output"]
+                 and row["messages"][-2]["operations"] == list(tail.operations),
+                 "Recovered BrowseComp answer or observations changed")
+        judges = tuple(settled(run, "judge", _ENDPOINT))
+        _require(len(judges) == 1, "Expected the sole sealed independent BrowseComp judge")
+        judge, unused = replay_judge(judges, old["budget"]["per_call_output"])
+        benchmark = create_benchmark(old["source"])
+        splits = benchmark.load()
+        tasks = {t.task_id: t for group in ("train", "dev") for t in splits[group]}
+        entry, proof = await verify_web_episode(
+            run, benchmark, tasks, judge, 1, run / "invocations" / _INVOCATION, (trace, row),
+            len(tail.replies) + 1, miniagent=False,
+        )
+        _require(not unused, "The sealed independent BrowseComp judge was not used")
+        self = cls()
+        self.source, self.original_source = run, initial.source
+        self.archive = deque([entry])
+        self.proof = {**proof, "actual_final_request_sha256": final[-1], "judge_request_sha256": judges[0][-1]}
+        additional = (final, *judges)
+        self.usage = dict(requests=initial.usage["requests"] + len(additional),
+                          input_tokens=initial.usage["input_tokens"] + sum(r[3] for r in additional),
+                          output_tokens=initial.usage["output_tokens"] + sum(r[4] for r in additional))
+        self.spent = initial.spent + settled_spend(run, len(additional))
+        return self
+
+    def bind(self, runtime):
+        return bind_web_episode_replay(self.archive, runtime)
+
+    def worker_transport(self, provider):
+        return provider
+
+    def remaining_budget(self, budget):
+        return replace(budget, **{key: getattr(budget, key) - value for key, value in self.usage.items()})
+
+    def verify_history(self, directory):
+        old = _read(self.source / "trust/events.json")
+        new = _read(directory / "events.json")
+        _require(not self.archive and new[:len(old)] == old,
+                 "The resumed MetaHarness run changed its recovered native baseline")
+        write_json(directory / "continued-browsecomp-baseline.json", {
+            "source": str(self.source), "original_source": str(self.original_source),
+            "baseline": self.proof, "model_calls_in_replay": 0,
+        })

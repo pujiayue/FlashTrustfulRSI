@@ -91,6 +91,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("openclaw_browsecomp_recovered_baseline") is True:
+        from .web_research_completion import OpenClawBrowseCompBaselinePrefix
+
+        return await OpenClawBrowseCompBaselinePrefix.prepare(binding, recipe, image, upstream)
     if binding.get('web_codex_source_prefix') is True:
         from .web_research_codex_source import WebResearchCodexSourcePrefix
 
