@@ -8,7 +8,7 @@
 
 四条在线通道在 02:24 左右收到 DeepSeek 官方 HTTP 402 余额不足并结算停止。GDPval × Arbor × Claude Code 新增一个真实开发通过，单题五次原生分依次为 **0.9、0.8、0.9、0.8、0.85**，有 49 条官方成功回执。GDPval × SkillOpt × Codex 保留四次真实判分 **0、0、0.9、0**。147 的 `pjy-gdpval-frozen-v2004-proof/verified-boundary.json` 证明可复用九轮历史工具交互，并准确到达冻结无更新的下一条请求。该预检调用模型零次，剩余对照要等官方 API 额度恢复。
 
-`scripts/pjy_frozen_queue.py --preflight-only` 可在恢复额度前核对冻结配方的原生镜像、数据和运行依赖。它只有预检结果，不领取组合，不生成真实执行回执。第一批 DeepSWE、Terminal-Bench 和 GDPval 共 12 个冻结配方通过原生预检。余额恢复后仍需完成缺失的真实模型评分。报告、得分、轨迹与工作簿位于 147 的 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v2002/`。
+`scripts/pjy_frozen_queue.py --preflight-only` 可在恢复额度前核对冻结配方的原生镜像、数据和运行依赖。它只有预检结果，不领取组合，不生成真实执行回执。147 上三批原生预检已覆盖全部 234 个有冻结配方的待首验组合，跨 8 个基准，逐条对齐 v2002 的未验收清单。预检索引在 `pjy-native-readiness-v2010/verified-readiness-index.json`。另有 7 个旧失败组合已找到选版和四轮留出记录，只有冻结无更新对照缺失。其中 GDPval/Codex 已核验到下一条请求，其余须先校验四轮旧回执及各自续跑边界。余额恢复后按证据补真实评分。报告、得分、轨迹与工作簿位于 147 的 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v2002/`。
 
 ## v1990 Hermes 留出修复通过真实验收
 
