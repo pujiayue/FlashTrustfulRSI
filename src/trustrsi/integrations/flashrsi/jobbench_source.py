@@ -85,6 +85,10 @@ class _JobBenchCodexArchive(CodexResponseArchive):
         if command != _JobBenchCodexArchive._WORKSPACE_LIST:
             return output
         output = output.replace("\n--- cwd ---\n" + root + "\n", "\n--- cwd ---\n<native task>\n")
+        return _JobBenchCodexArchive._normalize_directory_listing(output, request_size)
+
+    @staticmethod
+    def _normalize_directory_listing(output, request_size=None):
         output = re.sub(r"(?m)^Original token count: \d+(?=\nOutput:$)",
                         "Original token count: <workspace listing>", output)
         output = re.sub(

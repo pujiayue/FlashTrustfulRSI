@@ -15,9 +15,31 @@ from trustrsi.evidence.provider_receipts import (
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
+from trustrsi.integrations.flashrsi.jobbench_codex_source import _JobBenchSecondSourceArchive, _READ_INPUT
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_jobbench_input_normalization_preserves_task_and_executable_contents(self):
+        archive = object.__new__(_JobBenchSecondSourceArchive)
+        archive.original_task_root = "/original/task"
+        original = {"prompt": "Frozen task", "config": {"source_dir": "/original/seed"}}
+        observed = {"prompt": "Frozen task", "config": {"source_dir": "/resumed/seed"}}
+        archive.native_inputs = observed, original
+        call = {"name": "exec_command", "arguments": json.dumps({"cmd": _READ_INPUT})}
+
+        def receipt(document, entry="print('existing entrypoint')"):
+            return "\n---\n".join(("listing", entry, json.dumps(document)))
+
+        expected = archive._normalize_command_output(call, receipt(original), "/original/task")
+        self.assertEqual(archive._normalize_command_output(call, receipt(observed), "/resumed/task"), expected)
+        self.assertNotEqual(
+            archive._normalize_command_output(call, receipt(observed, "print('changed entrypoint')"), "/resumed/task"),
+            expected,
+        )
+        tampered = {**observed, "prompt": "Different task"}
+        with self.assertRaisesRegex(ValueError, "different native task input"):
+            archive._normalize_command_output(call, receipt(tampered), "/resumed/task")
+
     def test_balance_replay_rebases_the_invocation_but_never_resubmits_a_settled_reply(self):
         body = {"model": "deepseek-flash", "max_tokens": 64,
                 "messages": [{"role": "user", "content": "Original task"}]}

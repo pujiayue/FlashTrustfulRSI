@@ -99,6 +99,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
 
 async def prepare_environment_prefix(binding, recipe, image, upstream):
     """Prepare a named native environment replay before model clients exist."""
+    if binding.get("jobbench_codex_second_source") is True:
+        from .jobbench_codex_source import JobBenchCodexSecondSourcePrefix
+
+        return JobBenchCodexSecondSourcePrefix(binding, recipe, image, upstream)
     if binding.get("openclaw_browsecomp_recovered_baseline") is True:
         from .web_research_completion import OpenClawBrowseCompBaselinePrefix
 
