@@ -141,9 +141,40 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
 
         self.assertEqual(take_ready(jobs.copy(), {"one"})["job_id"], "c")
         with TemporaryDirectory() as temp, patch("scripts.pjy_frozen_queue.capacity_available", return_value=True):
-            runner = SimpleNamespace(root=Path(temp), dispatch=dispatch, blocked=lambda: False, admitting=lambda n: n)
+            runner = SimpleNamespace(root=Path(temp), dispatch=dispatch, blocked=lambda: False,
+                                     admitting=lambda n: n, preflight_only=False)
             rows = schedule(runner, jobs, 3, 4)
         self.assertEqual({row["job_id"] for row in rows if row["exit_code"] == 0}, {"b", "c", "d"})
+
+    def test_skipped_jobs_do_not_reduce_online_launch_limit(self):
+        jobs = [job("missing-runtime", "one"), job("duplicate", "two"),
+                job("ready", "three"), job("later", "four")]
+        outcomes = {
+            "missing-runtime": {"executed": False, "preflight_exit": 1},
+            "duplicate": {"executed": False, "preflight_exit": 0, "status": "existing_execution"},
+            "ready": {"executed": True, "exit_code": 0},
+        }
+        with TemporaryDirectory() as temp, patch("scripts.pjy_frozen_queue.capacity_available", return_value=True):
+            dispatch = Mock(side_effect=lambda task: {"job_id": task["job_id"], **outcomes[task["job_id"]]})
+            runner = SimpleNamespace(root=Path(temp), dispatch=dispatch, blocked=lambda: False,
+                                     admitting=lambda n: n, preflight_only=False)
+            received = schedule(runner, jobs, concurrency=2, limit=1)
+            progress = read(runner.root / "progress.json")
+        self.assertEqual(len(received), 3)
+        self.assertEqual(progress["limit_used"], 1)
+        self.assertEqual(progress["queued"], 1)
+        self.assertEqual([call.args[0]["job_id"] for call in dispatch.call_args_list],
+                         ["missing-runtime", "duplicate", "ready"])
+
+    def test_offline_limit_still_bounds_number_of_preflights(self):
+        jobs = [job("missing-runtime", "one"), job("ready", "two")]
+        with TemporaryDirectory() as temp, patch("scripts.pjy_frozen_queue.capacity_available", return_value=True):
+            dispatch = Mock(return_value={"job_id": "missing-runtime", "executed": False, "preflight_exit": 1})
+            runner = SimpleNamespace(root=Path(temp), dispatch=dispatch, blocked=lambda: False,
+                                     admitting=lambda n: n, preflight_only=True)
+            self.assertEqual(len(schedule(runner, jobs, concurrency=2, limit=1)), 1)
+            dispatch.assert_called_once_with(jobs[0])
+            self.assertEqual(read(runner.root / "progress.json")["limit_used"], 1)
 
 
 if __name__ == "__main__":

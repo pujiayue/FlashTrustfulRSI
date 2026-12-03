@@ -44,7 +44,8 @@ def has_execution(directory, job_id):
     return receipt.is_file() and read(receipt).get("executed") is True
 
 
-@lru_cache(maxsize=512)
+# Keep the full historical manifest set hot across successive locked claims.
+@lru_cache(maxsize=4096)
 def batch_index(manifest, stamp):
     entries = defaultdict(list)
     for job in read(manifest).get("jobs", []):
@@ -238,11 +239,12 @@ def schedule(runner, jobs, concurrency, limit):
     queue = deque(jobs)
     pending = {}
     results = []
+    used = 0
     backoff_until = 0.0
     with ThreadPoolExecutor(max_workers=concurrency) as workers:
-        while pending or (queue and not runner.blocked() and len(results) < limit):
+        while pending or (queue and not runner.blocked() and used < limit):
             if not runner.blocked() and time.monotonic() >= backoff_until and capacity_available(runner.root):
-                while len(pending) < runner.admitting(concurrency) and len(results) + len(pending) < limit:
+                while len(pending) < runner.admitting(concurrency) and used + len(pending) < limit:
                     job = take_ready(queue, {item["source_benchmark"] for item in pending.values()})
                     if job is None:
                         break
@@ -256,6 +258,7 @@ def schedule(runner, jobs, concurrency, limit):
                 job = pending.pop(future)
                 row = future.result()
                 results.append(row)
+                used += runner.preflight_only or row['executed']
                 if row.get("provider_blocker") == "provider_backoff":
                     backoff_until = time.monotonic() + 120
                 print(json.dumps({**row, "source": job["source_benchmark"]}), flush=True)
@@ -265,6 +268,7 @@ def schedule(runner, jobs, concurrency, limit):
                              for row in results)
             write_json(runner.root / "progress.json", {"scope": "development_only", "formal": False,
                        "concurrency": concurrency, "limit": limit, "processed": len(results), "counts": dict(counts),
+                       "limit_used": used,
                        "active": sorted(job["job_id"] for job in pending.values()), "queued": len(queue)})
     return results
 
@@ -277,7 +281,7 @@ def main():
     parser.add_argument("--parallel", type=int, choices=(1, 2, 3, 4), default=3)
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
-    parser.add_argument("--limit", type=int)
+    parser.add_argument("--limit", type=int, help="Maximum online starts, or maximum checks in preflight-only mode")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--verify-only", action="store_true", help="Check frozen recipes and existing receipts")
     modes.add_argument("--preflight-only", action="store_true",
@@ -340,7 +344,8 @@ def main():
             raise SystemExit(2)
     results = schedule(runner, jobs, args.parallel, limit)
     write_json(root / "batch-result.json", results)
-    write_json(root / "lane-terminal.json", {"processed": len(results), "limit": limit, "ended_at": now(),
+    used = len(results) if args.preflight_only else sum(row['executed'] for row in results)
+    write_json(root / "lane-terminal.json", {"processed": len(results), "limit": limit, "limit_used": used, "ended_at": now(),
                                              "stopped": runner.blocked()})
 
 
