@@ -187,6 +187,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, gdpval_tail = reconcile_gdpval_audit(source)
             if index != expected:
                 raise ValueError('Unverified GDPVal audit receipt')
+        if index.get('reconciler') == 'gdpval-openclaw-turn-limit':
+            from trustrsi.integrations.flashrsi.gdpval_openclaw_audit import reconcile_gdpval_openclaw_audit
+
+            expected, gdpval_tail = reconcile_gdpval_openclaw_audit(source, spec['budget'])
+            if index != expected:
+                raise ValueError('Unverified GDPVal OpenClaw audit receipt')
         if index.get('reconciler') == 'swe-mini-budget':
             from trustrsi.integrations.flashrsi.swe_mini_audit import reconcile_swe_mini_audit
 

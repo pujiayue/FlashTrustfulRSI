@@ -15,12 +15,44 @@ from trustrsi.evidence.provider_receipts import (
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
+from trustrsi.integrations.flashrsi.gdpval_openclaw_audit import GDPValOpenClawAuditTail
 from trustrsi.integrations.flashrsi.jobbench_audit import _jobbench_opencode_request
 from trustrsi.integrations.flashrsi.jobbench_codex_source import _JobBenchSecondSourceArchive, _READ_INPUT
 from trustrsi.integrations.flashrsi.officeqa_mini_archive import _verify_malformed_reply
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_gdpval_openclaw_only_dispatches_the_pending_answer_from_its_original_context(self):
+        body = {"messages": [{"role": "user", "content": "Write the requested Word brief."}]}
+        canonical = {"stream": False, "thinking": {"type": "disabled"}, **body}
+        call = {"id": "original-tool", "function": {"name": "read", "arguments": '{"path":"draft.txt"}'}}
+        answer = {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [call]}}]}
+        doc = {"messages": [
+            {"type": "tool_start", "iteration": 0, "id": "original-tool", "name": "read",
+             "arguments": {"path": "draft.txt"}},
+            {"type": "tool_end", "iteration": 0, "id": "original-tool", "name": "read", "result": {"output": "Draft"}},
+        ]}
+        inputs = {"config": {"source_dir": "/original/seed"}, "snapshot_id": "chosen"}
+        changed_root = {**inputs, "config": {"source_dir": "/resumed/seed"}}
+        tail = GDPValOpenClawAuditTail(inputs, doc, [("original-0001", canonical, answer, 1, 1, "digest")])
+        invoke = Mock(return_value={"answer": "Word deliverable"})
+        with TemporaryDirectory() as folder:
+            directory = Path(folder) / tail.invocation
+            finish = tail.bind(directory, changed_root, invoke)
+            first = tail.invocation + "-0001"
+            with self.assertRaisesRegex(ValueError, "sealed first request"):
+                finish("chat", {"messages": [{"role": "user", "content": "Changed task"}]}, first)
+            invoke.assert_not_called()
+            self.assertEqual(finish("chat", body, first), {"answer": "Word deliverable"})
+            _, rebuilt = invoke.call_args.args
+            self.assertEqual(invoke.call_args.kwargs["request_id"], tail.invocation + "-0002")
+            self.assertEqual(rebuilt["tool_choice"], "none")
+            self.assertEqual(rebuilt["messages"][-2],
+                             {"role": "tool", "tool_call_id": "original-tool", "content": "Draft"})
+            with self.assertRaisesRegex(ValueError, "sealed first request"):
+                finish("chat", body, first)
+            invoke.assert_called_once()
+
     def test_jobbench_opencode_replay_only_ignores_runtime_metadata(self):
         payload = {"prompt": "Extract the requested values."}
         command = "ls -la /workspace"
