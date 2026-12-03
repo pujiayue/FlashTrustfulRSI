@@ -5,13 +5,26 @@ import unittest
 
 from trustrsi.integrations.flashrsi.bfcl_digest import compact_verified_quote
 from trustrsi.integrations.flashrsi.bfcl_receipts import (
+    _BEFORE_CALL_HINTS,
+    _WITH_CALL_HINTS,
     _redacted_schema_rejections,
     _verify_codex_tool_rejections,
     _verify_rejected_tools,
+    same_bfcl_runtime,
 )
 
 
 class BFCLReceiptTests(unittest.TestCase):
+    def test_archived_runtime_equivalence_keeps_original_tool_bounds(self):
+        fields = ("implementation_sha256", "bridge_sha256")
+        original = {**dict(zip(fields, _BEFORE_CALL_HINTS, strict=True)), "max_calls_per_turn": 24}
+        current = {**dict(zip(fields, _WITH_CALL_HINTS, strict=True)), "max_calls_per_turn": 24}
+        self.assertTrue(same_bfcl_runtime(current, current))
+        self.assertFalse(same_bfcl_runtime(original, current))
+        self.assertTrue(same_bfcl_runtime(original, current, allow_without_hints=True))
+        self.assertFalse(same_bfcl_runtime(original, {**current, "max_calls_per_turn": 25}, allow_without_hints=True))
+        self.assertFalse(same_bfcl_runtime(original, {**current, "report_remaining_calls": True}, allow_without_hints=True))
+
     def test_codex_rejection_must_be_bound_to_the_returned_call_id(self):
         observed = {"type": "function_call_output", "call_id": "same-call",
                     "output": '{"error":{"message":"ValueError","type":"ftrsi_inference_error"}}'}
