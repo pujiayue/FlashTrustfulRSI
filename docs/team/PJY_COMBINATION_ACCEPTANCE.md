@@ -1,5 +1,11 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2212 AppWorld 的 ModularRSI 源任务恢复
+
+AppWorld × ModularRSI × Hermes 已将两个相同的空分析列表接回原生流程。147 复用了 **54 条官方回执、两轮已经独立判分的源任务、一次工作器回复和四条原生事件**。两轮原生奖励都是 **0**。第二轮记录的 **21 次工具错误**逐条匹配到原轨迹和后续官方请求，仍保留在历史证据中。复核期间没有重放环境操作。
+
+复核沿用原任务、快照和预算，停在第三次源任务执行前。剩余源任务、原生选版及独立留出待补。原配方与断点证明在 `pjy-appworld-hermes-analysis-v2212-proof/verified-boundary.json`，启动预检在 `pjy-appworld-hermes-analysis-v2214.preflight.log`。新增模型调用为 0，真实通过数仍为 **2,518**。
+
 ## v2206 BrowseComp-Plus 的 ModularRSI 源任务恢复
 
 BrowseComp-Plus × ModularRSI × Codex 原运行在第五个分析工作器的回复中收到两个相同的空 JSON 列表。恢复只保留同一个 `[]`，不添加发现，也不修改接纳决定。147 核对了 **87 条官方回执、六次源任务、五次工作器调用和 16 条原生事件**。六次源任务的成功分均为 **1**，金标准召回依次为 **1、0.5、1、1、1、1**。
