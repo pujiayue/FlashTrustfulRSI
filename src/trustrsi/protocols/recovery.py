@@ -71,6 +71,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         raise ValueError('Only official developer runs can be continued')
     from trustrsi.deepseek_debug import ledger_status
     discarded = None
+    discarded_retries = ()
     verified_timeout = None
     ref = binding.get('reconciled_index')
     supplement = binding.get('livemath_judge')
@@ -289,6 +290,16 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified completed BrowseComp-Plus Codex retry')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'browseplus-codex-native-retries':
+            from trustrsi.integrations.flashrsi.browseplus_codex_audit import (
+                reconcile_browseplus_codex_native_retries,
+            )
+
+            expected = reconcile_browseplus_codex_native_retries(source)
+            if index != expected or spec['budget'] != manifest['budget']:
+                raise ValueError('Unverified completed BrowseComp-Plus native retries')
+            discarded_retries = expected['discarded_retries']
+            reconstruction = expected['native_retries']
         elif index.get('reconciler') == 'spreadsheet-claude-read-alias':
             from trustrsi.evidence.claude_receipts import reconcile_claude_audit
             from trustrsi.integrations.flashrsi.spreadsheet_claude_audit import SpreadsheetClaudeReadTail
@@ -389,7 +400,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if call['state']=='success':
                 continue
             witness={'provider':provider,'call_id':call.get('call_id'),'state':call['state']}
-            if (witness not in (discarded, verified_timeout) and not archived_invalid_tool(source,spec,db,call)
+            if (witness not in (discarded, verified_timeout, *discarded_retries) and not archived_invalid_tool(source,spec,db,call)
                     and not archived_http_holdout(source,spec,db,call)):
                 raise ValueError('Reconcile non-success provider receipts before resuming')
             discarded_calls.append(witness)

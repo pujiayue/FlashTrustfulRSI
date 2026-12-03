@@ -14,6 +14,7 @@ from trustrsi.evidence.provider_receipts import (
     verified_responses_output_limit,
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
+from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
 
 
 class ProviderReceiptTests(unittest.TestCase):
@@ -146,6 +147,8 @@ class ProviderReceiptTests(unittest.TestCase):
 
     def test_responses_output_limit_is_bound_to_request_model_and_cap(self):
         endpoint = "https://api.deepseek.com/v1/responses"
+        invocation = "heldout-selected-000001"
+        rejected = f"{invocation}-0006"
         request = json.dumps({"model": "deepseek-flash", "max_output_tokens": 32768})
         checksum = sha256((endpoint + "\0" + request).encode()).hexdigest()
         response = json.dumps({
@@ -163,18 +166,30 @@ class ProviderReceiptTests(unittest.TestCase):
                 db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, error TEXT, request TEXT, "
                            "response TEXT, request_hash TEXT)")
                 db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", (
-                    "one", "invalid_response",
+                    rejected, "invalid_response",
                     "ValueError: Incomplete or unexpected official Responses receipt",
                     request, response, checksum,
                 ))
                 db.commit()
             self.assertEqual(
-                verified_responses_output_limit(database, "one", endpoint, 32768),
-                {"call_id": "one", "state": "invalid_response",
+                verified_responses_output_limit(database, rejected, endpoint, 32768),
+                {"call_id": rejected, "state": "invalid_response",
                  "request_sha256": checksum, "output_tokens": 32768},
             )
             with self.assertRaises(ValueError):
-                verified_responses_output_limit(database, "one", endpoint, 16384)
+                verified_responses_output_limit(database, rejected, endpoint, 16384)
+            with sqlite3.connect(database) as db:
+                db.executemany("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", [
+                    (f"{invocation}-{i:04d}", "success", None, request, None, checksum) for i in range(7, 12)
+                ])
+            self.assertEqual(_native_retry_receipt(database, invocation, 32768, 11)["final_call"],
+                             f"{invocation}-0011")
+            with sqlite3.connect(database) as db:
+                db.execute("UPDATE calls SET request=? WHERE call_id=?",
+                           (json.dumps({"model": "deepseek-flash", "max_output_tokens": 42}),
+                            f"{invocation}-0008"))
+            with self.assertRaisesRegex(ValueError, "identical sealed request"):
+                _native_retry_receipt(database, invocation, 32768, 11)
 
     def test_output_limit_diagnostics_ignore_other_terminal_replies(self):
         endpoint = "https://api.deepseek.com/chat/completions"

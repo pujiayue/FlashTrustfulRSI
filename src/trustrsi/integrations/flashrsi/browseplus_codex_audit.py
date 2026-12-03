@@ -1,11 +1,14 @@
 """Resume a truncated Codex retrieval audit from its independently graded prefix."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 
 from trustrsi.core.types import AuditSchedule
+from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_responses_output_limit
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
@@ -51,6 +54,20 @@ def _stem(name, role, repeat):
     return f"{name}-{role}" + (f"-rep{repeat}" if repeat > 1 else "")
 
 
+def _verify_saved_judge(row, judge, answer, receipts):
+    verdict = row["messages"][-1]
+    request, reply = receipts.pop(verdict["judge_response_id"])
+    choice, = reply["choices"]
+    graded = judge.parse_judge_response(choice["message"]["content"])
+    expected = judge.create_judge_prompt(row["task"]["question"], row["output"], answer)
+    if (
+        request["messages"] != [{"role": "user", "content": expected}] or choice["finish_reason"] != "stop"
+        or graded["parse_error"] or type(graded["correct"]) is not bool or graded["correct"] is not verdict["correct"]
+        or reply["usage"] != row["usage"]["benchmark_judge"]
+    ):
+        raise ValueError("The original independent BrowseComp-Plus judge did not reproduce")
+
+
 def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts, judge, answer, receipts,
                         *, discarded_call=None, allowed_wire_errors=()):
     stem = _stem(name, role, repeat)
@@ -78,20 +95,133 @@ def _verified_execution(run, name, role, repeat, task, snapshot, target_receipts
         or not 0 < len(retrieved) <= SEARCH_LIMIT or any(op["type"] != "BrowsePlusSearch" for op in retrieved)
     ):
         raise ValueError("BrowseComp-Plus arm differs from its native retrieval receipt")
-    request, reply = receipts.pop(verdict["judge_response_id"])
-    choice, = reply["choices"]
-    graded = judge.parse_judge_response(choice["message"]["content"])
-    expected = judge.create_judge_prompt(task.question, row["output"], answer)
-    if (
-        request["messages"] != [{"role": "user", "content": expected}] or choice["finish_reason"] != "stop"
-        or graded["parse_error"] or type(graded["correct"]) is not bool or graded["correct"] is not verdict["correct"]
-        or reply["usage"] != row["usage"]["benchmark_judge"]
-    ):
-        raise ValueError("The original independent BrowseComp-Plus judge did not reproduce")
+    _verify_saved_judge(row, judge, answer, receipts)
     return {
         "role": role, "repetition": repeat, "snapshot_id": snapshot, "evidence": grade_path.name,
         "sha256": digest(grade_path), "reused": False,
         "witnesses": [{"file": str(p.relative_to(run)), "sha256": digest(p)} for p in paths],
+    }
+
+
+def _assert_final_text(actors, output):
+    answer = "".join(part["text"] for entry in actors[-1][2]["output"] if entry.get("role") == "assistant"
+                     for part in entry["content"] if part["type"] == "output_text")
+    if not answer or answer != output:
+        raise ValueError("The native retrieval answer differs from the last official response")
+
+
+def _native_retry_receipt(path, invocation, cap, count):
+    stopped = f"{invocation}-0006"
+    limit = verified_responses_output_limit(path, stopped, DeepSeekResponsesProvider.endpoint, cap)
+    first_retry = f"{invocation}-0007"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+        (original,) = conn.execute("SELECT request FROM calls WHERE call_id=?", (stopped,)).fetchone()
+        retries = conn.execute("SELECT call_id,status,request,request_hash FROM calls "
+                               "WHERE call_id>=? AND call_id<=? ORDER BY call_id",
+                               (first_retry, f"{invocation}-{count:04d}")).fetchall()
+    if [row[0] for row in retries] != [f"{invocation}-{i:04d}" for i in range(7, count+1)] or any(
+        row[1:] != ("success", original, limit["request_sha256"]) for row in retries[:1 if count == 7 else 2]
+    ):
+        raise ValueError("The original Codex retries did not use an identical sealed request")
+    return {**limit, "native_retry": first_retry, "final_call": retries[-1][0]}
+
+
+def reconcile_browseplus_codex_native_retries(directory):
+    """Recover the original SkillOpt audit from two already-settled native retries."""
+    run = Path(directory).resolve()
+    manifest, trust = run / "manifest.json", run / "trust"
+    spec, status = _read(manifest), _read(run / "status.json")
+    audit, = spec["audits"]
+    env, = spec["environments"]
+    cap = spec["budget"]["per_call_output"]
+    selection = _read(trust / "selection.json")
+    saved = selection["snapshots"]
+    if (
+        (spec["source"]["name"], spec["algorithm"]["name"], spec["harness"], env["name"])
+        != ("evoagentbench-browseplus-subset", "skillopt", "codex", "browseplus-native-bm25")
+        or audit["name"] != "heldout" or audit["benchmark"]["name"] != spec["source"]["name"]
+        or status != {"status": "failed", "error_type": "ValueError", "error": "Incomplete official inference receipts"}
+        or spec["scope"] != "development_only" or spec["formal_data_used"] or spec["runs_formal_eval"]
+        or spec["model"] != "deepseek-flash" or cap != 32768
+        or any(spec.get(k) for k in ("resume_from", "invocation_prefix", "first_source_call"))
+        or set(saved) != {"initial", "selected"} or saved["initial"] != saved["selected"]
+        or selection["native_policy_unchanged"] is not True
+    ):
+        raise ValueError("Expected the original SkillOpt Codex development run with an unchanged selected snapshot")
+    bench = create_benchmark(audit["benchmark"])
+    task, = bench.load()["test"]
+    membership = spec["input_membership"]
+    if membership["heldout"] != [task.task_id] or task.task_id in set().union(*membership["source"].values()):
+        raise ValueError("The independent BrowseComp-Plus task changed")
+    schedule = AuditSchedule(**spec["audit_schedule"])
+    planned = [(role, rep, snap["id"]) for role, repeats, snap in execution_plan(
+        schedule, saved["initial"], saved["selected"], {},
+    ) for rep in range(1, repeats+1)]
+    if [(role, rep) for role, rep, _ in planned] != [
+            ("initial", 1), ("initial", 2), ("selected", 1), ("selected", 2), ("frozen", 1)]:
+        raise ValueError("Expected the original five independent evaluations")
+    db = run / "provider-responses/deepseek-debug.sqlite3"
+    retries = {}
+    for role, count in (("initial", 7), ("selected", 11)):
+        invocation = f"heldout-{role}-000001"
+        retries[role] = _native_retry_receipt(db, invocation, cap, count)
+    actor_receipts = list(settled(run, "responses", DeepSeekResponsesProvider.endpoint,
+                                 witnessed_rejection={entry["call_id"] for entry in retries.values()}))
+    judges = {reply["id"]: (request, reply) for _, request, reply, *_ in settled(run, "judge", _CHAT)}
+    judge = load_judge(Path(env["judge_source"]))
+    entries = []
+    for role, repetition, snapshot in planned:
+        retry = retries.get(role) if repetition == 1 else None
+        wire_errors = [{"error_type": "TransportError", "calls": 6}] if retry else []
+        if retry and role == "selected":
+            wire_errors.append({"error_type": "BrokenPipeError", "calls": 7})
+        entries.append(_verified_execution(
+            run, "heldout", role, repetition, task, snapshot, actor_receipts, judge,
+            bench.references[task.task_id]["answer"], judges, discarded_call=retry and retry["call_id"],
+            allowed_wire_errors=wire_errors,
+        ))
+        arm = _stem("heldout", role, repetition)
+        (row,) = _read(trust / f"{arm}.json")
+        _assert_final_text([item for item in actor_receipts if item[0].startswith(f"{arm}-000001-")], row["output"])
+        record = native_adapter.records.decode({k: v for k, v in row.items() if k not in ("task", "metrics")}, task=task)
+        graded, = bench.grade((record,))
+        if graded.metrics != row["metrics"]:
+            raise ValueError("The original held-out retrieval scores did not reproduce")
+    source_benchmark = create_benchmark(spec["source"])
+    source_benchmark.load()
+    source_witnesses = {}
+    for number, name in enumerate(("00001-baseline", "00002-train", "00004-candidate_dev"), 1):
+        trace = trust / "native" / "trajectories" / f"{name}.json"
+        saved_source = _read(trace)
+        (row,) = saved_source["trajectories"]
+        ident = f"source-{number:06d}"
+        folder = run / "invocations" / ident
+        inputs, process, output = (_read(folder / key) for key in ("input.json", "process.json", "result.json"))
+        remaining_actors = [entry for entry in actor_receipts if entry[0].startswith(ident + "-")]
+        task_id = row["task"]["task_id"]
+        if (
+            task_id not in set().union(*membership["source"].values()) or output["input_sha256"] != signature(inputs)
+            or inputs["snapshot_id"] != saved_source["snapshot_id"] or row["status"] != output["document"]["status"]
+            or row["status"] != "finished" or row["output"] != output["document"]["output"]
+            or process["wire_errors"] or process["returncode"] or len(remaining_actors) != process["inference_calls"]
+        ):
+            raise ValueError("The archived SkillOpt source receipt differs from its original task and judge")
+        _assert_final_text(remaining_actors, row["output"])
+        _verify_saved_judge(row, judge, source_benchmark.references[task_id]["answer"], judges)
+        source_witnesses[str(trace.relative_to(run))] = digest(trace)
+    if judges:
+        raise ValueError("Original SkillOpt judging receipts remain unaccounted for")
+    original_index = trust / "heldout-executions.json"
+    verified = [{k: v for k, v in entry.items() if k != "witnesses"} for entry in entries]
+    if _read(original_index)["executions"] != verified:
+        raise ValueError("The completed SkillOpt evaluation index differs from the reconstructed receipts")
+    return {
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-codex-native-retries",
+        "source": str(run), "manifest_sha256": digest(manifest), "model_calls": 0, "audits": {},
+        "verified_executions": {"heldout": {"task_ids": [task.task_id], "executions": entries}},
+        "discarded_retries": [{"provider": "provider-responses", "call_id": entry["call_id"],
+                               "state": "invalid_response"} for entry in retries.values()],
+        "native_retries": retries, "execution_index_sha256": digest(original_index), "source_grade_sha256": source_witnesses,
     }
 
 
