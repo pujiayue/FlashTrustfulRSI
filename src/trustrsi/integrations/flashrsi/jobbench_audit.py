@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import shlex
 import tarfile
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_r
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .jobbench import judge_submission, unpack_submission
-from .jobbench_source import JobBenchTargetTail, _chat_payload
+from .jobbench_source import JobBenchTargetTail, _JobBenchCodexArchive, _chat_payload, _jobbench_request
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -341,22 +342,95 @@ class JobBenchToolContractTail(JobBenchAuditTail):
         }]}
 
 
+class JobBenchOpenCodeAuditTail(JobBenchAuditTail):
+    """Use OpenCode's workspace request contract at the same holdout boundary."""
+
+    def same_request(self, actual, expected, payload):
+        return _jobbench_opencode_request(actual, payload) == _jobbench_opencode_request(expected, self.inputs)
+
+
+def _jobbench_opencode_request(request, payload):
+    """Normalize known reads of runtime metadata, leaving task data and tool calls exact."""
+    request = _jobbench_request(request)
+    workspace_files = len(json.dumps(payload, ensure_ascii=False, indent=2, default=dict).encode())
+    commands = {}
+    messages = []
+    for message in request["messages"]:
+        for call in message.get("tool_calls") or ():
+            tool = call["function"]
+            if tool["name"] == "bash":
+                commands[call["id"]] = json.loads(tool["arguments"]).get("command")
+        if message.get("role") == "tool":
+            command = commands.get(message.get("tool_call_id"))
+            content = message["content"]
+            if command in {"pwd; echo $SHELL; which python python3 bash", "pwd; echo hi"}:
+                content = re.sub(r"\A/tmp/flashrsi-opencode-[a-z0-9_]{8}/work(?=\n|$)",
+                                 "<native OpenCode workdir>", content, count=1)
+            if command in {"ls -la /; echo ---; ls -la /workspace 2>&1 | head", "ls -la /workspace"}:
+                content = _JobBenchCodexArchive._normalize_directory_listing(content, workspace_files)
+            elif command and command.endswith("; ls -la /tmp/utl_p2.png"):
+                content = _JobBenchCodexArchive._normalize_directory_listing(content)
+            elif command and _lists_jobbench_output(command):
+                content = _normalize_jobbench_output_listing(content)
+            message = {**message, "content": content}
+        messages.append(message)
+    return {**request, "messages": messages}
+
+
+def _lists_jobbench_output(command):
+    prefix = "cd /workspace; python environment/tool.py task_shell "
+    leading, marker, args = command.rpartition(prefix)
+    if not marker or (leading and not (leading.startswith("ls ") and leading.endswith("; "))):
+        return False
+    try:
+        parts = shlex.split(args)
+        task = json.loads(parts[0]) if len(parts) == 1 else None
+    except ValueError:
+        return False
+    inner = task.get("command") if isinstance(task, dict) else None
+    return isinstance(inner, str) and inner.endswith((
+        "; ls -la /workspace/output",
+        "&& ls -la /workspace/output/_scratch",
+        "&& ls -la /tmp/up* && base64 -w0 /tmp/up-2.png > /tmp/up.b64 && wc -c /tmp/up.b64",
+    ))
+
+
+def _normalize_jobbench_output_listing(content):
+    body = content.rstrip("\n")
+    prefix, separator, final = body.rpartition("\n")
+    try:
+        result = json.loads(final)
+    except ValueError:
+        return content
+    if not isinstance(result, dict) or not isinstance(result.get("output"), str):
+        return content
+    output = _JobBenchCodexArchive._normalize_directory_listing(result["output"])
+    metadata = json.dumps({**result, "output": output}, ensure_ascii=False)
+    return prefix + separator + metadata + content[len(body):]
+
+
 def reconcile_jobbench_budget_audit(source):
-    """Regrade the three finished arms and reopen only the unbilled Hermes boundary."""
+    """Regrade the three finished arms and reopen only the unbilled boundary."""
     source = Path(source).resolve()
     trust = source / "trust"
     manifest = _read(source / "manifest.json")
     state = _read(source / "status.json")
     audit, = manifest["audits"]
     schedule = manifest["audit_schedule"]
+    method_harness = manifest["algorithm"]["name"], manifest["harness"]
+    tails = {("gepa", "hermes"): JobBenchAuditTail, ("evoprompt", "opencode"): JobBenchOpenCodeAuditTail}
+    tail_type = tails.get(method_harness)
+    error = state.get("error", "")
+    stopped = ("BudgetExceeded" in error if method_harness == ("gepa", "hermes")
+               else error.startswith("Native trajectory failed: Client error '400 Bad Request'"))
     _require(
-        (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
-        == ("jobbench", "gepa", "hermes") and audit["benchmark"]["name"] == "jobbench"
-        and manifest["model"] == "deepseek-flash" and manifest["formal_data_used"] is False
+        manifest["source"]["name"] == audit["benchmark"]["name"] == "jobbench" and tail_type is not None
+        and manifest["scope"] == "development_only" and manifest["model"] == "deepseek-flash"
+        and manifest["formal_data_used"] is False
         and manifest["runs_formal_eval"] is False and state["status"] == "failed"
-        and "BudgetExceeded" in state["error"] and not manifest.get("resume_from")
+        and stopped and not manifest.get("resume_from")
         and (schedule["repeats"], schedule["frozen_repeats"]) == (2, 1),
-        "Expected a sealed native JobBench GEPA holdout budget stop",
+        "Expected a sealed native JobBench holdout budget stop",
     )
     name = audit["name"]
     task, = create_benchmark(audit["benchmark"]).load()["test"]
@@ -404,7 +478,7 @@ def reconcile_jobbench_budget_audit(source):
         and all(r[2]["choices"][0]["finish_reason"] == "tool_calls" for r in requests),
         "JobBench archive does not end at an unbilled holdout turn",
     )
-    tail = JobBenchAuditTail(role, inputs, requests)
+    tail = tail_type(role, inputs, requests)
     return {
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "jobbench-audit-budget",
         "source": str(source), "manifest_sha256": digest(source / "manifest.json"), "model_calls": 0,

@@ -15,11 +15,37 @@ from trustrsi.evidence.provider_receipts import (
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
+from trustrsi.integrations.flashrsi.jobbench_audit import _jobbench_opencode_request
 from trustrsi.integrations.flashrsi.jobbench_codex_source import _JobBenchSecondSourceArchive, _READ_INPUT
 from trustrsi.integrations.flashrsi.officeqa_mini_archive import _verify_malformed_reply
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_jobbench_opencode_replay_only_ignores_runtime_metadata(self):
+        payload = {"prompt": "Extract the requested values."}
+        command = "ls -la /workspace"
+        bound_size = len(json.dumps(payload, ensure_ascii=False, indent=2).encode())
+
+        def request(session, timestamp, prompt=payload["prompt"], size=bound_size):
+            system = f"Instructions from: /tmp/checkout-{session}/AGENTS.md\n"
+            system += f"Instructions from: /tmp/checkout-{session}/SOUL.md"
+            return {"messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "tool_calls": [{"id": "list", "function": {
+                    "name": "bash", "arguments": json.dumps({"command": command}),
+                }}]},
+                {"role": "tool", "tool_call_id": "list",
+                 "content": f"total 4\n-rw-r--r-- 1 root root {size} {timestamp} request.json\n"},
+            ]}
+
+        old = _jobbench_opencode_request(request("original", "Nov 30 19:31"), payload)
+        self.assertEqual(_jobbench_opencode_request(request("resumed0", "Dec 03 20:12"), payload), old)
+        changed_prompt = request("resumed0", "Dec 03 20:12", prompt="Use a different task.")
+        self.assertNotEqual(_jobbench_opencode_request(changed_prompt, payload), old)
+        wrong_size = request("resumed0", "Dec 03 20:12", size=bound_size + 1)
+        self.assertNotEqual(_jobbench_opencode_request(wrong_size, payload), old)
+
     def test_officeqa_source_witness_requires_malformed_unexecuted_search(self):
         request = {"tools": [{"function": {"name": "corpus_search"}}]}
         arguments = '{"query"'
