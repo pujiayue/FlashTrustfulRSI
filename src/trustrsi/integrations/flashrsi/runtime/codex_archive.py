@@ -15,6 +15,39 @@ from trustrsi.provider import write_json
 from .responses import validate_response
 
 
+_NATIVE_CODEX_SKILL_PATH = (r'(\(file: /tmp/cache/flashrsi/codex/)flashrsi-codex-[a-z0-9_]{8}'
+                            r'(/codex/skills/\.system/[a-z0-9-]+/SKILL\.md\))')
+_NATIVE_CODEX_TASK = r'/tmp/(?:cache/flashrsi/codex/)?flashrsi-codex-[a-z0-9_]{8}/task'
+_UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+
+def initial_codex_request_hash(request):
+    """Hash the first model request, excluding only native per-process identities."""
+    request = deepcopy(request)
+    items = request['input']
+    if ('client_metadata' in request or not re.fullmatch(_UUID, request.get('prompt_cache_key', ''))
+            or [item.get('role') for item in items] != ['developer', 'user', 'user']
+            or any(item.get('type') != 'message' or not re.fullmatch('msg_' + _UUID, item.get('id', ''))
+                   for item in items)):
+        raise ValueError('Expected an initial native Codex model request')
+    request.pop('prompt_cache_key')
+    for item in items:
+        item.pop('id')
+    developer, environment = (item['content'] for item in items[:2])
+    skills = [part for part in developer if part.get('type') == 'input_text'
+              and part.get('text', '').startswith('<skills_instructions>\n')]
+    if (len(skills) != 1 or len(environment) != 1 or environment[0].get('type') != 'input_text'
+            or not environment[0]['text'].startswith('<environment_context>\n')):
+        raise ValueError('Expected the native skill and environment sections')
+    _, cwd = CodexResponseArchive._environment_identity(request)
+    if not re.fullmatch(_NATIVE_CODEX_TASK, cwd):
+        raise ValueError('Unexpected Codex task root')
+    skill, = skills
+    skill['text'] = re.sub(_NATIVE_CODEX_SKILL_PATH, r'\1<native cache>\2', skill['text'])
+    environment[0]['text'] = re.sub(re.escape(cwd) + r'(?=[</])', '<native task>', environment[0]['text'])
+    return sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 class CodexResponseArchive:
     """Match every Responses request to the official ledger, in call order."""
 
@@ -340,9 +373,8 @@ class CodexResponseArchive:
                 and re.fullmatch(r'fco_[0-9a-f-]{36}',item.get('id','')) else item for item in d['input']]
         # The native CLI prints bundled skill paths from its per-run cache directory.
         # The skill name, description and every task-bearing message stay exact.
-        skills = (r'(\(file: /tmp/cache/flashrsi/codex/)flashrsi-codex-[a-z0-9_]{8}'
-                  r'(/codex/skills/\.system/[a-z0-9-]+/SKILL\.md\))')
-        native_task = r'/tmp/(?:cache/flashrsi/codex/)?flashrsi-codex-[a-z0-9_]{8}/task(?=[</])'
+        skills = _NATIVE_CODEX_SKILL_PATH
+        native_task = _NATIVE_CODEX_TASK + r'(?=[</])'
         task_roots = {
             match[1]
             for item in actual['input'] if item.get('role') == 'user'

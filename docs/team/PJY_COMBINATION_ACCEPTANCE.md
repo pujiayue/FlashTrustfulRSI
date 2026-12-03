@@ -1,5 +1,11 @@
 # PJY 全组合扩展：开发验收记录
 
+## AIME 断点续跑和第三组 Banking 修复
+
+AIME × ModularRSI × Codex 第一次续跑在发送前被拦截。两份归档请求的模型字段只在 Codex 每次启动产生的缓存标识、消息标识和临时目录上有差异。校验保留任务文本、权限、工具、环境日期和解码参数。重新核对后，147 已从 `source-000011-0001` 续跑，保留 491 条历史请求，并收到了新增官方 DeepSeek 成功回执。独立留出仍需完成。
+
+τ³ Banking × ModularRSI × Pi 的分析回复包含有效 JSON 值和后续说明。该组合已在 147 零调用重现两组原始对照并抵达缺失请求，保留 61 条历史回执。OpenClaw、OpenCode 和 Pi 的续跑各自等待可用 Banking 通道。等待时释放通用修复锁，让 AIME 这类独立任务可以先继续。两版 FlashRSI 每版通过 576 项离线测试，12 项依条件跳过。
+
 ## v1904 并行进展和 Banking 恢复
 
 开发验收累计 **2,497/3,367** 个去重组合。v1898 完整工作簿记录 2,496 个通过组合、16,278 条逐题记录和 27,416 行通过的组件检查，比 v1886 增加 35 行。完整版在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1898/workbook/`，v1904 新增 GDPval 子集 × EvoPrompt × Claude Code 的真实轨迹位于同级 `report-pjy-progress-v1904/public/`。

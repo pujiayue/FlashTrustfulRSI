@@ -575,24 +575,33 @@ class _BankingContrastArchive(_CompletedBankingContrasts):
         super().__init__(source, old, contrast_count=4, prior=prior)
 
 
-class BankingReviewContinuation(InvocationPrefix):
-    """Replay scored contrasts and preserve the reviewer's sealed decision."""
+class BankingWorkerReplyContinuation(InvocationPrefix):
+    """Replay scored contrasts and preserve the decision data in a sealed worker reply."""
 
     def __init__(self, binding, recipe, image, upstream):
         source = Path(binding["directory"]).resolve()
         old = _read(source / "manifest.json")
-        review = {"invocation": "worker-000003", "rule": "terminal_json_review"}
-        _require(set(binding) == {"directory", "manifest_sha256", "banking_review_continuation", "worker_reply_repair"}
+        harness = old["harness"]
+        profiles = {
+            "openclaw": ("banking_review_continuation", "terminal_json_review", 3),
+            "opencode": ("banking_review_continuation", "terminal_json_review", 3),
+            "pi": ("banking_worker_format_continuation", "modular_analysis_envelope", 1),
+        }
+        _require(harness in profiles, "Unsupported sealed Banking worker reply format")
+        tag, rule, worker_count = profiles[harness]
+        worker_reply = {"invocation": f"worker-{worker_count:06d}", "rule": rule}
+        _require(set(binding) == {"directory", "manifest_sha256", tag, "worker_reply_repair"}
+                 and binding[tag] is True
                  and digest(source / "manifest.json") == binding["manifest_sha256"]
                  and old["scope"] == "development_only" and old["formal_data_used"] is False
                  and (old["source"]["name"], old["algorithm"]["name"], old["worker"]["type"])
-                 == ("tau3_banking", "modular_rsi", "miniagent") and old["harness"] in {"openclaw", "opencode"}
-                 and not old.get("invocation_prefix") and binding["worker_reply_repair"] == review,
-                 "Expected a sealed Banking review interruption on OpenClaw or OpenCode")
+                 == ("tau3_banking", "modular_rsi", "miniagent")
+                 and not old.get("invocation_prefix") and binding["worker_reply_repair"] == worker_reply,
+                 "Expected a sealed Banking worker reply interrupted by JSON formatting")
         self.archive = _CompletedBankingContrasts(source, old, contrast_count=2)
-        self.archive.worker_reply_rule = review["rule"]
+        self.archive.worker_reply_rule = rule
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
-        _require(not self.archive.counts and self.original_names == {"worker-000001", "worker-000002", review["invocation"]},
+        _require(not self.archive.counts and self.original_names == {f"worker-{i:06d}" for i in range(1, worker_count + 1)},
                  "Some recorded Banking source or worker commands were not accounted")
 
     def bind(self, runtime):
@@ -604,7 +613,7 @@ class BankingReviewContinuation(InvocationPrefix):
     def verify_history(self, directory):
         _require(not self.archive.episodes, "Not all sealed Banking contrasts were used")
         super().verify_history(directory)
-        write_json(directory / "continued-banking-review.json", {
+        write_json(directory / "continued-banking-worker-reply.json", {
             "source": str(self.source), "episodes": self.archive.proof, "model_calls_in_replay": 0,
         })
 

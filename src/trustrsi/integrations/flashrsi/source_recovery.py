@@ -239,10 +239,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
 
         return BankingAnalysisContinuation(binding, recipe, image, upstream)
 
-    if binding.get("banking_review_continuation") is True:
-        from .tau_bank_source import BankingReviewContinuation
+    if any(binding.get(key) is True for key in ("banking_review_continuation", "banking_worker_format_continuation")):
+        from .tau_bank_source import BankingWorkerReplyContinuation
 
-        return BankingReviewContinuation(binding, recipe, image, upstream)
+        return BankingWorkerReplyContinuation(binding, recipe, image, upstream)
     if binding.get("banking_source_prefix") is True:
         from .tau_bank_source import BankingSourcePrefix
 

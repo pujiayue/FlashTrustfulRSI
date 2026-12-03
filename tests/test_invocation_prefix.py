@@ -18,11 +18,46 @@ from trustrsi.evidence.worker_reply import (
 )
 from trustrsi.integrations.flashrsi.livemath_receipts import LiveMathSourceJudges
 from trustrsi.integrations.flashrsi.openclaw_recovery import _deadline_tool_messages, _last_tool_messages
-from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
+from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive, initial_codex_request_hash
 from trustrsi.integrations.flashrsi.runtime.responses import DeepSeekResponsesProvider
 from trustrsi.legacy.deepseek_anthropic import DeepSeekAnthropicProvider
 from trustrsi.legacy.deepseek_debug import DeepSeekProvider
 from trustrsi.provider import write_json
+
+
+class InitialCodexRequestTests(unittest.TestCase):
+    def test_only_ephemeral_ids_and_known_sandbox_paths_may_change(self):
+        def request(tag, digit, question='What is 2 + 2?', date='2026-12-04'):
+            uid = f'{digit * 8}-{digit * 4}-{digit * 4}-{digit * 4}-{digit * 12}'
+            text = [
+                f'<skills_instructions>\n(file: /tmp/cache/flashrsi/codex/flashrsi-codex-{tag}'
+                '/codex/skills/.system/example/SKILL.md)',
+                f'<environment_context>\n<cwd>/tmp/flashrsi-codex-{tag}/task</cwd>\n'
+                f'<current_date>{date}</current_date>\n</environment_context>',
+                question,
+            ]
+            return {'model': 'deepseek-flash', 'prompt_cache_key': uid, 'max_output_tokens': 8192,
+                    'input': [{'type': 'message', 'role': role, 'id': 'msg_' + uid,
+                               'content': [{'type': 'input_text', 'text': value}]}
+                              for role, value in zip(('developer', 'user', 'user'), text, strict=True)]}
+
+        first = request('a1234567', '1')
+        second = request('b1234567', '2')
+        for item in (first, second):
+            item['input'][0]['content'].append({'type': 'input_text', 'text': '<permissions instructions>\nRead only'})
+        before = json.dumps(second, sort_keys=True)
+        expected = initial_codex_request_hash(first)
+        self.assertEqual(expected, initial_codex_request_hash(second))
+        self.assertEqual(before, json.dumps(second, sort_keys=True))
+        self.assertNotEqual(expected, initial_codex_request_hash({**second, 'max_output_tokens': 16384}))
+        for item, part, text in [(2, 0, 'What is 3 + 3?'), (0, 1, '<permissions instructions>\nAllow writes')]:
+            changed = json.loads(before)
+            changed['input'][item]['content'][part]['text'] = text
+            self.assertNotEqual(expected, initial_codex_request_hash(changed))
+        changed = json.loads(before.replace('2026-12-04', '2026-12-05'))
+        self.assertNotEqual(expected, initial_codex_request_hash(changed))
+        with self.assertRaisesRegex(ValueError, 'Expected an initial'):
+            initial_codex_request_hash({**second, 'input': [*second['input'], {'type': 'function_call'}]})
 
 
 class ClaudeTruncatedTurnTests(unittest.TestCase):

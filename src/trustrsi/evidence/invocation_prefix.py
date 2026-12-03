@@ -167,7 +167,8 @@ class InvocationPrefix:
         )
         archived_environment_analysis = bool(
             correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target",
-                                                   "prefaced_json_analysis", "terminal_json_review")
+                                                   "prefaced_json_analysis", "terminal_json_review",
+                                                   "modular_analysis_envelope")
             and getattr(archived_source, "worker_reply_rule", None) == correction["rule"]
         )
         environment_review = archived_environment_analysis and correction["rule"] in ("extra_review_target", "prefaced_json_analysis")
@@ -378,7 +379,7 @@ class InvocationPrefix:
                 or not grouped["worker"] or invocation != f"worker-{grouped['worker']:06d}"
                 or final_only or (claude_review and not self.archived_claude_source)
                 or (rule == "rrsi_digest_suffix" and not rrsi_digest)
-                or (rule == "modular_analysis_envelope" and not archived_codex_analysis)
+                or (rule == "modular_analysis_envelope" and not (archived_codex_analysis or archived_environment_analysis))
                 or (rule == "modular_repeated_empty_analysis" and not archived_mini_analysis)
                 or (rule == "terminal_json_review" and not (archived_mini_review or archived_environment_analysis))
             ):
