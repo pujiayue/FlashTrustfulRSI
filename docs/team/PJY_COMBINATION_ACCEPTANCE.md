@@ -1,6 +1,14 @@
 # PJY 全组合扩展：开发验收记录
 
-## 最新回执核对 v1782
+## 最新工作簿与得分矩阵 v1788
+
+去重后 **2,477/3,367** 个开发组合通过，FlashRSI 原生 **2,007/2,730**。封存时 326 个待修、480 个待首次验收、1 个主队列作业运行中、83 个结构性不适用。工作簿逐行核对了 44,313 个组件检查，通过 27,256 行，比 v1766 增加 30 行。逐题索引有 16,182 条。得分矩阵包含 91 个方法与 Harness 配对、37 个评估视图。
+
+WideSearch × EvoHarness × Hermes 新增一道独立留出及五条原生轨迹，五次主分均为 0，初始版和选中版快照相同。另做了零调用 SAGE 复算，保留回退率空分母。工作簿、完整轨迹和 SHA-256 清单位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1788/public/`。
+
+SkillOpt × Codex 已用零调用原生重放对齐原先被截断的第 23 条留出请求，并从该断点继续在线评估。续跑没有重新执行已封存的进化步骤。该作业的留出尚未全部完成，保持独立记录。
+
+## 历史回执核对 v1782
 
 147 去重覆盖表记录 **2,476/3,367** 个开发组合通过，FlashRSI 原生 **2,006/2,730**。封存时 326 个待修、481 个待首次验收、1 个运行中、83 个结构性不适用。v1766 数据封存后，WideSearch × Arbor 的 Hermes 和 OpenClaw 各新增一道独立留出。两组各保留五条原生轨迹，主分均为 0，初始版和选中版快照相同。Hermes 有 172 条官方成功回执，OpenClaw 有 248 条。最新原生得分和轨迹位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1782/public/`。
 
