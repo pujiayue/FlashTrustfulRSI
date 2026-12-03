@@ -198,6 +198,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .bfcl_source_limit import BFCLRrsiSourceLimitPrefix
 
         return BFCLRrsiSourceLimitPrefix(binding, recipe, image, upstream)
+    if binding.get("bfcl_codex_source_limit") is True:
+        from .bfcl_source_limit import BFCLCodexSourceLimitPrefix
+
+        return BFCLCodexSourceLimitPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_claude_cap_prefix") is True:
         from .workbench_claude_cap import WorkBenchClaudeCapPrefix
 

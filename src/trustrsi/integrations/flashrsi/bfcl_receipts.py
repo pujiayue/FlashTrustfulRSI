@@ -125,6 +125,15 @@ def _original_prompt(inputs):
     return inputs.get("original_prompt", inputs["prompt"])
 
 
+def same_bfcl_runtime(archived, observed, *, allow_without_hints=False):
+    fields = ("implementation_sha256", "bridge_sha256")
+    if (allow_without_hints and not observed.get("report_remaining_calls")
+            and tuple(archived[k] for k in fields) == _BEFORE_CALL_HINTS
+            and tuple(observed[k] for k in fields) == _WITH_CALL_HINTS):
+        archived = {**archived, **dict(zip(fields, _WITH_CALL_HINTS, strict=True))}
+    return archived == observed
+
+
 def _replay_conversation(simulator, tools, archive, turns):
     initial = simulator.initial["messages"]
     prompt = _FIRST_USER_TURN + json.dumps(initial, ensure_ascii=False)
@@ -168,13 +177,8 @@ def replay_simulator(benchmark, task, config, archive, inputs, *, turns=(), arch
         runtime = BFCLEnvironment(SimpleNamespace(
             directory=work, config=config, native_benchmarks=(benchmark,)))
         runtime.prepare((task,))
-        comparable = archive["runtime"]
-        identity_fields = ("implementation_sha256", "bridge_sha256")
-        if (archived_without_hints and not config.get("report_remaining_calls")
-                and tuple(comparable[k] for k in identity_fields) == _BEFORE_CALL_HINTS
-                and tuple(runtime.identity[k] for k in identity_fields) == _WITH_CALL_HINTS):
-            comparable = {**comparable, **dict(zip(identity_fields, _WITH_CALL_HINTS, strict=True))}
-        _require(runtime.identity == comparable and archive["runtime"] == inputs["environment"],
+        _require(same_bfcl_runtime(archive["runtime"], runtime.identity, allow_without_hints=archived_without_hints)
+                 and archive["runtime"] == inputs["environment"],
                  "BFCL simulator implementation or bounds differ")
         simulator = runtime._start(task, work)
         try:
