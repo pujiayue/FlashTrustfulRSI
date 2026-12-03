@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
@@ -63,6 +63,29 @@ class BrowsePlusTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed the original request"):
             relay("chat", body("newpath2", "retrieved text"), terminal)
         self.assertEqual(sent, [(terminal, "none")])
+
+    def test_pi_replays_a_settled_terminal_reply_without_a_second_request(self):
+        from trustrsi.integrations.flashrsi.browseplus_receipts import BrowsePlusPiTail
+
+        role = "heldout-selected-rep2"
+        invocation = role + "-000001"
+        pending = invocation + "-0001"
+        payload = {"config": {"source_dir": "/previous/seed"}, "snapshot_id": "sealed"}
+        body = {"messages": [{"role": "user", "content": "Use the verified source text."}]}
+        request = {"stream": False, "thinking": {"type": "disabled"}, **body}
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": "Archived text."}}]}
+        tail = BrowsePlusPiTail(role, invocation, payload, [(pending, request, response, 12, 5, "digest")], None, None)
+        dispatch = Mock(side_effect=AssertionError("Unexpected provider request"))
+        replay = tail.bind(None, payload, dispatch)
+        with self.assertRaisesRegex(ValueError, "changed the original request"):
+            replay("chat", {"messages": [{"role": "user", "content": "Different question."}]}, pending)
+        self.assertFalse(tail.used)
+        self.assertEqual(replay("chat", body, pending), response)
+        self.assertTrue(tail.used)
+        self.assertEqual(tail.replayed, [{"call": pending, "sha256": "digest"}])
+        with self.assertRaisesRegex(ValueError, "changed the original request"):
+            replay("chat", body, invocation + "-0002")
+        dispatch.assert_not_called()
 
     def test_selects_on_a_distinct_developer_task_from_the_official_training_split(self):
         from trustrsi.api import create_benchmark

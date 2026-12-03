@@ -1,10 +1,12 @@
 """Recover independently graded BrowseComp-Plus holdouts from a sealed interruption."""
 
 from collections import Counter, deque
+from contextlib import closing
 import json
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
@@ -107,7 +109,7 @@ def reconcile_browseplus_audit(run):
 
 
 class BrowsePlusPiTail:
-    """Replay the exact public retrieval context, then ask for a shorter final answer."""
+    """Deliver the original public retrieval turns and recover the final answer."""
 
     def __init__(self, role, invocation, inputs, requests, interrupted, original):
         self.role = role
@@ -155,13 +157,15 @@ class BrowsePlusPiTail:
             result = replay_pi_reply(reply, previous, actual)
             self.requests.popleft()
             self.replayed.append({"call": ident, "sha256": checksum})
+            if self.interrupted is None and not self.requests:
+                self.advanced = True
             return result
 
         return replay
 
 
 def reconcile_browseplus_pi_audit(run):
-    """Keep completed independent grades and reopen the next truncated Pi role."""
+    """Keep completed independent grades and restore the interrupted Pi role."""
     run = Path(run).resolve()
     manifest, trust = run / "manifest.json", run / "trust"
     spec, state = _read(manifest), _read(run / "status.json")
@@ -174,6 +178,7 @@ def reconcile_browseplus_pi_audit(run):
         "meta_harness": (("initial", 2), (("initial", 1),)),
         "ahe": (("selected", 1), (("initial", 1), ("initial", 2))),
         "arbor": (("initial", 1), ()),
+        "rrsi": (("selected", 2), (("initial", 1), ("initial", 2), ("selected", 1))),
     }
     def stem(role, rep):
         return f"{name}-{role}" + (f"-rep{rep}" if rep > 1 else "")
@@ -183,7 +188,7 @@ def reconcile_browseplus_pi_audit(run):
         or method not in profiles
         or audit["benchmark"]["name"] != spec["source"]["name"]
         or environment["name"] != "browseplus-native-bm25" or state["status"] != "failed"
-        or spec["model"] != "deepseek-flash" or spec["formal_data_used"] is not False
+        or spec["model"] != "deepseek-flash" or spec["scope"] != "development_only" or spec["formal_data_used"] is not False
         or spec["runs_formal_eval"] is not False or spec.get("resume_from")
     ):
         raise ValueError("Expected the sealed BrowseComp-Plus audit prefix for this Pi method")
@@ -201,18 +206,26 @@ def reconcile_browseplus_pi_audit(run):
     invocation, tail_files, inputs, process, raw = _invocation(run, role)
     count = process["inference_calls"]
     interrupted = f"{invocation}-{count:04d}"
-    record = verified_invalid_chat_reply(run / "provider-chat/deepseek-debug.sqlite3", interrupted)
-    if (
-        record is None or record[0] != "ValueError: Empty or truncated completion" or record[1]["max_tokens"] != 16384
-        or record[2]["finish_reason"] != "length" or record[2]["message"].get("tool_calls")
-        or raw["status"] != "error" or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]
-        or inputs["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question
-    ):
-        raise ValueError("Expected the original truncated BrowseComp-Plus audit role")
-    chat = list(settled(run, "chat", _CHAT, witnessed_rejection=interrupted))
+    if raw["status"] != "error" or inputs["snapshot_id"] != snapshot or inputs["original_prompt"] != task.question:
+        raise ValueError("Expected the original interrupted BrowseComp-Plus audit role")
+    db = run / "provider-chat/deepseek-debug.sqlite3"
+    timed_out = method == "rrsi"
+    chat = tuple(settled(run, "chat", _CHAT, witnessed_rejection=None if timed_out else interrupted))
     requests = [r for r in chat if r[0].startswith(invocation + "-")]
-    if not requests or [r[0] for r in requests] != [f"{invocation}-{i:04d}" for i in range(1, count)]:
+    last = count if timed_out else count - 1
+    if not requests or [r[0] for r in requests] != [f"{invocation}-{i:04d}" for i in range(1, last + 1)]:
         raise ValueError("Original BrowseComp-Plus repeat has an incomplete paid prefix")
+    if timed_out:
+        partial = _verify_late_completion(db, interrupted, inputs, process, raw, requests)
+        tail = BrowsePlusPiTail(role, invocation, inputs, requests, None, None)
+    else:
+        record = verified_invalid_chat_reply(db, interrupted)
+        if (record is None or record[0] != "ValueError: Empty or truncated completion" or record[1]["max_tokens"] != 16384
+                or record[2]["finish_reason"] != "length" or record[2]["message"].get("tool_calls")
+                or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]):
+            raise ValueError("Expected the original truncated BrowseComp-Plus audit reply")
+        partial = {"discarded": {"provider": "provider-chat", "call_id": interrupted, "state": "invalid_response"}}
+        tail = BrowsePlusPiTail(role, invocation, inputs, requests, interrupted, record[1])
     if method in {"ahe", "arbor"}:
         _require_search_only(requests)
     judge = load_judge(Path(environment["judge_source"]))
@@ -226,9 +239,35 @@ def reconcile_browseplus_pi_audit(run):
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-pi-output-stop",
         "source": str(run), "manifest_sha256": digest(manifest), "model_calls": 0,
         "audits": {name: {"task_ids": [task.task_id], "executions": earlier}} if earlier else {},
-        "discarded": {"provider": "provider-chat", "call_id": interrupted, "state": "invalid_response"},
+        **partial,
         "interruption": {"input_sha256": digest(tail_files[0]), "settled_requests": len(requests)},
-    }, BrowsePlusPiTail(role, invocation, inputs, requests, interrupted, record[1])
+    }, tail
+
+
+def _verify_late_completion(db, interruption, inputs, process, raw, requests):
+    """Recognize a paid text reply that arrived after Pi abandoned its transport."""
+    timeout = inputs["config"].get("request_timeout")
+    last = next(message["message"] for message in reversed(raw["messages"]) if message.get("type") == "turn_end")
+    choice, = requests[-1][2]["choices"]
+    answer = choice["message"].get("content")
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        started, finished = connection.execute(
+            "SELECT started, finished FROM calls WHERE call_id=? AND status='success'", (interruption,),
+        ).fetchone()
+    elapsed = finished - started
+    wall_seconds = raw["usage"].get("wall_seconds")
+    if (type(timeout) not in (int, float) or not 0 < timeout < elapsed
+            or type(wall_seconds) not in (int, float) or not 0 < wall_seconds < elapsed
+            or process["wire_errors"] or raw["error_message"] != "Pi runtime failed"
+            or last.get("stopReason") != "error" or last.get("errorMessage") != "" or last.get("content") != []
+            or not requests[:-1] or requests[-1][0] != interruption
+            or choice["finish_reason"] != "stop" or choice["message"].get("tool_calls")
+            or not isinstance(answer, str) or not answer.strip()):
+        raise ValueError("Original Pi error is not backed by a late complete DeepSeek answer")
+    _require_search_only(requests[:-1])
+    return {"late_completion": {"call_id": interruption, "elapsed_seconds": elapsed,
+                                "original_timeout_seconds": timeout, "native_wall_seconds": wall_seconds,
+                                "request_sha256": requests[-1][-1]}}
 
 
 def _require_search_only(requests):

@@ -287,7 +287,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, retrieval_tail = reconcile_browseplus_pi_audit(source)
             if index != expected:
                 raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
-            discarded = index['discarded']
+            discarded = index.get('discarded')
         elif index.get('reconciler') == 'browseplus-codex-output-stop':
             from trustrsi.integrations.flashrsi.browseplus_codex_audit import reconcile_browseplus_codex_audit
 
