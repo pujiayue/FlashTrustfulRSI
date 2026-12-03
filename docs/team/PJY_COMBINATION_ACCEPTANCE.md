@@ -1,8 +1,10 @@
 # PJY 全组合扩展：开发验收记录
 
-## 最新回执核对 v1778
+## 最新回执核对 v1782
 
-147 去重覆盖表记录 **2,475/3,367** 个开发组合通过，FlashRSI 原生 **2,005/2,730**。封存时 326 个待修、482 个待首次验收、1 个运行中、83 个结构性不适用。v1766 数据封存后，WideSearch × Arbor × Hermes 新增一道独立留出。五次原生主分均为 0，初始版和选中版快照相同。保留 142 条目标模型、30 条独立裁判成功回执和五条完整留出轨迹。记录目录为 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1778/`。
+147 去重覆盖表记录 **2,476/3,367** 个开发组合通过，FlashRSI 原生 **2,006/2,730**。封存时 326 个待修、481 个待首次验收、1 个运行中、83 个结构性不适用。v1766 数据封存后，WideSearch × Arbor 的 Hermes 和 OpenClaw 各新增一道独立留出。两组各保留五条原生轨迹，主分均为 0，初始版和选中版快照相同。Hermes 有 172 条官方成功回执，OpenClaw 有 248 条。最新原生得分和轨迹位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1782/public/`。
+
+WideSearch × DarwinX × OpenCode 和 WideSearch × Arbor × Hermes 的 SAGE 指标独立复算均通过。两组各一题持平，父版答对题数为 0，回退率留空。复算没有新增模型调用，原始选版保留。
 
 SkillOpt × Codex 已核对输出上限回执和原生选版。隔离重放 v1770 在镜像依赖检查超时，且没有新增模型调用。AIME 的验证使用同一镜像，也留下零调用的超时回执。Arbor × Codex 的原生选版已保存，仍待核对并发检索重放与独立留出。
 
