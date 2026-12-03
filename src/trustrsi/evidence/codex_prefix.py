@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport
 
@@ -163,3 +163,141 @@ class CodexSourcePrefix(InvocationPrefix):
     def verify_history(self, trust):
         require(not self.worker_calls, 'Unconsumed native worker receipts')
         super().verify_history(trust)
+
+
+class CodexReplayedSourcePrefix(InvocationPrefix):
+    """Continue AIME after the last source rollout has been reconstructed offline."""
+
+    endpoint = 'https://api.deepseek.com/v1/responses'
+    terminal = 'source-000004'
+
+    def __init__(self, binding, recipe, image, upstream):
+        self.history = self.source = Path(binding['directory']).resolve()
+        manifest = self.source / 'manifest.json'
+        original = read(manifest)
+        previous_binding = original.get('invocation_prefix', {})
+        selection = self.source / 'trust/selection.json'
+        state = read(self.source / 'status.json')
+        old_budget, new_budget = original['budget'], recipe['budget']
+        require(
+            set(binding) == {'directory', 'manifest_sha256', 'replayed_source', 'replayed_source_sha256'}
+            and digest(manifest) == binding['manifest_sha256']
+            and (original['source']['name'], original['algorithm']['name'], original['harness']) == (
+                'aime', 'modular_rsi', 'codex',
+            )
+            and original['scope'] == 'development_only' and original['model'] == 'deepseek-flash'
+            and original['formal_data_used'] is original['runs_formal_eval'] is False
+            and original['image'] == image and original['upstream_commit'] == upstream
+            and original['worker']['type'] == 'miniagent' and not original.get('environments')
+            and not selection.exists() and state['status'] == 'failed' and 'BudgetExceeded' in state['error']
+            and set(previous_binding) == {'directory', 'manifest_sha256', 'reconstruction', 'reconstruction_sha256'}
+            and new_budget == {**old_budget, 'input_tokens': new_budget['input_tokens']}
+            and 0 < new_budget['input_tokens'] - old_budget['input_tokens'] <= 2_000_000
+            and all(k in {'invocation_prefix', 'budget'} or original.get(k) == v for k, v in recipe.items()),
+            'Expected a sealed AIME source continuation with an input-only budget adjustment',
+        )
+        preceding = CodexSourcePrefix(
+            previous_binding, {**recipe, 'invocation_prefix': previous_binding, 'budget': old_budget}, image, upstream,
+        )
+        require(original['replayed_usage'] == {**preceding.usage, 'accounted_units': preceding.spent},
+                'Previous AIME source replay usage changed')
+        self.reconstruction = Path(binding['replayed_source']).resolve()
+        responses = tuple(settled(self.source, 'responses', self.endpoint))
+        chat = tuple(settled(self.source, 'chat', 'https://api.deepseek.com/chat/completions'))
+        counts = Counter(row[0].rsplit('-', 1)[0] for row in (*responses, *chat))
+        require(counts == {'source-000002': 9, 'source-000003': 12, self.terminal: 105, 'worker-000001': 1},
+                'Unexpected requests in the previous AIME continuation')
+        earlier = ('source-000001', 'source-000002', 'source-000003', 'worker-000001')
+        require({p.name for p in (self.source / 'invocations').iterdir()} == {*earlier, self.terminal},
+                'Original AIME invocation sequence changed')
+        self.pending, self.used, self.restored_turns, self.tails, self.extra = {}, set(), set(), {}, {}
+        self.legacy_modular_contract = False
+        self.root_for_first, self.first_location = preceding.original_location(earlier[0])
+        self.pending[earlier[0]] = preceding.pending[earlier[0]]
+        first = self.source / 'invocations' / earlier[0]
+        require(read(first / 'reused.json') == {
+            'source': str(self.first_location), 'hashes': self.pending[earlier[0]], 'new_model_calls': 0,
+        } and read(first / 'result.json')['document'] == read(self.first_location / 'result.json')['document'],
+                'The first AIME source reconstruction changed')
+        for name in earlier[1:]:
+            folder = self.source / 'invocations' / name
+            process, document = (read(folder / f) for f in ('process.json', 'result.json'))
+            require(process['returncode'] == 0 and not process.get('wire_errors')
+                    and process['inference_calls'] == counts[name]
+                    and signature(read(folder / 'input.json')) == document['input_sha256'],
+                    'A completed native invocation lost its evidence')
+            self.pending[name] = {f: digest(folder / f) for f in ('input.json','process.json','result.json')}
+        final, final_run = self._terminal_reply(binding, original)
+        self.terminal_location = self.reconstruction / 'invocations/source-000001'
+        self.pending[self.terminal] = {
+            f: digest(self.terminal_location / f) for f in ('input.json','process.json','result.json')
+        }
+        self.original_names = frozenset(self.pending)
+        calls = (*responses, *chat, final)
+        self.usage = {'requests': preceding.usage['requests'] + len(calls),
+                      'input_tokens': preceding.usage['input_tokens'] + sum(row[3] for row in calls),
+                      'output_tokens': preceding.usage['output_tokens'] + sum(row[4] for row in calls)}
+        self.spent = preceding.spent + settled_spend(self.source, len(calls) - 1) + settled_spend(final_run, 1)
+
+    def _terminal_reply(self, binding, original):
+        from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive
+
+        receipt = self.reconstruction / 'result.json'
+        proof = read(receipt)
+        location = self.reconstruction / 'invocations/source-000001'
+        original_location = self.source / 'invocations' / self.terminal
+        original_input = read(original_location / 'input.json')
+        original_process = read(original_location / 'process.json')
+        restored_input, proc, restored = (read(location / f) for f in ('input.json','process.json','result.json'))
+        require(digest(receipt) == binding['replayed_source_sha256']
+                and proof['status'] == 'verified_native_source' and proof['scope'] == 'development_only'
+                and proof['formal'] is proof['whole_combination_passed'] is False
+                and proof['new_model_calls'] == 0 and proof['reused_original_requests'] == 105
+                and proof['final_reply_served'] is True
+                and original_process['wire_errors'] == [{'error_type': 'BudgetExceeded', 'calls': 106}]
+                and proc['inference_calls'] == 106 and proc['returncode'] == 0 and not proc['wire_errors']
+                and signature(restored_input) == restored['input_sha256'] and restored['document']['status'] == 'finished'
+                and {**restored_input, 'config': {**restored_input['config'],
+                        'source_dir': original_input['config']['source_dir']}} == original_input,
+                'The final native AIME source was not reconstructed from its original task and snapshot')
+        native = self.source / f'provider-responses/{self.terminal}-0106-native.json'
+        archive = CodexResponseArchive(self.source, self.terminal, original['budget']['per_call_output'],
+                                       pending_native_request=native)
+        witnesses = proof['original_request_witnesses']
+        require(len(witnesses) == len(archive.entries) == 106, 'Expected every original Responses witness')
+        for index, (ref, (_, reply, checksum)) in enumerate(zip(witnesses, archive.entries, strict=True), 1):
+            path = location / f'source-000001-{index:04d}-archived.json'
+            row = read(path)
+            require(Path(ref['path']).resolve() == path and digest(path) == ref['sha256']
+                    and row['sequence'] == index and row['stored_request_sha256'] == checksum
+                    and row['reused_model_reply'] is (reply is not None)
+                    and row['response_sha256'] == sha256(json.dumps(reply, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+                    and row['source_request_id'] == f'{self.terminal}-{index:04d}'
+                    and row['expected_normalized_sha256'] == row['observed_normalized_sha256'],
+                    'An archived native AIME Responses turn changed')
+        source = Path(proof['source_final_reply']['path']).resolve()
+        result = read(source)
+        final, = settled(source.parent, 'responses', self.endpoint)
+        message, = [entry['text'] for item in final[2]['output'] if item['type'] == 'message'
+                    for entry in item['content'] if entry['type'] == 'output_text']
+        trace = self.reconstruction / 'trajectory.json'
+        require(digest(source) == proof['source_final_reply']['sha256']
+                and result['formal'] is False and result['benchmark_task'] == proof['task_id']
+                and result['snapshot_id'] == restored_input['snapshot_id']
+                and Path(result['original_unbilled_request']['path']).resolve() == native
+                and digest(native) == result['original_unbilled_request']['sha256']
+                and final[0] == f'{self.terminal}-0106' and final[1]['tool_choice'] == 'none'
+                and message == restored['document']['output'] == read(trace)['output']
+                and digest(trace) == proof['trajectory']['sha256'] and proof['score'] == result['score'],
+                'The final AIME answer differs from its guarded official receipt or native grading')
+        return final, source.parent
+
+    def original_location(self, name):
+        if name == 'source-000001':
+            return self.root_for_first, self.first_location
+        if name == self.terminal:
+            return self.reconstruction, self.terminal_location
+        return super().original_location(name)
+
+    def worker_transport(self, provider):
+        return provider
