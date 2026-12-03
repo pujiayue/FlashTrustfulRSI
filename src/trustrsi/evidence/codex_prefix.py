@@ -166,7 +166,7 @@ class CodexSourcePrefix(InvocationPrefix):
 
 
 class CodexReplayedSourcePrefix(InvocationPrefix):
-    """Continue AIME after the last source rollout has been reconstructed offline."""
+    """Continue AIME from a witnessed source completion or an interrupted editor."""
 
     endpoint = 'https://api.deepseek.com/v1/responses'
 
@@ -179,9 +179,12 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
         selection = self.source / 'trust/selection.json'
         state = read(self.source / 'status.json')
         old_budget, new_budget = original['budget'], recipe['budget']
+        editor_stop = binding.get('editor_stop')
         required = {'directory', 'manifest_sha256', 'replayed_source', 'replayed_source_sha256'}
+        binding_ok = (set(binding) == {'directory', 'manifest_sha256', 'editor_stop'}
+                      if editor_stop is not None else required <= binding.keys() <= required | {'terminal_suffix'})
         require(
-            required <= binding.keys() <= required | {'terminal_suffix'}
+            binding_ok
             and digest(manifest) == binding['manifest_sha256']
             and (original['source']['name'], original['algorithm']['name'], original['harness']) == (
                 'aime', 'modular_rsi', 'codex',
@@ -207,7 +210,6 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
             preceding = CodexSourcePrefix(previous_binding, earlier_recipe, image, upstream)
         require(original['replayed_usage'] == {**preceding.usage, 'accounted_units': preceding.spent},
                 'Previous AIME source replay usage changed')
-        self.reconstruction = Path(binding['replayed_source']).resolve()
         responses = tuple(settled(self.source, 'responses', self.endpoint))
         chat = tuple(settled(self.source, 'chat', 'https://api.deepseek.com/chat/completions'))
         counts = Counter()
@@ -219,7 +221,8 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
                         'AIME continuation request identity or order changed')
         folders = sorted((self.source / 'invocations').iterdir())
         names = {folder.name for folder in folders}
-        self.terminal = max(name for name in names if name.startswith('source-'))
+        terminal_role = 'worker-' if editor_stop is not None else 'source-'
+        self.terminal = max(name for name in names if name.startswith(terminal_role))
         require(names == preceding.original_names | counts.keys()
                 and not preceding.original_names & counts.keys() and self.terminal in counts,
                 'Every original AIME invocation needs exactly one receipt source')
@@ -250,27 +253,58 @@ class CodexReplayedSourcePrefix(InvocationPrefix):
                     and signature(read(folder / 'input.json')) == document['input_sha256'],
                     'A completed native invocation lost its evidence')
             self.pending[name] = {f: digest(folder / f) for f in ('input.json','process.json','result.json')}
-        if 'terminal_suffix' in binding:
-            from .codex_terminal_suffix import verify_terminal_suffix
-
-            require(digest(self.reconstruction / 'result.json') == binding['replayed_source_sha256'],
-                    'The sealed AIME result changed')
-            suffix, suffix_spend = verify_terminal_suffix(self.source, self.terminal, original, self.reconstruction,
-                                                        binding['terminal_suffix'], counts[self.terminal])
+        if editor_stop is not None:
+            self._restore_budgeted_editor(editor_stop, counts[self.terminal], chat, preceding, old_budget)
+            suffix, suffix_spend = (), 0
         else:
-            final, final_run = self._terminal_reply(binding, original, counts[self.terminal])
-            suffix, suffix_spend = (final,), settled_spend(final_run, 1)
-        terminal_location = self.reconstruction / 'invocations/source-000001'
-        self.receipt_locations[self.terminal] = self.reconstruction, terminal_location
-        self.pending[self.terminal] = {
-            f: digest(terminal_location / f) for f in ('input.json','process.json','result.json')
-        }
+            self.reconstruction = Path(binding['replayed_source']).resolve()
+            if 'terminal_suffix' in binding:
+                from .codex_terminal_suffix import verify_terminal_suffix
+
+                require(digest(self.reconstruction / 'result.json') == binding['replayed_source_sha256'],
+                        'The sealed AIME result changed')
+                suffix, suffix_spend = verify_terminal_suffix(self.source, self.terminal, original, self.reconstruction,
+                                                            binding['terminal_suffix'], counts[self.terminal])
+            else:
+                final, final_run = self._terminal_reply(binding, original, counts[self.terminal])
+                suffix, suffix_spend = (final,), settled_spend(final_run, 1)
+            terminal_location = self.reconstruction / 'invocations/source-000001'
+            self.receipt_locations[self.terminal] = self.reconstruction, terminal_location
+            self.pending[self.terminal] = {
+                f: digest(terminal_location / f) for f in ('input.json','process.json','result.json')
+            }
         self.original_names = frozenset(self.pending)
         calls = (*responses, *chat, *suffix)
         self.usage = {'requests': preceding.usage['requests'] + len(calls),
                       'input_tokens': preceding.usage['input_tokens'] + sum(row[3] for row in calls),
                       'output_tokens': preceding.usage['output_tokens'] + sum(row[4] for row in calls)}
         self.spent = preceding.spent + settled_spend(self.source, len(responses) + len(chat)) + suffix_spend
+
+    def _restore_budgeted_editor(self, stop, count, chat, preceding, budget):
+        from trustrsi.legacy.deepseek_debug import _json
+        from .editor_tail import EditorTail
+
+        folder = self.source / 'invocations' / self.terminal
+        files = ('input.json', 'process.json', 'result.json')
+        hashes = {name: digest(folder / name) for name in files}
+        require(stop == {'invocation': self.terminal, 'files': hashes}
+                and chat[-1][0] == f'{self.terminal}-{count:04d}',
+                'Expected the last witnessed editor invocation and its sealed checkpoint')
+        inputs, process, result = (read(folder / file) for file in files)
+        require(process['returncode'] == 0 and not process.get('wire_errors')
+                and process['inference_calls'] == count + 1 and signature(inputs) == result['input_sha256'],
+                'The stopped editor lacks a complete local checkpoint')
+        tail = EditorTail(self.source, self.terminal, inputs, result['document'], ['success'] * count,
+                          sealed_checkout=True, budget_stop=True)
+        available = budget['input_tokens'] - preceding.usage['input_tokens'] - sum(row[3] for row in chat)
+        reserve = len(_json(tail.request).encode()) + 4096
+        require(0 <= available < reserve
+                and len(chat) < budget['requests'] - preceding.usage['requests']
+                and tail.request['max_tokens'] + sum(row[4] for row in chat)
+                <= budget['output_tokens'] - preceding.usage['output_tokens'],
+                'The sealed editor was not blocked by its input reservation')
+        self.pending[self.terminal] = hashes
+        self.tails[self.terminal] = tail
 
     def _terminal_reply(self, binding, original, reused):
         from trustrsi.integrations.flashrsi.runtime.codex_archive import CodexResponseArchive

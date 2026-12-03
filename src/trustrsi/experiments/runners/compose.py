@@ -227,7 +227,7 @@ async def execute(args):
             raise ValueError('Invocation prefix applies to source evolution only')
         from trustrsi.evidence.invocation_prefix import InvocationPrefix
         binding = spec['invocation_prefix']
-        if 'replayed_source' in binding:
+        if 'replayed_source' in binding or 'editor_stop' in binding:
             from trustrsi.evidence.codex_prefix import CodexReplayedSourcePrefix
             codex_prefix = prefix = CodexReplayedSourcePrefix(binding, spec, args.image, version.commit)
         elif 'reconstruction' in binding or 'call_limit_retry' in binding:

@@ -1,13 +1,14 @@
 """Check parallel dispatch without opening any model or task connections."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from scripts.pjy_frozen_queue import already_started, schedule, take_ready
+from scripts.pjy_frozen_queue import Runner, already_started, schedule, take_ready
 from trustrsi.provider import write_json
 
 
@@ -16,6 +17,35 @@ def job(name, source):
 
 
 class FrozenDevelopmentQueueTests(unittest.TestCase):
+    def test_slots_release_only_after_the_predecessor_and_reserved_receipt_finish(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            predecessor = workspace / "old"
+            receipt = workspace / "other" / "job.receipt.json"
+            write_json(receipt, {"executed": True})
+            runner = Runner(workspace / "new", workspace, predecessor, Event(), "", {}, (receipt,))
+            self.assertEqual(runner.admitting(2), 0)
+            write_json(predecessor / "lane-terminal.json", {})
+            self.assertEqual(runner.admitting(2), 1)
+            write_json(receipt, {"executed": True, "exit_code": 1, "finished_at": "2026-12-04T00:00:00Z"})
+            self.assertEqual(runner.admitting(2), 2)
+
+    def test_parallel_queues_claim_a_combination_only_once(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            barrier = Barrier(2, timeout=3)
+
+            def claim(name):
+                root = workspace / name
+                candidate = job(name, "one")
+                write_json(root / "batch.json", {"jobs": [candidate]})
+                runner = Runner(root, workspace, workspace / "old", Event(), "", {})
+                barrier.wait()
+                return runner.claim(candidate, root / f"{name}.receipt.json", {})
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                self.assertEqual(sorted(workers.map(claim, ("first", "second"))), [False, True])
+
     def test_a_paid_or_claimed_combination_is_not_available_under_another_run_id(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
