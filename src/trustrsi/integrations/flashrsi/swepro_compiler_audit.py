@@ -21,7 +21,7 @@ TOOL = 'mcp__trustrsi_task__library_files'
 
 
 def archived_edits(document, calls):
-    """Bind the patch to the final acknowledged bytes of each edited file."""
+    """Read acknowledged text changes without dispatching archived tools."""
     replies = [block for _, _, reply, *_ in calls for block in reply['content']]
     wire = [block for block in replies if block['type'] == 'tool_use']
     blocks = [block for msg in document['messages'] for block in (msg.get('content') or ())
@@ -38,7 +38,7 @@ def archived_edits(document, calls):
     require(calls[-1][2]['stop_reason'] == 'end_turn' and
             [block['text'] for block in calls[-1][2]['content']] == [document['output']],
             'Native final answer differs from the last official reply')
-    edits = {}
+    edits = []
     for call, result in zip(wire, results, strict=True):
         args = call['input']
         if call['name'] != TOOL or args.get('operation') not in ('edit', 'write'):
@@ -50,12 +50,30 @@ def archived_edits(document, calls):
             continue
         path = args['path']
         checksum = edit_receipt.get('sha256', '')
+        content = args['content']
+        before = args.get('before') if args['operation'] == 'edit' else None
         require(not result.get('is_error') and edit_receipt.get('written') == path
                 and path.startswith('lib/ansible/') and source_path(path, ('.py',))
-                and re.fullmatch(r'[0-9a-f]{64}', checksum), 'Unrecognized library file edit')
-        edits[path] = checksum
+                and isinstance(content, str) and len(content.encode()) <= 90_000
+                and sha256(content.encode()).hexdigest() == checksum
+                and (args['operation'] == 'write' or isinstance(before, str) and 0 < len(before) <= 12_000),
+                'Unrecognized library file edit')
+        edits.append((path, before, content))
     require(edits, 'No acknowledged native library edits were found')
     return edits
+
+
+def reconstruct_files(base, edits):
+    """Apply the original plain-text operations in memory."""
+    contents = dict(base)
+    for name, before, after in edits:
+        if before is None:
+            contents[name] = after.encode()
+            continue
+        text = contents[name].decode().replace('\r\n', '\n').replace('\r', '\n')
+        require(text.count(before) == 1, 'Archived edit no longer matches its original checkout')
+        contents[name] = text.replace(before, after, 1).encode()
+    return contents
 
 
 def _archive(source, manifest):
@@ -136,6 +154,7 @@ def compile_witness(source, output):
     require(not output.is_relative_to(source), 'Write the independent proof outside the source run')
     manifest_path = source / 'manifest.json'
     _, task, image, _, _, edits, patch, old, witnesses, _ = _archive(source, read(manifest_path))
+    paths = {name for name, _, _ in edits}
     output.mkdir(mode=0o700)
     (output / 'run-script-stdout.txt').write_bytes((old / 'run-script-stdout.txt').read_bytes())
     with checkout(image) as container:
@@ -143,16 +162,19 @@ def compile_witness(source, output):
                '-c', 'core.fsmonitor=false')
         require(not docker(*git, 'status', '--porcelain', '--untracked-files=no').stdout,
                 'Compiler image does not have a clean base checkout')
+        base = {name: docker(*git, 'show', f'HEAD:{name}').stdout for name in sorted(paths)}
+        reconstructed = reconstruct_files(base, edits)
         docker(*git, 'apply', '--check', data=patch.read_bytes())
         docker(*git, 'apply', data=patch.read_bytes())
         files = docker(*git, 'diff', '--name-only', '-z', 'HEAD').stdout.split(b'\0')
-        require({p.decode() for p in files if p} == edits.keys(), 'Submitted patch changed unexpected files')
-        require(all(sha256(docker('exec', container, 'cat', f'/app/{name}').stdout).hexdigest() == expected
-                    for name, expected in edits.items()), 'Applied patch differs from the acknowledged file bytes')
+        require({p.decode() for p in files if p} == paths, 'Submitted patch changed unexpected files')
+        require(all(docker('exec', container, 'cat', f'/app/{name}').stdout == expected
+                    for name, expected in reconstructed.items()), 'Applied patch differs from the acknowledged file bytes')
         rejection = verify_python_rejection(container, output)
         require(rejection is not None, 'Original native collection failure did not reproduce at compile time')
     return dict(schema='trustrsi.swepro-compiler-audit.v1', source=str(source), manifest_sha256=digest(manifest_path),
-                model_calls=0, task_id=task.task_id, image=image, patch_files=edits, original=witnesses,
+                model_calls=0, task_id=task.task_id, image=image, edit_count=len(edits), original=witnesses,
+                patch_files={name: sha256(value).hexdigest() for name, value in reconstructed.items()},
                 syntax_rejection=rejection)
 
 
@@ -161,16 +183,20 @@ def recover_swepro_compiler_audit(source, manifest, reference):
     path, proof = verified_reference(reference)
     benchmark, task, image, snapshot, row, edits, patch, verify, witnesses, calls = _archive(source, manifest)
     rejection = proof['syntax_rejection']
+    patch_files = proof['patch_files']
+    paths = {name for name, _, _ in edits}
     log = path.parent / 'syntax-check.log'
     compiler_log = log.read_bytes()
     locations = python_rejection_locations((verify / 'run-script-stdout.txt').read_text(errors='replace'))
     observed = [{'file': name, 'line': int(line), 'error': error} for name, line, error in locations]
     require(proof == dict(schema='trustrsi.swepro-compiler-audit.v1', source=str(source),
                           manifest_sha256=digest(source / 'manifest.json'), model_calls=0, task_id=task.task_id,
-                          image=image, patch_files=edits, original=witnesses, syntax_rejection=rejection)
+                          image=image, edit_count=len(edits), patch_files=patch_files, original=witnesses,
+                          syntax_rejection=rejection)
+            and patch_files.keys() == paths and all(re.fullmatch(r'[0-9a-f]{64}', h) for h in patch_files.values())
             and rejection['validator'] == 'python3 compile' and sha256(compiler_log).hexdigest() == rejection['sha256']
             and observed and rejection['locations'] == observed
-            and all(name in edits and f'File "/app/{name}", line {line}\n'.encode() in compiler_log
+            and all(name in paths and f'File "/app/{name}", line {line}\n'.encode() in compiler_log
                     and re.search(rb'(?m)^'+error.encode()+b':', compiler_log)
                     for name, line, error in locations), 'Independent compiler receipt changed')
     case = Path(task.env)

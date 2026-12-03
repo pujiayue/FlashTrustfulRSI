@@ -1,7 +1,8 @@
+from hashlib import sha256
 import json
 import unittest
 
-from trustrsi.integrations.flashrsi.swepro_compiler_audit import TOOL, archived_edits
+from trustrsi.integrations.flashrsi.swepro_compiler_audit import TOOL, archived_edits, reconstruct_files
 from trustrsi.integrations.flashrsi.swe_bench_pro import python_rejection_locations
 
 
@@ -9,12 +10,13 @@ class SweProCompilerAuditTests(unittest.TestCase):
     def test_only_the_last_acknowledged_bytes_bind_an_edit(self):
         path = 'lib/ansible/example.py'
         wire = [
-            {'type': 'tool_use', 'id': identifier, 'name': TOOL, 'input': {'operation': 'edit', 'path': path}}
-            for identifier in ('first', 'second', 'third')
+            {'type': 'tool_use', 'id': identifier, 'name': TOOL,
+             'input': {'operation': 'edit', 'path': path, 'before': identifier, 'content': replacement}}
+            for identifier, replacement in (('first', 'second'), ('second', 'finished'), ('third', 'unused'))
         ]
         replies = [
-            {'written': path, 'sha256': '1' * 64},
-            {'written': path, 'sha256': '2' * 64},
+            {'written': path, 'sha256': sha256(b'second').hexdigest()},
+            {'written': path, 'sha256': sha256(b'finished').hexdigest()},
             {'error': 'File fragment no longer present'},
         ]
         sdk = [{'content': [{**call, 'type': 'ToolUseBlock'}]} for call in wire]
@@ -25,7 +27,11 @@ class SweProCompilerAuditTests(unittest.TestCase):
         calls = [
             ('turn', {}, {'content': [call]}) for call in wire
         ] + [('last', {}, {'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': 'Finished'}]})]
-        self.assertEqual(archived_edits(document, calls), {path: '2' * 64})
+        edits = archived_edits(document, calls)
+        self.assertEqual(edits, [(path, 'first', 'second'), (path, 'second', 'finished')])
+        self.assertEqual(reconstruct_files({path: b'first\r\n'}, edits), {path: b'finished\n'})
+        with self.assertRaisesRegex(ValueError, 'no longer matches'):
+            reconstruct_files({path: b'first first\n'}, edits)
         sdk[-1]['content'][0]['tool_use_id'] = 'another'
         with self.assertRaisesRegex(ValueError, 'observations'):
             archived_edits(document, calls)
