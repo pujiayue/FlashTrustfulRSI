@@ -69,6 +69,17 @@ def settled(run, transport, endpoint, *, witnessed_rejection=None, rejected_stat
             raise ValueError('Expected the archived provider rejection')
 
 
+def settled_call_seconds(database, call_id):
+    """Read the elapsed time of a successful archived request."""
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute(
+            "SELECT started, finished FROM calls WHERE call_id=? AND status='success'", (call_id,),
+        ).fetchone()
+    if row is None or any(type(value) not in (float, int) for value in row) or not 0 < row[0] < row[1]:
+        raise ValueError("Missing or invalid timing for the settled request")
+    return row[1] - row[0]
+
+
 def verified_http_interruption(database, call_id, endpoint):
     """Bind an official balance or concurrency error to its settled request."""
     with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:

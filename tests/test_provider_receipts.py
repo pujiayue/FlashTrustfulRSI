@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from trustrsi.evidence.provider_receipts import (
     official_provider_counts,
     settled,
+    settled_call_seconds,
     verified_http_interruption,
     verified_output_limits,
     verified_responses_output_limit,
@@ -23,6 +24,21 @@ from trustrsi.integrations.flashrsi.officeqa_mini_archive import _verify_malform
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_settled_duration_excludes_pending_and_invalid_timestamps(self):
+        with TemporaryDirectory() as folder:
+            ledger = Path(folder) / "ledger.sqlite3"
+            with sqlite3.connect(ledger) as db:
+                db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, started REAL, finished REAL)")
+                db.executemany("INSERT INTO calls VALUES (?,?,?,?)", [
+                    ("late", "success", 100.25, 352.75),
+                    ("pending", "pending", 100.25, None),
+                    ("bad_clock", "success", 100.25, 90.0),
+                ])
+            self.assertEqual(settled_call_seconds(ledger, "late"), 252.5)
+            for absent in ("missing", "pending", "bad_clock"):
+                with self.subTest(call=absent), self.assertRaisesRegex(ValueError, "invalid timing"):
+                    settled_call_seconds(ledger, absent)
+
     def test_public_rate_limit_retry_preserves_the_request_and_rejects_duplicate_dispatch(self):
         invocation = "heldout-selected-rep2-000001"
         inputs = {"config": {"source_dir": "/old/seed"}}

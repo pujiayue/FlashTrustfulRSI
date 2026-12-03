@@ -11,6 +11,14 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .reasoning_source import ReasoningArborPiLateAnswer
 
         return ReasoningArborPiLateAnswer(binding, recipe, image, upstream)
+    if binding.get("reasoning_gepa_pi_late_answer") is True:
+        from .reasoning_source import ReasoningGepaPiLateAnswer
+
+        return ReasoningGepaPiLateAnswer(binding, recipe, image, upstream)
+    if binding.get("reasoning_darwinx_pi_late_answer") is True:
+        from .reasoning_source import ReasoningDarwinXPiLateAnswer
+
+        return ReasoningDarwinXPiLateAnswer(binding, recipe, image, upstream)
     if binding.get("bbeh_pi_later_limit") is True:
         from .pi_turn_limit import BBehPiLaterTurnLimit
 

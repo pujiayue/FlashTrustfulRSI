@@ -1,16 +1,14 @@
 """Recover independently graded BrowseComp-Plus holdouts from a sealed interruption."""
 
 from collections import Counter, deque
-from contextlib import closing
 import json
 from pathlib import Path
 import re
 import shlex
-import sqlite3
 
 from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
-from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
+from trustrsi.evidence.provider_receipts import settled, settled_call_seconds, verified_invalid_chat_reply
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .browseplus import SEARCH_LIMIT, load_judge
@@ -250,11 +248,7 @@ def _verify_late_completion(db, interruption, inputs, process, raw, requests):
     last = next(message["message"] for message in reversed(raw["messages"]) if message.get("type") == "turn_end")
     choice, = requests[-1][2]["choices"]
     answer = choice["message"].get("content")
-    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
-        started, finished = connection.execute(
-            "SELECT started, finished FROM calls WHERE call_id=? AND status='success'", (interruption,),
-        ).fetchone()
-    elapsed = finished - started
+    elapsed = settled_call_seconds(db, interruption)
     wall_seconds = raw["usage"].get("wall_seconds")
     if (type(timeout) not in (int, float) or not 0 < timeout < elapsed
             or type(wall_seconds) not in (int, float) or not 0 < wall_seconds < elapsed
