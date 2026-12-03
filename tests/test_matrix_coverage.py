@@ -2,6 +2,16 @@ import unittest
 from trustrsi.experiments.reports.coverage import grid
 
 class CoverageTests(unittest.TestCase):
+    def test_minimal_launch_record_derives_transfer_from_the_sealed_manifest(self):
+        inventory = {'algorithms': ['opro'], 'benchmarks': ['hotpotqa', 'musique'], 'harnesses': ['miniagent']}
+        attempt = {'algorithm': 'opro', 'harness': 'miniagent', 'source_benchmark': 'hotpotqa',
+                   'audit_benchmarks_by_name': {'heldout': 'musique'}, 'batch': 'wave', 'job_id': 'resume',
+                   'state': {'status': 'completed'}, 'online_verified': True}
+        _, target = grid(inventory, [attempt])
+        self.assertEqual(target['benchmark'], 'musique')
+        self.assertEqual(target['transfer_only_completed'], 1)
+        self.assertEqual(target['source_attempts'], [])
+
     def test_signed_finance_defaults_exclude_optimizers_that_require_unit_scores(self):
         inventory = {'algorithms': ['ace', 'rrsi', 'darwinx'], 'benchmarks': ['hotpotqa'],
                      'harnesses': ['pi', 'hermes']}

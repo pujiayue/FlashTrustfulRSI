@@ -188,7 +188,11 @@ def grid(inventory, attempts, extra_benchmarks=()):
     for method,benchmark,harness in product(sorted(inventory['algorithms']),benchmarks,sorted(inventory['harnesses'])):
         matches=[a for a in attempts if a['algorithm']==method and a['harness']==harness]
         source=[a for a in matches if a['source_benchmark']==benchmark]
-        transfer=[a for a in matches if a['source_benchmark']!=benchmark and benchmark in a['audit_benchmarks']]
+        transfer = [
+            a for a in matches
+            if a['source_benchmark'] != benchmark
+            and benchmark in a.get('audit_benchmarks', a.get('audit_benchmarks_by_name', {}).values())
+        ]
         completed=[a for a in source if a['state']['status']=='completed' and a.get('online_verified')
                    and not a.get('frozen_evaluation_only') and not a.get('fixed_retry_only')]
         ready = any(a.get('preflight_ready') for a in source)
