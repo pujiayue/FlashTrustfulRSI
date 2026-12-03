@@ -168,7 +168,7 @@ class InvocationPrefix:
         archived_environment_analysis = bool(
             correction and correction["rule"] in ("missing_analysis_list_opening", "extra_review_target",
                                                    "prefaced_json_analysis", "terminal_json_review",
-                                                   "modular_analysis_envelope")
+                                                   "modular_analysis_envelope", "identical_json_repeat")
             and getattr(archived_source, "worker_reply_rule", None) == correction["rule"]
         )
         environment_review = archived_environment_analysis and correction["rule"] in ("extra_review_target", "prefaced_json_analysis")

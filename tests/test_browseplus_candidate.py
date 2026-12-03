@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import unittest
 
 from trustrsi.evidence.provenance import digest
-from trustrsi.integrations.flashrsi.browseplus_candidate import _BrowsePlusArchive
+from trustrsi.integrations.flashrsi.browseplus_candidate import _BrowsePlusArchive, _matches_codex_answer
 
 
 class BrowsePlusCandidateTests(unittest.IsolatedAsyncioTestCase):
@@ -49,3 +49,13 @@ class BrowsePlusCandidateTests(unittest.IsolatedAsyncioTestCase):
         archive.confirm_paid_invocation(Path('source-000007'),process,0)
         with self.assertRaisesRegex(ValueError,'counts changed'):
             archive.confirm_paid_invocation(Path('source-000008'),process,0)
+
+    def test_codex_grade_requires_its_complete_terminal_provider_answer(self):
+        item = {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'Answer'}]}
+        reply = {'object': 'response', 'id': 'response-id', 'model': 'deepseek-flash', 'status': 'completed',
+                 'output': [item]}
+        self.assertTrue(_matches_codex_answer(reply, 'Answer\n'))
+        self.assertFalse(_matches_codex_answer(reply, 'Different answer'))
+        self.assertFalse(_matches_codex_answer({**reply, 'output': [item, {'type': 'function_call'}]}, 'Answer'))
+        with self.assertRaisesRegex(ValueError, 'Incomplete'):
+            _matches_codex_answer({**reply, 'status': 'incomplete'}, 'Answer')
