@@ -1,5 +1,11 @@
 # PJY 全组合扩展：开发验收记录
 
+## v1880 并行通道与环境预检
+
+封存总数 **2,490/3,367**，其中原生 **2,018/2,730**。新增 τ³ Banking × SkillOpt × Claude Code，一道独立留出和五轮原生判分均有完整回执，五轮保留 0 分。共有 295 条官方成功回执，包含目标、工作器和模拟用户。源组合快照未更换。329 个待修、462 个待首次验收、3 个运行中、83 个结构性不适用。封存证据位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1880/`。
+
+增量监控可使用 `scripts/pjy_matrix_report.py --snapshot-only` 生成同一份完整证据 JSON 和主要得分 CSV。需要长表和详细 HTML 时，运行默认报告。Codex 的依赖预检使用 90 秒启动窗口，保留镜像摘要检查及网络、文件和进程限制，超时仍报告环境预检失败。两版 FlashRSI 每版通过 575 项离线测试，12 项按其适用条件跳过。
+
 ## v1874 并行续跑与失败定位
 
 去重开发组合 **2,489/3,367**，其中原生 **2,017/2,730**。新增 GDPval 子集 × DarwinX × MiniAgent，一道冻结留出、五轮分数为 0、0.9、0.9、0.8、0，共 169 条 DeepSeek 官方成功回执。并行派发到第四组通过用了约 24 分钟。封存时有 329 个待修、462 个待首次验收、4 个运行中、83 个结构性不适用。新增证据位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1874/public/`。

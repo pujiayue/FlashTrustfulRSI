@@ -4,6 +4,9 @@ import re
 from functools import lru_cache
 
 
+_CODEX_DEPENDENCY_PROBE_SECONDS = 90
+
+
 class CandidateExecutionFailure(ValueError):
     """An authenticated pre-inference child-code error, with its native trajectory."""
     def __init__(self, trajectory):
@@ -55,6 +58,9 @@ def _check_codex_image(image):
         'from tree_sitter import Language,Parser,Query,QueryCursor; import tree_sitter_bash; '
         'parser=Parser(Language(tree_sitter_bash.language())); '
         'assert not parser.parse(b"python --version").root_node.has_error']
-    try:subprocess.run(command,check=True,capture_output=True,text=True,timeout=30)
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=_CODEX_DEPENDENCY_PROBE_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'Codex runtime dependency preflight timed out after {_CODEX_DEPENDENCY_PROBE_SECONDS} seconds') from None
     except subprocess.CalledProcessError as exc:
         raise RuntimeError('Codex runtime dependency preflight failed: '+(exc.stderr or '')[-1500:]) from None

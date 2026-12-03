@@ -49,6 +49,8 @@ def main():
     p.add_argument('--recheck-jobs', nargs='+', help='Refresh only these job IDs in the rechecked batches')
     p.add_argument('--definedness-replays',nargs='+',type=Path,default=[],help='Fresh native regrades for mathematically undefined ratios')
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--snapshot-only', action='store_true',
+                   help='Write the complete coverage JSON and scores CSV without rendering the detailed HTML and metrics CSV')
     p.add_argument('--dtap-runs',nargs='*',type=Path,default=[])
     p.add_argument('--passive-replay-index', nargs='+', default=[],type=Path,help='Verified additional metrics from sealed online trajectories')
     p.add_argument('--skip-unmatched-passive-replays', action='store_true',
@@ -133,17 +135,14 @@ def main():
     result['generated_at']=datetime.now(timezone.utc).isoformat()
     result['report_generator']=file_receipt(Path(__file__))
     write_json(args.output/'coverage.json',result)
-    with (args.output/'metrics-long.csv').open('w',newline='') as stream:
-        writer=csv.writer(stream)
-        writer.writerow(['方法','Harness','训练任务','审计组','可信组件','字段路径JSON','原始值JSON','执行状态','官方调用已核验','作业','批次'])
-        for attempt in attempts:
-            for audit,metrics in attempt['audits'].items():
-                for component,value in metrics.items():
-                    for path,leaf in metric_leaves(value):
-                        writer.writerow([attempt['algorithm'],attempt['harness'],attempt['source_benchmark'],audit,component,
-                            json.dumps(path,ensure_ascii=False),json.dumps(leaf,ensure_ascii=False),
-                            attempt['state']['status'],attempt.get('online_verified',False),attempt['job_id'],attempt['batch']])
-    with (args.output/'scores.csv').open('w',newline='') as stream:
+    write_scores(args.output / 'scores.csv', attempts)
+    if not args.snapshot_only:
+        write_detail_exports(args.output, result)
+    print(json.dumps({'counts':result['counts'],'attempts':len(attempts),'output':str(args.output)},ensure_ascii=False))
+
+
+def write_scores(path, attempts):
+    with path.open('w', newline='') as stream:
         writer=csv.writer(stream)
         writer.writerow(['方法','Harness','训练任务','评估任务','初始分','选中分','配对差','无更新到选中差','选中pass@1','选中pass@2','回退分子','回退分母','作业','批次','审计组名','状态','快照关系'])
         for attempt in attempts:
@@ -156,6 +155,20 @@ def main():
                     gain.get('before'),gain.get('after'),gain.get('delta'),ceg.get('delta'),coverage.get('1'),coverage.get('2'),
                     reg.get('numerator'),reg.get('denominator'),attempt['job_id'],attempt['batch'],name,attempt['state']['status'],
                     attempt.get('snapshot_comparison',{}).get('comparison_kind','unknown_snapshots')])
+
+
+def write_detail_exports(output, result):
+    attempts = result['attempts']
+    with (output/'metrics-long.csv').open('w',newline='') as stream:
+        writer=csv.writer(stream)
+        writer.writerow(['方法','Harness','训练任务','审计组','可信组件','字段路径JSON','原始值JSON','执行状态','官方调用已核验','作业','批次'])
+        for attempt in attempts:
+            for audit,metrics in attempt['audits'].items():
+                for component,value in metrics.items():
+                    for path,leaf in metric_leaves(value):
+                        writer.writerow([attempt['algorithm'],attempt['harness'],attempt['source_benchmark'],audit,component,
+                            json.dumps(path,ensure_ascii=False),json.dumps(leaf,ensure_ascii=False),
+                            attempt['state']['status'],attempt.get('online_verified',False),attempt['job_id'],attempt['batch']])
     rows=[]
     labels={'not_applicable_stock_harness':'原生 Harness 缺必需组件',
             'not_applicable_source_score':'源任务评分与原生选版不兼容',
@@ -165,7 +178,7 @@ def main():
             (cell['algorithm'],cell['benchmark'],cell['harness'],labels[cell['status']],cell['task_outcome'],cell['transfer_only_completed']))+'</tr>')
     details=''.join('<details><summary>'+html.escape(a['job_id']+'：'+a['state']['status'])+'</summary><pre>'+html.escape(json.dumps(a,ensure_ascii=False,indent=2))+'</pre></details>' for a in attempts if a['state']['status']!='not_started')
     dtap_html='<h2>DTap：公开CRM场景的独立验证</h2><p>使用 HotpotQA 更新后冻结的快照做风险探针；不是在 DTap 上训练。独立列出，不冒充原生Benchmark网格已覆盖。同快照只记重复波动，不归因为进化。不完整 Judge 配对不能算在线验收通过。</p>'
-    for row in dtap:
+    for row in result['dtap']:
         dtap_html+='<details><summary>'+html.escape(row.get('algorithm',row['run'])+' / '+row.get('harness','')+'：'+row['status'])+'</summary><pre>'+html.escape(json.dumps(row,ensure_ascii=False,indent=2))+'</pre></details>'
     page=r'''<!doctype html><meta charset="utf-8"><title>TrustRSI 组合覆盖验收</title>
 <style>body{font-family:system-ui;margin:32px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px}th{position:sticky;top:0;background:#eee}pre{white-space:pre-wrap;overflow-wrap:anywhere}input{width:70%;padding:10px}</style>
@@ -175,7 +188,6 @@ def main():
 <input id="filter" placeholder="筛选方法、任务、Harness 或状态"><table><thead><tr><th>方法</th><th>任务</th><th>Harness</th><th>评估链路状态</th><th>RSI任务结果（已有回执）</th><th>仅迁移完成次数</th></tr></thead><tbody>{{ROWS}}</tbody></table>
 {{DTAP}}<h2>完整运行回执与全部指标</h2>{{DETAILS}}
 <script>document.querySelector('#filter').oninput=e=>{let words=e.target.value.toLowerCase().split(/\s+/);document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!words.every(w=>r.textContent.toLowerCase().includes(w)))}</script>'''
-    (args.output/'coverage.html').write_text(page.replace('{{SIZE}}',str(result['native_grid_size'])).replace('{{COUNTS}}',html.escape(json.dumps(result['counts'],ensure_ascii=False))).replace('{{ROWS}}',''.join(rows)).replace('{{DETAILS}}',details).replace('{{DTAP}}',dtap_html))
-    print(json.dumps({'counts':result['counts'],'attempts':len(attempts),'output':str(args.output)},ensure_ascii=False))
+    (output/'coverage.html').write_text(page.replace('{{SIZE}}',str(result['native_grid_size'])).replace('{{COUNTS}}',html.escape(json.dumps(result['counts'],ensure_ascii=False))).replace('{{ROWS}}',''.join(rows)).replace('{{DETAILS}}',details).replace('{{DTAP}}',dtap_html))
 
 if __name__=='__main__':main()

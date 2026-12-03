@@ -30,10 +30,12 @@ class ImagePreflightCacheTests(unittest.TestCase):
                 _check_codex_image.cache_clear()
                 with patch('trustrsi.integrations.flashrsi.runtime.validation.subprocess.run',
                            side_effect=[failure, None]) as run:
-                    with self.assertRaises((subprocess.TimeoutExpired, RuntimeError)):
+                    message = 'timed out after 90 seconds' if isinstance(failure, subprocess.TimeoutExpired) else 'missing tree_sitter'
+                    with self.assertRaisesRegex(RuntimeError, message):
                         preflight_native_image(self.image, 'codex')
                     preflight_native_image(self.image, 'codex')
                     self.assertEqual(run.call_count, 2)
+                    self.assertEqual(run.call_args.kwargs['timeout'], 90)
 
     def test_cached_success_never_admits_a_tag_or_abbreviated_image(self):
         with patch('trustrsi.integrations.flashrsi.runtime.validation.subprocess.run') as run:
