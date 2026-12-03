@@ -1,6 +1,8 @@
 """Check parallel dispatch without opening any model or task connections."""
 
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +12,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.pjy_frozen_queue import (
-    Runner, account_readiness, already_started, benchmark_pythonpaths, read, schedule, take_ready, wait_for_account,
+    Runner, account_readiness, already_started, benchmark_output_caps, benchmark_pythonpaths, prepare, read,
+    schedule, take_ready, wait_for_account,
 )
 from trustrsi.provider import write_json
 
@@ -150,6 +153,47 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             for paths in (["office"], ["office=relative"], [f"unused={temp}"], [valid, valid]):
                 with self.subTest(paths=paths), self.assertRaises(ValueError):
                     benchmark_pythonpaths(paths, ["office"])
+
+    def test_widening_only_changes_the_untouched_recipe_and_its_hash(self):
+        def recipe_hash(recipe):
+            return sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
+
+        with TemporaryDirectory() as temp:
+            previous = Path(temp) / "previous-v1"
+            root = Path(temp) / "next-v2"
+            jobs = []
+            for name, benchmark in (("ready", "one"), ("claimed", "two")):
+                path = previous / f"{name}.json"
+                config = {
+                    "scope": "development_only", "formal_data_used": False, "model": "deepseek-flash",
+                    "algorithm": {"name": "opro"}, "harness": "codex", "source": {"name": benchmark},
+                    "budget": {"requests": 10, "input_tokens": 100_000, "output_tokens": 90_000,
+                               "per_call_output": 16_384},
+                }
+                write_json(path, config)
+                jobs.append({**job(name, benchmark), "config": str(path), "recipe_sha256": recipe_hash(config)})
+            write_json(previous / "batch.json", {"scope": "development_only", "formal": False, "jobs": jobs})
+            write_json(previous / "claimed.receipt.json", {"executed": True})
+            before = (previous / "ready.json").read_bytes()
+            caps = benchmark_output_caps(["one=32768", "two=32768"], ["one", "two"])
+            rows, claimed = prepare(previous, root, ["one", "two"], caps)
+            self.assertEqual(claimed, {("opro", "codex", "two")})
+            (queued, revised), = rows
+            original = json.loads(before)
+            self.assertEqual(revised, {**original, "budget": {**original["budget"], "per_call_output": 32_768}})
+            self.assertEqual(queued["recipe_sha256"], recipe_hash(revised))
+            self.assertEqual(queued["output_cap_change"],
+                             {"before": 16_384, "after": 32_768, "parent_recipe_sha256": recipe_hash(original)})
+            self.assertEqual((previous / "ready.json").read_bytes(), before)
+            self.assertFalse(root.exists())
+            for cap in (8192, 100_000):
+                with self.subTest(cap=cap), self.assertRaises(ValueError):
+                    prepare(previous, root, ["one", "two"], {"one": cap})
+
+    def test_unknown_duplicate_or_excessive_output_caps_are_rejected(self):
+        for entries in (["one"], ["typo=32768"], ["one=-1"], ["one=65537"], ["one=8", "one=8"]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                benchmark_output_caps(entries, ["one"])
 
     def test_parallel_dispatch_keeps_benchmarks_separate_and_continues_past_one_ambiguous_job(self):
         jobs = [job("a", "one"), job("b", "one"), job("c", "two"), job("d", "three")]

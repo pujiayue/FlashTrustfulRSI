@@ -22,6 +22,7 @@ import time
 
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import official_provider_counts
+from trustrsi.legacy.deepseek_debug import DebugBudget
 from trustrsi.provider import write_json
 
 
@@ -67,7 +68,7 @@ def already_started(workspace, candidates):
     return claimed
 
 
-def prepare(previous, root, allowed):
+def prepare(previous, root, allowed, output_caps=None):
     source = previous / "batch.json"
     details = read(source)
     if details["scope"] != "development_only" or details["formal"] is not False:
@@ -97,7 +98,19 @@ def prepare(previous, root, allowed):
             raise ValueError(f"Unexpected development recipe for {job['job_id']}")
         tag = re.sub(r"-v[0-9]+$", "", job["job_id"]) + "-" + attempt
         path = root / f"{tag}.json"
-        rows.append(({**job, "job_id": tag, "config": str(path), "previous_job_id": job["job_id"]}, config))
+        queued = {**job, "job_id": tag, "config": str(path), "previous_job_id": job["job_id"]}
+        cap = (output_caps or {}).get(job["source_benchmark"])
+        if cap is not None:
+            before = config["budget"]["per_call_output"]
+            if cap < before:
+                raise ValueError(f"Output cap cannot shrink the frozen budget for {job['job_id']}")
+            if cap > before:
+                budget = {**config["budget"], "per_call_output": cap}
+                DebugBudget(**budget)
+                config = {**config, "budget": budget}
+                queued["recipe_sha256"] = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+                queued["output_cap_change"] = {"parent_recipe_sha256": digest_, "before": before, "after": cap}
+        rows.append((queued, config))
     return rows, claimed
 
 
@@ -121,6 +134,17 @@ def benchmark_pythonpaths(entries, benchmarks):
             raise ValueError("Benchmark Python paths must resolve to distinct directories")
         paths[benchmark].append(resolved)
     return {benchmark: tuple(values) for benchmark, values in paths.items()}
+
+
+def benchmark_output_caps(entries, benchmarks):
+    caps = {}
+    for entry in entries:
+        benchmark, _, value = entry.partition("=")
+        if benchmark not in benchmarks or benchmark in caps or not value.isascii() or not value.isdecimal():
+            raise ValueError("Use one BENCHMARK=TOKEN_CAP for each selected benchmark to adjust")
+        caps[benchmark] = int(value)
+        DebugBudget(output_tokens=caps[benchmark], per_call_output=caps[benchmark])
+    return caps
 
 
 def capacity_available(root):
@@ -299,6 +323,8 @@ def main():
     parser.add_argument("--parallel", type=int, choices=(1, 2, 3, 4), default=3)
     parser.add_argument("--benchmark-pythonpath", action="append", default=[], metavar="BENCHMARK=DIRECTORY",
                         help="Append an optional dependency directory for one benchmark's preflight and run")
+    parser.add_argument("--benchmark-output-cap", action="append", default=[], metavar="BENCHMARK=TOKEN_CAP",
+                        help="Widen an untouched benchmark's per-call ceiling with a new frozen recipe hash")
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
     parser.add_argument("--limit", type=int, help="Maximum online starts, or maximum checks in preflight-only mode")
@@ -317,6 +343,8 @@ def main():
     previous, root = args.previous.resolve(), args.root.resolve()
     try:
         pythonpaths = benchmark_pythonpaths(args.benchmark_pythonpath, args.benchmarks)
+        output_caps = benchmark_output_caps(args.benchmark_output_cap, args.benchmarks)
+        rows, claimed = prepare(previous, root, args.benchmarks, output_caps)
     except ValueError as error:
         parser.error(str(error))
     reserved = tuple(path.resolve() for path in args.reserve_for_receipt)
@@ -324,11 +352,11 @@ def main():
             or any(path.parent.parent != previous.parent or not path.name.endswith(".receipt.json")
                    or not path.is_file() for path in reserved)):
         parser.error("Reserved slots require distinct, existing run receipts in the same workspace")
-    rows, claimed = prepare(previous, root, args.benchmarks)
     if args.verify_only:
         print(json.dumps({"model_calls": 0, "eligible": len(rows), "already_started": len(claimed),
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
                           "benchmark_pythonpaths": pythonpaths,
+                          "benchmark_output_caps": output_caps,
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
         return
     if not args.preflight_only and not (previous / "lane-terminal.json").is_file():
@@ -356,6 +384,7 @@ def main():
                "scheduler": {"parallel": args.parallel, "reserved_receipts": [str(path) for path in reserved],
                              "previous_batch_sha256": digest(previous / "batch.json"),
                              "benchmark_pythonpaths": pythonpaths,
+                             "benchmark_output_caps": output_caps,
                              "preflight_only": args.preflight_only,
                              "distinct_benchmarks": True, "written_at": now()}})
     env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}
