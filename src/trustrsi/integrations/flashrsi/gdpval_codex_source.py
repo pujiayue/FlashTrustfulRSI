@@ -35,9 +35,13 @@ class _WordResponseArchive(CodexResponseArchive):
             return output
         command = json.loads(call["arguments"]).get("cmd")
         if command in ("pip install --quiet python-docx", "python -m pip install --user python-docx",
+                       "python -m pip install --quiet python-docx",
                        "python3 -m pip install --quiet python-docx reportlab"):
             return normalize_offline_install_error(output)
-        if root and command == "pwd && rg --files -g 'AGENTS.md' -g '!node_modules' -g '!vendor' . || true":
+        if root and command in (
+            "pwd && rg --files -g 'AGENTS.md' -g '!node_modules' -g '!vendor' . || true",
+            "pwd && rg --files -g '!node_modules' -g '!vendor' | head -80",
+        ):
             output = output.replace(f"\nOutput:\n{root}\n", "\nOutput:\n<native task>\n", 1)
         scratch_listing = _WordResponseArchive._scratch_listing("<native workspace>")
         if root and command in (

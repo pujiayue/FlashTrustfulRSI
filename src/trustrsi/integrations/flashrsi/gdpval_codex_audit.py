@@ -54,6 +54,30 @@ def _verified_source_retry(run):
             "native_result_sha256": digest(directory / "result.json")}
 
 
+def _verify_skillopt_source(run, binding):
+    """Authenticate the seven historical replies and their replacement answer."""
+    source = Path(binding["directory"]).resolve()
+    if (source == run or not binding.get("gdpval_skillopt_codex_output_limit")
+            or digest(source / "manifest.json") != binding["manifest_sha256"]):
+        raise ValueError("GDPVal SkillOpt lost its original source interruption")
+    invocation = "source-000001"
+    archived = _WordResponseArchive(source, invocation, 16384, rejected_call=f"{invocation}-0008",
+                                   rejection="max_output_tokens")
+    folder = run / "invocations" / invocation
+    (replacement,) = [row for row in settled(run, "responses", DeepSeekResponsesProvider.endpoint,
+                                               witnessed_rejection="heldout-selected-000001-0006")
+                      if row[0].startswith(invocation + "-")]
+    if (len(archived.entries) != 8 or replacement[0] != f"{invocation}-0008"
+            or replacement[1]["tool_choice"] != "none" or replacement[1]["max_output_tokens"] != 32768):
+        raise ValueError("GDPVal SkillOpt source answer does not match its sealed boundary")
+    for index, (_, _, checksum) in enumerate(archived.entries, 1):
+        witness = _read(folder / f"{invocation}-{index:04d}-archived.json")
+        if (witness["source"] != str(source) or witness["stored_request_sha256"] != checksum
+                or witness["reused_model_reply"] != (index < 8)
+                or witness["expected_normalized_sha256"] != witness["observed_normalized_sha256"]):
+            raise ValueError("GDPVal SkillOpt changed a historical source observation")
+
+
 class GDPValCodexAuditTail:
     def __init__(self, role, inputs, archive, proof):
         self.role, self.inputs, self.archive, self.proof = role, inputs, archive, proof
@@ -85,16 +109,19 @@ def reconcile_gdpval_codex_audit(run):
     (audit,), (config,) = manifest["audits"], manifest["environments"]
     name, cap = audit["name"], manifest["budget"]["per_call_output"]
     continuation = manifest.get("resume_from")
+    skillopt = manifest["algorithm"]["name"] == "skillopt"
+    source_binding = manifest.get("first_source_call", {})
     expected = {f"{name}-initial", f"{name}-initial-rep2"}
     if continuation:
         expected.add(f"{name}-selected")
     if (
         (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
-        != ("evoagentbench-gdpval-subset", "opro", "codex")
+        not in {("evoagentbench-gdpval-subset", "opro", "codex"), ("evoagentbench-gdpval-subset", "skillopt", "codex")}
         or audit["benchmark"]["name"] != manifest["source"]["name"] or config["name"] != "gdpval-word-rubric"
         or manifest["model"] != "deepseek-flash" or manifest["scope"] != "development_only"
         or manifest["formal_data_used"] or manifest["runs_formal_eval"] or cap != 32768
-        or (not continuation and not manifest.get("first_source_call", {}).get("after_undeclared_apply_patch"))
+        or (skillopt and (continuation or not source_binding.get("gdpval_skillopt_codex_output_limit")))
+        or (not skillopt and not continuation and not source_binding.get("after_undeclared_apply_patch"))
         or state["status"] != "failed" or {path.stem for path in trust.glob(f"{name}-*.json")} != expected
     ):
         raise ValueError("Expected the GDPVal Codex run after two independent initial scores")
@@ -152,8 +179,12 @@ def reconcile_gdpval_codex_audit(run):
                 run, role, "initial", repetition, snapshots["initial"]["id"],
                 task=task, environment=env, judges=judges, actor_count=len(actors.entries),
             ))
-        role, length = f"{name}-selected", 3
-        timeout = _verified_source_retry(run)
+        role, length = f"{name}-selected", 6 if skillopt else 3
+        if skillopt:
+            _verify_skillopt_source(run, source_binding)
+            timeout = None
+        else:
+            timeout = _verified_source_retry(run)
     files, inputs, process, doc = _invocation(run / "invocations" / f"{role}-000001", snapshots["selected"]["id"], False)
     invocation = files[0].parent.name
     rejected = f"{invocation}-{length:04d}"
