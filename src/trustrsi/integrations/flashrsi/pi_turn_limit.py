@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 
 from trustrsi.deepseek_debug import ledger_status
-from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend, signature
+from trustrsi.evidence.invocation_prefix import settled_spend, signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled
+from trustrsi.evidence.source_call_prior import CompletedNativeChatPrefix
 from trustrsi.provider import write_json
 
 from .runtime.pi_replay import normalize_pi_request, replay_pi_reply, sealed_pi_tool_tail
@@ -135,38 +136,6 @@ class PiTurnLimitFirstCall:
         return replay
 
 
-class _CompletedReasoningPrefix(InvocationPrefix):
-    """Reuse completed native target and editing Worker trajectories."""
-
-    def __init__(self, run, invocations, calls):
-        self.source = self.history = run
-        self.pending, self.extra, self.tails = {}, {}, {}
-        self.used, self.restored_turns = set(), set()
-        for folder in invocations:
-            names = ("input.json", "process.json", "result.json")
-            inputs, process, result = (_read(folder / name) for name in names)
-            receipts = calls[folder.name]
-            document = result["document"]
-            if (
-                result["input_sha256"] != signature(inputs) or process["returncode"]
-                or process.get("wire_errors") or process["inference_calls"] != len(receipts)
-                or document.get("status", document.get("native_result", {}).get("stop_reason"))
-                    not in ("finished", "completed")
-                or receipts[-1][2]["choices"][0]["finish_reason"] != "stop"
-            ):
-                raise ValueError("Previous reasoning episode lacks its sealed native completion")
-            self.pending[folder.name] = {name: digest(folder / name) for name in names}
-        self.original_names = frozenset(self.pending)
-        self.legacy_modular_contract = not any(
-            _read(folder / "input.json")["prompt"].endswith(
-                "The decoded evidence must still match the source. The JSON is the sole authoritative payload."
-            ) for folder in invocations if folder.name.startswith("worker-")
-        )
-
-    def worker_transport(self, provider):
-        return provider
-
-
 class BBehPiLaterTurnLimit:
     """Preserve the original BBEH evolution prefix before completing a capped rollout."""
 
@@ -200,7 +169,7 @@ class BBehPiLaterTurnLimit:
         folders = sorted(folder.parent.iterdir())
         if {f.name for f in folders} != expected or set(grouped) != expected:
             raise ValueError("Unexpected native BBEH invocation prefix")
-        self.prior = _CompletedReasoningPrefix(run, [f for f in folders if f != folder], grouped)
+        self.prior = CompletedNativeChatPrefix(run, [f for f in folders if f != folder], grouped)
         self.inputs, process, result = (_read(folder / name) for name in ("input.json", "process.json", "result.json"))
         document = result["document"]
         calls = grouped[self.invocation]

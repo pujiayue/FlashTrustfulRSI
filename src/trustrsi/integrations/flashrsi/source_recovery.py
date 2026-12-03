@@ -15,6 +15,10 @@ def prepare_first_source_call(binding, recipe, image, upstream):
         from .pi_turn_limit import BBehPiLaterTurnLimit
 
         return BBehPiLaterTurnLimit(binding, recipe, image, upstream)
+    if binding.get("bbeh_openclaw_invalid_tool") is True:
+        from .bbeh_source import BBehOpenClawInvalidTool
+
+        return BBehOpenClawInvalidTool(binding, recipe, image, upstream)
     if binding.get("swe_codex_output_limit") is True:
         from .swe_source_recovery import SweCodexOutputContinuation
 

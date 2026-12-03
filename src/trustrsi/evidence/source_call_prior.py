@@ -11,6 +11,38 @@ from .provider_receipts import settled, text_worker_transport
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 
 
+class CompletedNativeChatPrefix(InvocationPrefix):
+    """Reuse completed target and editing Worker invocations backed by Chat receipts."""
+
+    def __init__(self, run, invocations, calls):
+        self.source = self.history = run
+        self.pending, self.extra, self.tails = {}, {}, {}
+        self.used, self.restored_turns = set(), set()
+        for folder in invocations:
+            names = ("input.json", "process.json", "result.json")
+            inputs, process, result = (json.loads((folder / name).read_bytes()) for name in names)
+            receipts = calls[folder.name]
+            document = result["document"]
+            if (
+                result["input_sha256"] != signature(inputs) or process["returncode"]
+                or process.get("wire_errors") or process["inference_calls"] != len(receipts)
+                or document.get("status", document.get("native_result", {}).get("stop_reason"))
+                    not in ("finished", "completed")
+                or receipts[-1][2]["choices"][0]["finish_reason"] != "stop"
+            ):
+                raise ValueError("Previous rollout lacks its sealed native completion")
+            self.pending[folder.name] = {name: digest(folder / name) for name in names}
+        self.original_names = frozenset(self.pending)
+        self.legacy_modular_contract = not any(
+            json.loads((folder / "input.json").read_bytes())["prompt"].endswith(
+                "The decoded evidence must still match the source. The JSON is the sole authoritative payload."
+            ) for folder in invocations if folder.name.startswith("worker-")
+        )
+
+    def worker_transport(self, provider):
+        return provider
+
+
 class CompletedChatSource(InvocationPrefix):
     """Reuse the prior native source episodes and text-worker responses."""
 
