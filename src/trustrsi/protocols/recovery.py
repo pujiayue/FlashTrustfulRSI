@@ -75,12 +75,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     ref = binding.get('reconciled_index')
     supplement = binding.get('livemath_judge')
     jobbench_rubric = binding.get('jobbench_rubric')
+    jobbench_native_retry = binding.get('jobbench_native_retry')
     empty_jobbench = binding.get('jobbench_empty_arm')
     ace_workbooks = binding.get('spreadsheet_ace_controls')
     finance_audit = binding.get('finance_audit_prefix', False)
     retail_replay = binding.get('reconcile_retail_judge', False)
     if (type(retail_replay) is not bool or type(finance_audit) is not bool
-            or sum(map(bool, (ref, supplement, jobbench_rubric, empty_jobbench, retail_replay,
+            or sum(map(bool, (ref, supplement, jobbench_rubric, jobbench_native_retry, empty_jobbench, retail_replay,
                               finance_audit, ace_workbooks))) > 1):
         raise ValueError('Use one verified reconciliation source per audit')
     if empty_jobbench is not None and (not isinstance(empty_jobbench, dict)
@@ -118,6 +119,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     if jobbench_rubric:
         from trustrsi.integrations.flashrsi.jobbench_audit import recover_jobbench_audit
         cached, discarded, judge_ledger, reconstruction = recover_jobbench_audit(source, manifest, jobbench_rubric)
+    if jobbench_native_retry:
+        from trustrsi.integrations.flashrsi.jobbench_native_retry import recover_jobbench_native_retry
+
+        cached, discarded, reconstruction = recover_jobbench_native_retry(source, manifest, jobbench_native_retry)
     if retail_replay:
         from trustrsi.integrations.flashrsi.tau_audit_replay import recover_initial_audit
         cached, reconstruction = recover_initial_audit(source, manifest)
@@ -390,7 +395,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                   else load_reconciled_manifests(binding, source, [a['name'] for a in spec['audits']]))
     for audit in spec['audits']:
         name = audit['name']
-        if supplement or jobbench_rubric or retail_replay or ace_workbooks:
+        if supplement or jobbench_rubric or jobbench_native_retry or retail_replay or ace_workbooks:
             continue  # The reconciliation verified the original partial audit.
         restored_manifest = reconciled.get(name)
         if restored_manifest is None and not (trust / f'{name}-executions.json').exists():
