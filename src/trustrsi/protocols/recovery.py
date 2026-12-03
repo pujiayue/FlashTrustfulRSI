@@ -259,6 +259,13 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
 
             if index != reconcile_widesearch_audit(source):
                 raise ValueError('Unverified WideSearch audit receipt')
+        elif index.get('reconciler') == 'widesearch-rate-limit':
+            from trustrsi.integrations.flashrsi.widesearch_rate_limit import reconcile_widesearch_rate_limit
+
+            expected, public_web_chat_tail = reconcile_widesearch_rate_limit(source, spec['budget'])
+            if index != expected:
+                raise ValueError('Unverified WideSearch rate-limit receipt')
+            discarded = index['discarded']
             discarded = index.get('discarded')
         elif index.get('reconciler') == 'widesearch-codex-output-stop':
             from trustrsi.integrations.flashrsi.widesearch_receipts import reconcile_widesearch_codex_audit

@@ -69,7 +69,9 @@ class PublicChatAuditTail:
     """Reuse a complete set of paid replies and public observations before answering."""
 
     def __init__(self, role, invocation, inputs, replies, interruption, terminal, *, operations,
-                 benchmark, normalize_request=None):
+                 benchmark, normalize_request=None, retry_rate_limit=False):
+        if retry_rate_limit and (interruption.get("http_status"), interruption.get("error_type")) != (429, "rate_limit_error"):
+            raise ValueError("An exact public research retry requires a settled rate-limit rejection")
         self.role, self.invocation, self.inputs = role, invocation, inputs
         self.replies, self.interruption, self.terminal = deque(replies), interruption, terminal
         self.operations = deque(operations)
@@ -78,6 +80,8 @@ class PublicChatAuditTail:
         self.replayed = []
         self.observed = 0
         self.finished = False
+        self.retry_rate_limit = retry_rate_limit
+        self.next_call = None
 
     @property
     def used(self):
@@ -99,13 +103,19 @@ class PublicChatAuditTail:
         if tools.identity != self.inputs["environment"]:
             raise ValueError("Archived public research environment changed")
 
+        live = tools.call
+
         def read(body):
             if not self.operations:
+                if self.retry_rate_limit and self.finished:
+                    return live(body)
                 raise ValueError("No new retrieval is allowed for this interrupted answer")
             item = self.operations[0]
             if body != {"name": item["tool"], "arguments": item["arguments"]}:
                 raise ValueError("Public tool request differs from the sealed observation")
             tools.records.append(self.operations.popleft())
+            if self.retry_rate_limit and item["tool"] == "public_search":
+                tools.urls.update(hit["url"] for hit in item["result"]["matches"])
             self.observed += 1
             return item["result"]
 
@@ -120,8 +130,13 @@ class PublicChatAuditTail:
         def relay(protocol, body, request_id=None):
             original = {"thinking": {"type": "disabled"}, "stream": False, **body}
             current = self.normalize_request(original) if self.normalize_request else original
-            if protocol != "chat" or self.finished:
+            if protocol != "chat":
                 raise ValueError("Unexpected inference after the public research interruption")
+            if self.finished:
+                if not self.retry_rate_limit or request_id != f"{self.invocation}-{self.next_call:04d}":
+                    raise ValueError("Unexpected inference after the public research interruption")
+                self.next_call += 1
+                return invoke(protocol, body, request_id=request_id)
             if self.replies:
                 name, request, answer, _, _, checksum = self.replies[0]
                 expected = self.normalize_request(request) if self.normalize_request else request
@@ -136,6 +151,10 @@ class PublicChatAuditTail:
             terminal = self.normalize_request(self.terminal) if self.normalize_request else self.terminal
             if request_id != self.interruption["call_id"] or current != terminal or self.operations:
                 raise ValueError("The first missing public research request changed")
+            if self.retry_rate_limit:
+                self.next_call = int(request_id.rsplit("-", 1)[1]) + 1
+                self.finished = True
+                return invoke(protocol, body, request_id=request_id)
             note = {"role": "user", "content":
                     "Use the public evidence already retrieved and return the requested final answer. Do not call more tools."}
             result = invoke(protocol, {**body, "messages": [*body["messages"], note], "tool_choice": "none"},

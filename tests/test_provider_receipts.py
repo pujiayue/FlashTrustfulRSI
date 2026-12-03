@@ -15,6 +15,7 @@ from trustrsi.evidence.provider_receipts import (
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
 from trustrsi.integrations.flashrsi.browseplus_codex_audit import _native_retry_receipt
+from trustrsi.integrations.flashrsi.deepsearch_audit import PublicChatAuditTail
 from trustrsi.integrations.flashrsi.gdpval_openclaw_audit import GDPValOpenClawAuditTail
 from trustrsi.integrations.flashrsi.jobbench_audit import _jobbench_opencode_request
 from trustrsi.integrations.flashrsi.jobbench_codex_source import _JobBenchSecondSourceArchive, _READ_INPUT
@@ -22,6 +23,32 @@ from trustrsi.integrations.flashrsi.officeqa_mini_archive import _verify_malform
 
 
 class ProviderReceiptTests(unittest.TestCase):
+    def test_public_rate_limit_retry_preserves_the_request_and_rejects_duplicate_dispatch(self):
+        invocation = "heldout-selected-rep2-000001"
+        inputs = {"config": {"source_dir": "/old/seed"}}
+        current = {"config": {"source_dir": "/new/seed"}}
+        body = {"messages": [{"role": "user", "content": "Public research task"}]}
+        exact = {"stream": False, "thinking": {"type": "disabled"}, **body}
+        prior = [(invocation + "-0001", exact, {"reply": "saved"}, 1, 1, "archived")]
+        receipt = {"call_id": invocation + "-0002", "http_status": 429, "error_type": "rate_limit_error"}
+        with self.assertRaisesRegex(ValueError, "settled rate-limit rejection"):
+            PublicChatAuditTail("heldout-selected-rep2", invocation, inputs, prior, {**receipt, "http_status": 402},
+                                exact, operations=[], benchmark="widesearch", retry_rate_limit=True)
+        tail = PublicChatAuditTail("heldout-selected-rep2", invocation, inputs, prior, receipt, exact,
+                                   operations=[], benchmark="widesearch", retry_rate_limit=True)
+        invoke = Mock(return_value={"reply": "new"})
+        bound = tail.bind(Path(invocation), current, invoke)
+        self.assertEqual(bound("chat", body, invocation + "-0001"), {"reply": "saved"})
+        invoke.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "first missing public research request changed"):
+            bound("chat", {"messages": []}, invocation + "-0002")
+        self.assertEqual(bound("chat", body, invocation + "-0002"), {"reply": "new"})
+        invoke.assert_called_once_with("chat", body, request_id=invocation + "-0002")
+        with self.assertRaisesRegex(ValueError, "Unexpected inference"):
+            bound("chat", body, invocation + "-0002")
+        self.assertEqual(bound("chat", body, invocation + "-0003"), {"reply": "new"})
+        self.assertTrue(tail.used)
+
     def test_gdpval_openclaw_only_dispatches_the_pending_answer_from_its_original_context(self):
         body = {"messages": [{"role": "user", "content": "Write the requested Word brief."}]}
         canonical = {"stream": False, "thinking": {"type": "disabled"}, **body}
