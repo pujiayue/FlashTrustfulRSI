@@ -206,6 +206,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_claude_cap import WorkBenchClaudeCapPrefix
 
         return WorkBenchClaudeCapPrefix(binding, recipe, image, upstream)
+    if binding.get("spreadsheet_gepa_budget_prefix") is True:
+        from .spreadsheet_gepa_budget import SpreadsheetGepaBudgetPrefix
+
+        return SpreadsheetGepaBudgetPrefix(binding, recipe, image, upstream)
     if binding.get("bfcl_digest_prefix") is True:
         from .bfcl_digest import BFCLDigestPrefix
 
