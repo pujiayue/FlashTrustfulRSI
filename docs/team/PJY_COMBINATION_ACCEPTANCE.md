@@ -1,5 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2206 BrowseComp-Plus 的 ModularRSI 源任务恢复
+
+BrowseComp-Plus × ModularRSI × Codex 原运行在第五个分析工作器的回复中收到两个相同的空 JSON 列表。恢复只保留同一个 `[]`，不添加发现，也不修改接纳决定。147 核对了 **87 条官方回执、六次源任务、五次工作器调用和 16 条原生事件**。六次源任务的成功分均为 **1**，金标准召回依次为 **1、0.5、1、1、1、1**。
+
+实际零调用复核已到第七次源任务，执行前停止。该组合仍须完成剩余源任务、原生选版和独立留出。原配方、恢复配方、原生事件和判分校验值见 `pjy-browseplus-codex-analysis-v2206-proof/verified-boundary.json`。两版 FlashRSI 的离线测试各通过 605 项，12 项按环境跳过。
+
+另核对 AppWorld × ModularRSI × Hermes 与 τ² Retail × ModularRSI × Hermes 的官方终态回复，两组也各包含两个完全相同的空列表。`pjy-modular-identical-json-v2206.json` 保留逐条请求和原生输出校验值。这两组仍需将修复回接各自的原生任务环境。真实通过数仍为 **2,518**。
+
 ## v2200 八个基准的首验环境复核
 
 这次用队列当前版本逐项复验首批以外的 **187** 份普通开发配方。DeepSWE 和 SWE-bench Pro 的 108 份配方最初缺 Harbor，绑定项目已有依赖后全部通过。Terminal-Bench、EvoAgentBench GDPval 和软件修复子集的另外 79 份也已通过。首批的 47 份沿用 v2190 已封存证据。
