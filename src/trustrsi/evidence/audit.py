@@ -110,6 +110,20 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
                 raise ValueError("Recovered audit differs from the witnessed source execution")
             verified.append(run.evidence)
         manifest = dict(manifest, witnessed_recovered_executions=tuple(verified))
+    if recovery_binding and (compiler := recovery_binding.get("swepro_compiler_regrade")):
+        from trustrsi.integrations.flashrsi.swepro_compiler_audit import recover_swepro_compiler_audit
+
+        source = Path(recovery_binding["directory"]).resolve()
+        plan = source / "manifest.json"
+        if digest(plan) != recovery_binding["manifest_sha256"]:
+            raise ValueError("Recovered compiler audit source manifest changed")
+        restored, receipt = recover_swepro_compiler_audit(source, json.loads(plan.read_bytes()), compiler)
+        (initial,) = (run for run in executions if run.role == "initial" and run.repetition == 1)
+        if (not initial.reused or initial.snapshot_id != receipt["snapshot_id"]
+                or tuple(map(native_adapter.trajectory_record, initial.rows)) !=
+                tuple(map(native_adapter.trajectory_record, restored[audit, "initial", 1]))):
+            raise ValueError("Saved initial holdout differs from the original compiler receipt")
+        manifest = dict(manifest, witnessed_recovered_executions=(initial.evidence,))
     primary={entry.role: entry.rows for entry in executions if entry.repetition==1}
     if not {'initial', 'selected'} <= primary.keys():
         raise ValueError('Saved audit needs an initial and selected execution')

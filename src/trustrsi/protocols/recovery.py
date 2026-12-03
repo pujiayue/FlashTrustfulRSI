@@ -77,12 +77,14 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
     supplement = binding.get('livemath_judge')
     jobbench_rubric = binding.get('jobbench_rubric')
     jobbench_native_retry = binding.get('jobbench_native_retry')
+    swepro_compiler = binding.get('swepro_compiler_regrade')
     empty_jobbench = binding.get('jobbench_empty_arm')
     ace_workbooks = binding.get('spreadsheet_ace_controls')
     finance_audit = binding.get('finance_audit_prefix', False)
     retail_replay = binding.get('reconcile_retail_judge', False)
     if (type(retail_replay) is not bool or type(finance_audit) is not bool
-            or sum(map(bool, (ref, supplement, jobbench_rubric, jobbench_native_retry, empty_jobbench, retail_replay,
+            or sum(map(bool, (ref, supplement, jobbench_rubric, jobbench_native_retry, swepro_compiler,
+                              empty_jobbench, retail_replay,
                               finance_audit, ace_workbooks))) > 1):
         raise ValueError('Use one verified reconciliation source per audit')
     if empty_jobbench is not None and (not isinstance(empty_jobbench, dict)
@@ -125,6 +127,10 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
         from trustrsi.integrations.flashrsi.jobbench_native_retry import recover_jobbench_native_retry
 
         cached, discarded, reconstruction = recover_jobbench_native_retry(source, manifest, jobbench_native_retry)
+    if swepro_compiler:
+        from trustrsi.integrations.flashrsi.swepro_compiler_audit import recover_swepro_compiler_audit
+
+        cached, reconstruction = recover_swepro_compiler_audit(source, manifest, swepro_compiler)
     if retail_replay:
         from trustrsi.integrations.flashrsi.tau_audit_replay import recover_initial_audit
         cached, reconstruction = recover_initial_audit(source, manifest)
@@ -515,7 +521,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 cached.setdefault(key, rows)
     result={'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'frozen_source':frozen_source,
-            'extension_binding':binding if extended_repeats or witnessed_repeat else None,
+            'extension_binding':binding if extended_repeats or witnessed_repeat or swepro_compiler else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,

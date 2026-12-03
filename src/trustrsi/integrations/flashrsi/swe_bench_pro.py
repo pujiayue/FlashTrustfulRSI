@@ -121,23 +121,28 @@ def verify_javascript_rejection(container, verifier):
     return {"file": file, "line": int(line), "validator": "node --check", "sha256": sha256(evidence.read_bytes()).hexdigest()}
 
 
+def python_rejection_locations(log):
+    """Read collection-time source locations from the original verifier log."""
+    return tuple(sorted(set(re.findall(
+        r'(?m)^E[ \t]+File "/app/(lib/ansible/[A-Za-z0-9_./-]+\.py)", line ([1-9][0-9]*)\n'
+        r'(?:E[^\n]*\n){1,2}E[ \t]+(IndentationError|SyntaxError):',
+        log,
+    ))))
+
+
 def verify_python_rejection(container, verifier):
     """Confirm a collection-time syntax error on a changed Python source file."""
     log = verifier / "run-script-stdout.txt"
     if not log.is_file():
         return None
-    locations = set(re.findall(
-        r'(?m)^E[ \t]+File "/app/(lib/ansible/[A-Za-z0-9_./-]+\.py)", line ([1-9][0-9]*)\n'
-        r'(?:E[^\n]*\n){1,2}E[ \t]+(IndentationError|SyntaxError):',
-        log.read_text(errors="replace"),
-    ))
+    locations = python_rejection_locations(log.read_text(errors="replace"))
     if not locations or any(".." in Path(file).parts for file, _, _ in locations):
         return None
     changed = docker("exec", "-w", "/app", container, "git", "diff", "--name-only", "-z", "HEAD").stdout.split(b"\0")
     if any(file.encode() not in changed for file, _, _ in locations):
         return None
     receipts = []
-    for file, line, error in sorted(locations):
+    for file, line, error in locations:
         path = f"/app/{file}"
         check = docker(
             "exec", container, "python3", "-I", "-B", "-c",
@@ -151,7 +156,7 @@ def verify_python_rejection(container, verifier):
     evidence = verifier / "syntax-check.log"
     evidence.write_bytes(b"\n".join(receipts))
     return {
-        "locations": [{"file": file, "line": int(line), "error": error} for file, line, error in sorted(locations)],
+        "locations": [{"file": file, "line": int(line), "error": error} for file, line, error in locations],
         "validator": "python3 compile",
         "sha256": sha256(evidence.read_bytes()).hexdigest(),
     }
