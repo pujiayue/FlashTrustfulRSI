@@ -281,12 +281,16 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != reconcile_browseplus_audit(source):
                 raise ValueError('Unverified BrowseComp-Plus audit receipt')
             discarded = index.get('discarded')
-        elif index.get('reconciler') == 'browseplus-pi-output-stop':
-            from trustrsi.integrations.flashrsi.browseplus_receipts import reconcile_browseplus_pi_audit
+        elif index.get('reconciler') in {'browseplus-pi-output-stop', 'browseplus-openclaw-output-stop'}:
+            from trustrsi.integrations.flashrsi.browseplus_receipts import (
+                reconcile_browseplus_openclaw_audit, reconcile_browseplus_pi_audit,
+            )
 
-            expected, retrieval_tail = reconcile_browseplus_pi_audit(source)
+            reconcile = (reconcile_browseplus_pi_audit if index['reconciler'] == 'browseplus-pi-output-stop'
+                         else reconcile_browseplus_openclaw_audit)
+            expected, retrieval_tail = reconcile(source)
             if index != expected:
-                raise ValueError('Unverified BrowseComp-Plus Pi audit receipt')
+                raise ValueError('Unverified BrowseComp-Plus native Chat audit receipt')
             discarded = index.get('discarded')
         elif index.get('reconciler') == 'browseplus-codex-output-stop':
             from trustrsi.integrations.flashrsi.browseplus_codex_audit import reconcile_browseplus_codex_audit

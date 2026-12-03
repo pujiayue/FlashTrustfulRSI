@@ -5,6 +5,7 @@ from hashlib import sha256
 from importlib.util import find_spec
 import json
 from pathlib import Path
+import shlex
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
@@ -12,6 +13,49 @@ from unittest.mock import Mock, patch
 
 @unittest.skipUnless(find_spec('flashrsi'), 'pinned native FlashRSI required')
 class BrowsePlusTest(unittest.TestCase):
+    def test_openclaw_ignores_a_pipe_close_only_after_the_same_full_search_preview(self):
+        from trustrsi.integrations.flashrsi.browseplus_receipts import (
+            BrowsePlusOpenClawTail, _HEAD_PIPE_CLOSED, _OPENCLAW_HEAD_DISPLAY, _OPENCLAW_LOCAL_SEARCH,
+        )
+
+        command = _OPENCLAW_LOCAL_SEARCH + shlex.quote(json.dumps({"query": "Local history"})) + _OPENCLAW_HEAD_DISPLAY
+
+        def request(body, terminal=command):
+            return {"messages": [
+                {"role": "assistant", "tool_calls": [{"id": "search", "function": {
+                    "name": "exec", "arguments": json.dumps({"command": terminal}),
+                }}]},
+                {"role": "tool", "tool_call_id": "search", "content": body},
+            ]}
+
+        compare = BrowsePlusOpenClawTail._retrieval_request
+        payload = "a" * 4000
+        self.assertEqual(compare(request(payload)), compare(request(payload + _HEAD_PIPE_CLOSED)))
+        self.assertNotEqual(compare(request(payload)), compare(request("b" + payload[1:] + _HEAD_PIPE_CLOSED)))
+        self.assertNotEqual(compare(request(payload)), compare(request(payload + _HEAD_PIPE_CLOSED, "echo task")))
+        self.assertNotEqual(compare(request(payload)), compare(request(payload[:-1] + _HEAD_PIPE_CLOSED)))
+
+    def test_openclaw_replay_rejects_commands_outside_the_sealed_local_search(self):
+        from trustrsi.integrations.flashrsi.browseplus_receipts import (
+            _OPENCLAW_LOCAL_SEARCH, _require_openclaw_search_only,
+        )
+
+        def archive(*commands):
+            calls = [{"function": {"name": "exec", "arguments": json.dumps({"command": cmd})}} for cmd in commands]
+            reply = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": calls}}]}
+            return [("archived", {}, reply, 10, 2, "digest")]
+
+        search = _OPENCLAW_LOCAL_SEARCH + shlex.quote(json.dumps({"query": "Local historical collection"}))
+        _require_openclaw_search_only(archive(
+            "python /workspace/environment/tool.py --list", search + " | head -c 4000",
+        ))
+        with self.assertRaisesRegex(ValueError, "differs from the verified set"):
+            _require_openclaw_search_only(archive(search + " | head -c 4000; echo extra"))
+        with self.assertRaisesRegex(ValueError, "limited to the local search"):
+            _require_openclaw_search_only(archive(search + " | head -c 4000", "echo extra"))
+        with self.assertRaisesRegex(ValueError, "no verified local search"):
+            _require_openclaw_search_only(archive("python /workspace/environment/tool.py --list"))
+
     def test_pi_prefix_accepts_only_the_frozen_search_bridge(self):
         from trustrsi.integrations.flashrsi.browseplus_receipts import _require_search_only
 

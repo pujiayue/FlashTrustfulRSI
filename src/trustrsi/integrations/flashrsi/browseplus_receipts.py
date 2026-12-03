@@ -1,6 +1,7 @@
 """Recover independently graded BrowseComp-Plus holdouts from a sealed interruption."""
 
 from collections import Counter, deque
+from copy import deepcopy
 import json
 from pathlib import Path
 import re
@@ -106,7 +107,7 @@ def reconcile_browseplus_audit(run):
             "discarded": {"provider": "provider-chat", "call_id": call, "state": "invalid_response"}}
 
 
-class BrowsePlusPiTail:
+class BrowsePlusChatTail:
     """Deliver the original public retrieval turns and recover the final answer."""
 
     def __init__(self, role, invocation, inputs, requests, interrupted, original):
@@ -125,16 +126,19 @@ class BrowsePlusPiTail:
 
     @staticmethod
     def _retrieval_request(request):
-        normalized = normalize_pi_request(request)
-        for message in normalized["messages"]:
-            if message["role"] == "tool" and isinstance(message["content"], str):
-                message["content"] = _PI_OUTPUT_LOG.sub(r"\1<pi output log>", message["content"])
-        return normalized
+        return request
+
+    @staticmethod
+    def _replay_reply(reply, previous, current):
+        return deepcopy(reply)
+
+    def _answer_messages(self, body):
+        return body["messages"]
 
     def bind(self, directory, payload, invoke):
         config = {**payload["config"], "source_dir": self.inputs["config"]["source_dir"]}
         if {**payload, "config": config} != self.inputs:
-            raise ValueError("BrowseComp-Plus continued task or initial snapshot changed")
+            raise ValueError("BrowseComp-Plus continued task or snapshot changed")
 
         def replay(protocol, body, request_id=None):
             actual = {"stream": False, "thinking": {"type": "disabled"}, **body}
@@ -149,10 +153,10 @@ class BrowsePlusPiTail:
                 raise ValueError(f"BrowseComp-Plus replay changed the original request at {ident}")
             if reply is None:
                 self.advanced = True
-                messages = [*body["messages"], {"role": "user", "content":
+                messages = [*self._answer_messages(body), {"role": "user", "content":
                             "Use the evidence already retrieved. Return only the concise final answer in the required answer format."}]
                 return invoke(protocol, {**body, "messages": messages, "tool_choice": "none"}, request_id=request_id)
-            result = replay_pi_reply(reply, previous, actual)
+            result = self._replay_reply(reply, previous, actual)
             self.requests.popleft()
             self.replayed.append({"call": ident, "sha256": checksum})
             if self.interrupted is None and not self.requests:
@@ -162,8 +166,55 @@ class BrowsePlusPiTail:
         return replay
 
 
+class BrowsePlusPiTail(BrowsePlusChatTail):
+    @staticmethod
+    def _retrieval_request(request):
+        normalized = normalize_pi_request(request)
+        for message in normalized["messages"]:
+            if message["role"] == "tool" and isinstance(message["content"], str):
+                message["content"] = _PI_OUTPUT_LOG.sub(r"\1<pi output log>", message["content"])
+        return normalized
+
+    _replay_reply = staticmethod(replay_pi_reply)
+
+
+class BrowsePlusOpenClawTail(BrowsePlusChatTail):
+    @staticmethod
+    def _retrieval_request(request):
+        previews = set()
+        messages = []
+        for message in request["messages"]:
+            for call in message.get("tool_calls") or ():
+                function = call["function"]
+                command = json.loads(function["arguments"]).get("command", "")
+                if (function["name"] == "exec" and command.startswith(_OPENCLAW_LOCAL_SEARCH)
+                        and command.endswith(_OPENCLAW_HEAD_DISPLAY)):
+                    previews.add(call["id"])
+            if message["role"] == "tool" and message.get("tool_call_id") in previews:
+                output = message["content"]
+                if isinstance(output, str) and output.endswith(_HEAD_PIPE_CLOSED):
+                    preview = output.removesuffix(_HEAD_PIPE_CLOSED)
+                    # Only the complete byte-count preview can precede this optional shell diagnostic.
+                    if len(preview.encode()) == 4000:
+                        message = {**message, "content": preview}
+            messages.append(message)
+        return {**request, "messages": messages}
+
+    def _answer_messages(self, body):
+        return self.original["messages"]
+
+
 def reconcile_browseplus_pi_audit(run):
     """Keep completed independent grades and restore the interrupted Pi role."""
+    return _reconcile_browseplus_chat_audit(run, "pi")
+
+
+def reconcile_browseplus_openclaw_audit(run):
+    """Continue the native OpenClaw audit with the original local search results."""
+    return _reconcile_browseplus_chat_audit(run, "openclaw")
+
+
+def _reconcile_browseplus_chat_audit(run, harness):
     run = Path(run).resolve()
     manifest, trust = run / "manifest.json", run / "trust"
     spec, state = _read(manifest), _read(run / "status.json")
@@ -178,21 +229,23 @@ def reconcile_browseplus_pi_audit(run):
         "arbor": (("initial", 1), ()),
         "rrsi": (("selected", 2), (("initial", 1), ("initial", 2), ("selected", 1))),
     }
+    if harness == "openclaw":
+        profiles = {"arbor": profiles["rrsi"]}
     def stem(role, rep):
         return f"{name}-{role}" + (f"-rep{rep}" if rep > 1 else "")
 
     if (
-        (spec["source"]["name"], spec["harness"]) != ("evoagentbench-browseplus-subset", "pi")
+        (spec["source"]["name"], spec["harness"]) != ("evoagentbench-browseplus-subset", harness)
         or method not in profiles
         or audit["benchmark"]["name"] != spec["source"]["name"]
         or environment["name"] != "browseplus-native-bm25" or state["status"] != "failed"
         or spec["model"] != "deepseek-flash" or spec["scope"] != "development_only" or spec["formal_data_used"] is not False
         or spec["runs_formal_eval"] is not False or spec.get("resume_from")
     ):
-        raise ValueError("Expected the sealed BrowseComp-Plus audit prefix for this Pi method")
+        raise ValueError("Expected a sealed native BrowseComp-Plus audit for this method")
     (pending_role, pending_rep), completed = profiles[method]
     if {p.name for p in trust.glob(f"{name}-*.json")} != {f"{stem(*arm)}.json" for arm in completed}:
-        raise ValueError("The completed BrowseComp-Plus arms do not match the expected Pi profile")
+        raise ValueError("The completed BrowseComp-Plus arms do not match their original profile")
     bench = create_benchmark(audit["benchmark"])
     task, = bench.load()["test"]
     snapshots = _read(trust / "selection.json")["snapshots"]
@@ -223,18 +276,21 @@ def reconcile_browseplus_pi_audit(run):
                 or process["wire_errors"] != [{"error_type": "TransportError", "calls": count}]):
             raise ValueError("Expected the original truncated BrowseComp-Plus audit reply")
         partial = {"discarded": {"provider": "provider-chat", "call_id": interrupted, "state": "invalid_response"}}
-        tail = BrowsePlusPiTail(role, invocation, inputs, requests, interrupted, record[1])
-    if method in {"ahe", "arbor"}:
+        transport = BrowsePlusPiTail if harness == "pi" else BrowsePlusOpenClawTail
+        tail = transport(role, invocation, inputs, requests, interrupted, record[1])
+    if harness == "openclaw":
+        _require_openclaw_search_only(requests)
+    elif method in {"ahe", "arbor"}:
         _require_search_only(requests)
     judge = load_judge(Path(environment["judge_source"]))
     judges = {reply["id"]: (question, reply) for _, question, reply, *_ in settled(run, "judge", _CHAT)}
     earlier = [
-        _pi_grade(run, stem(old_role, rep), old_role, rep, snapshots[old_role]["id"], task, chat,
+        _graded_chat_arm(run, stem(old_role, rep), old_role, rep, snapshots[old_role]["id"], task, chat,
                   judge, bench.references[task.task_id]["answer"], judges)
         for old_role, rep in completed
     ]
     return {
-        "schema": "trustrsi.reconciled-executions.v1", "reconciler": "browseplus-pi-output-stop",
+        "schema": "trustrsi.reconciled-executions.v1", "reconciler": f"browseplus-{harness}-output-stop",
         "source": str(run), "manifest_sha256": digest(manifest), "model_calls": 0,
         "audits": {name: {"task_ids": [task.task_id], "executions": earlier}} if earlier else {},
         **partial,
@@ -286,7 +342,63 @@ def _require_search_only(requests):
             raise ValueError("Invalid archived search arguments")
 
 
-def _pi_grade(run, stem, role, rep, snapshot, task, chat, judge, answer, judges):
+_OPENCLAW_LOCAL_PROBES = {
+    "python /workspace/environment/tool.py --list",
+    "python /workspace/environment/tool.py --describe search",
+    "ls /workspace; ls /workspace/environment",
+    "head -c 2000 /workspace/environment/catalog.json",
+}
+_OPENCLAW_LOCAL_SEARCH = "cd /workspace && timeout 60 python environment/tool.py search "
+_OPENCLAW_HEAD_DISPLAY = " | head -c 4000"
+_HEAD_PIPE_CLOSED = (
+    "Exception ignored in: <_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'>\n"
+    "BrokenPipeError: [Errno 32] Broken pipe\n"
+)
+
+
+def _search_display(filename, expression, *, count=False):
+    listing = "print(len(d))\n" if count else ""
+    return (f" > {filename}; python - <<'EOF'\nimport json\nd=json.load(open('{filename}'))\n"
+            f"{listing}for x in d:\n    print({expression})\n    print('---')\nEOF")
+
+
+_OPENCLAW_SEARCH_DISPLAYS = {
+    _OPENCLAW_HEAD_DISPLAY,
+    _search_display("/tmp/s2.json", "x['docid'], x['score'], x['text'][:300].replace('\\n',' | ')"),
+    _search_display("/tmp/s3.json", "x['docid'], round(x['score'],2), x['text'][:400].replace('\\n',' | ')", count=True),
+}
+
+
+def _require_openclaw_search_only(requests):
+    observed_searches = 0
+    for _, _, reply, *_ in requests:
+        choice, = reply["choices"]
+        if choice["finish_reason"] != "tool_calls":
+            raise ValueError("Expected the original OpenClaw search tool turn")
+        for tool in choice["message"]["tool_calls"]:
+            function = tool["function"]
+            args = json.loads(function["arguments"])
+            if (function["name"] != "exec" or not isinstance(args, dict)
+                    or set(args) != {"command"} or not isinstance(args["command"], str)):
+                raise ValueError("Expected a declared local OpenClaw search command")
+            command = args["command"]
+            if command in _OPENCLAW_LOCAL_PROBES:
+                continue
+            if not command.startswith(_OPENCLAW_LOCAL_SEARCH):
+                raise ValueError("OpenClaw replay is limited to the local search and its displays")
+            remainder = command.removeprefix(_OPENCLAW_LOCAL_SEARCH)
+            arguments, *_ = shlex.split(remainder)
+            prefix = shlex.quote(arguments)
+            query = json.loads(arguments)
+            if (not isinstance(query, dict) or set(query) != {"query"} or not isinstance(query["query"], str)
+                    or not remainder.startswith(prefix) or remainder[len(prefix):] not in _OPENCLAW_SEARCH_DISPLAYS):
+                raise ValueError("OpenClaw search command or display differs from the verified set")
+            observed_searches += 1
+    if not observed_searches:
+        raise ValueError("The interrupted OpenClaw arm contains no verified local search")
+
+
+def _graded_chat_arm(run, stem, role, rep, snapshot, task, chat, judge, answer, judges):
     invoked, files, original_input, process, original = _invocation(run, stem)
     path = run / "trust" / f"{stem}.json"
     row, = _read(path)
