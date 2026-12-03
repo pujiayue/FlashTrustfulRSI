@@ -387,6 +387,12 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             if index != expected:
                 raise ValueError('Unverified library tool-interruption receipts')
             discarded = index['discarded']
+        elif index.get('reconciler') == 'library-budget-stop':
+            from trustrsi.integrations.flashrsi.library_budget_audit import reconcile_library_budget_audit
+
+            expected, library_tail = reconcile_library_budget_audit(source)
+            if index != expected:
+                raise ValueError('Unverified native library budget-interruption receipts')
         elif index.get('reconciler') == 'library-complete-checkout-stop':
             from trustrsi.integrations.flashrsi.library_audit import reconcile_library_audit
 
@@ -521,7 +527,8 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 cached.setdefault(key, rows)
     result={'source':source,'manifest':manifest,'snapshots':snapshots,'complete':complete,'ledgers':ledgers,
             'frozen_source':frozen_source,
-            'extension_binding':binding if extended_repeats or witnessed_repeat or swepro_compiler else None,
+            'extension_binding':binding if (extended_repeats or witnessed_repeat or swepro_compiler
+                                            or getattr(library_tail, 'reopens_original_arms', False)) else None,
             'cached':cached,'discarded_calls':discarded_calls,'audit_reconstruction':reconstruction,
             'banking_audit_tail':banking_tail,'spreadsheet_audit_tail':spreadsheet_tail,
             'jobbench_audit_tail':jobbench_tail,'finance_audit_prefix':finance_prefix,

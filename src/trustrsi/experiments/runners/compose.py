@@ -33,6 +33,7 @@ def _composition_digest():
                package / 'integrations/flashrsi/source_recovery.py',
                package / 'integrations/flashrsi/library_checkout.py',
                package / 'integrations/flashrsi/library_audit.py',
+               package / 'integrations/flashrsi/library_budget_audit.py',
                package / 'integrations/flashrsi/library_tool_audit.py',
                package / 'integrations/flashrsi/swe_bench_pro.py',
                package / 'integrations/flashrsi/swepro_compiler_audit.py',

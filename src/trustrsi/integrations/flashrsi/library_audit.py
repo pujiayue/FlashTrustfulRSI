@@ -21,7 +21,8 @@ def audit_role(filename, audit):
     return role, int(repetition or 1)
 
 
-def verify_library_row(source, benchmark, environment, config, task, row, folder, calls, snapshot, role, repetition):
+def verify_library_row(source, benchmark, environment, config, task, row, folder, calls, snapshot, role, repetition,
+                       *, submission_verifier=None):
     """Bind a complete MiniAgent rollout to its original patch and independent tests."""
     inputs, process, result = (read(folder / n) for n in ('input.json', 'process.json', 'result.json'))
     native = result['document']['native_result']
@@ -33,7 +34,8 @@ def verify_library_row(source, benchmark, environment, config, task, row, folder
             and row['task'] == native_adapter.records.task_record(task) and row['status'] == 'finished'
             and row['messages'][1:-1] == native['messages'] and row['output'] == native['answer']
             and source_config_matches(row, inputs, 'miniagent'), 'Native library audit execution changed')
-    proof = environment.verify_submission(row, dict(role=role, repetition=repetition, snapshot_id=snapshot), source, config)
+    verifier = submission_verifier or environment.verify_submission
+    proof = verifier(row, dict(role=role, repetition=repetition, snapshot_id=snapshot), source, config)
     require(proof is not None and proof['status'] == 'verified', 'Original library submission proof is required')
     trajectory = native_adapter.records.decode({k:v for k,v in row.items() if k != 'task'}, task=task)
     measured, = benchmark.grade((trajectory,))
