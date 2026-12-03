@@ -88,6 +88,26 @@ class LiveMathSourceJudgeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class InvocationPrefixTests(unittest.TestCase):
+    def test_editor_instruction_uses_sealed_original_location_across_generations(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            name = "worker-000001"
+            original = root / "original" / "invocations" / name
+            copied = root / "latest" / "invocations" / name
+            original.mkdir(parents=True)
+            copied.mkdir(parents=True)
+            write_json(original / "input.json", {"editor_constraints": "original instruction"})
+            write_json(copied / "input.json", {"editor_constraints": "different instruction"})
+            prefix = InvocationPrefix.__new__(InvocationPrefix)
+            prefix.source = root / "latest"
+            prefix.extra = {}
+            prefix.pending = {name: {"input.json": digest(original / "input.json")}}
+            prefix.original_location = lambda _: (root / "original", original)
+            self.assertEqual(prefix.original_editor_instruction(name), "original instruction")
+            write_json(original / "input.json", {"editor_constraints": "changed original"})
+            with self.assertRaisesRegex(ValueError, "Editor input changed"):
+                prefix.original_editor_instruction(name)
+
     def test_codex_rebase_only_allows_the_archived_task_directory_listing(self):
         current = "/tmp/flashrsi-codex-old/work"
         replacement = "/tmp/flashrsi-codex-new/work"

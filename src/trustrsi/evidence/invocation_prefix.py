@@ -479,8 +479,8 @@ class InvocationPrefix:
         if name not in self.pending:
             from trustrsi.legacy.native_entry import EDIT_LIMITS
             return EDIT_LIMITS
-        origin = self.extra.get(name, self.source)
-        path = origin / "invocations" / name / "input.json"
+        _, original = self.original_location(name)
+        path = original / "input.json"
         if digest(path) != self.pending[name]["input.json"]:
             raise ValueError("Editor input changed")
         return json.loads(path.read_bytes()).get("editor_constraints")

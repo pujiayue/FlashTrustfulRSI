@@ -1,5 +1,15 @@
 # PJY 全组合扩展：开发验收记录
 
+## v1850 按组合验收进展
+
+覆盖表统计 **2,483/3,367** 个去重组合通过，其中 FlashRSI 原生 **2,013/2,730**。327 个待修、473 个待首次验收、1 个运行中、83 个结构性不适用。待首次验收含 291 个已进入普通开发队列的组合，以及 HarveyLab 和 HLE 各 91 个受外部条件限制的组合。HarveyLab 需要另一位裁判，HLE 缺官方开发划分。当前仅用 DeepSeek 官方模型和冻结开发题。
+
+双状态工作簿与得分矩阵已同步到同一 v1850 封存时点。44,313 行组件检查有 27,314 行通过，较 v1820 新增 27 行。逐题索引包含 16,213 条实验臂与重复运行记录。文件位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1850/workbook/`。
+
+WideSearch × MetaHarness 新验收 OpenCode 和 Codex。各有一道独立留出和五轮原生判分，原生选版保留初始快照，主分全部为 0。OpenCode 有 144 条官方新增成功回执，逐轮条目 F1 为 0.8408、0、0.6484、0.7898、0.7697。Codex 复用两轮初始评分和 21 条历史回复，只补未完成的三轮，共新增 75 条官方成功回执。逐轮条目 F1 为 0.9152、0.7130、0.9096、0.8772、0.8860。结果与轨迹位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1850/public/`。
+
+GEPA × Claude Code 完整原生循环离线到达原拒绝点，保留了前六次源题判分、三条优化器回复、失败题的八条模型回复和十条检索记录。已启动真实续跑。AIME 首次离线续跑在读取多代复用的编辑器文件时中断，已修正回执地址读取并通过回归测试，正在安排复测。旧轨迹和 0 分均保留。
+
 ## v1836 增量与在途恢复
 
 覆盖表去重后有 **2,481/3,367** 个开发组合通过，FlashRSI 原生 **2,011/2,730**。还有 328 个待修、475 个待首次验收、83 个结构性不适用。完整工作簿为 v1820 快照，后续证据在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1836/public/`。
