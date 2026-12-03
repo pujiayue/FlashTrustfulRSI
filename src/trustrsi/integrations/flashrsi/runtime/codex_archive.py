@@ -278,11 +278,20 @@ class CodexResponseArchive:
     def _normalize_command_output(call, output, root, *, request_size=None):
         output = re.sub(r'\AChunk ID: [0-9a-f]+\nWall time: [0-9]+(?:\.[0-9]+)? seconds\n',
                         '<native command receipt>\n', output, count=1)
+        command = json.loads(call['arguments']).get('cmd') if call.get('name') == 'exec_command' else None
+        if command == 'ps -ef | rg python | head':
+            header, separator, body = output.partition('\nOutput:\n')
+            errors = sorted(body.splitlines())
+            if separator and errors == [
+                '/usr/bin/bash: line 1: ps: command not found',
+                '/usr/bin/bash: line 1: rg: command not found',
+            ]:
+                # The two failed commands in the shell pipeline report independently.
+                output = header + separator + '\n'.join(errors) + ('\n' if body.endswith('\n') else '')
         if request_size is not None and CodexResponseArchive._is_workbook_read(call):
             output = re.sub(r'(<openpyxl\.worksheet\.formula\.ArrayFormula object at )0x[0-9a-f]+(?=>)',
                             r'\1<runtime address>', output)
-        if (root and call.get('name') == 'exec_command'
-                and json.loads(call['arguments']).get('cmd') == 'ls -la <native task> /workspace 2>/dev/null'
+        if (root and command == 'ls -la <native task> /workspace 2>/dev/null'
                 and f'\nOutput:\n{root}:\n' in output and '\n\n/workspace:\n' in output):
             output = output.replace(f'\nOutput:\n{root}:\n', '\nOutput:\n<native task>:\n', 1)
             output = re.sub(r'(?m)^Original token count: \d+(?=\nOutput:$)', 'Original token count: <listing>', output)

@@ -143,6 +143,18 @@ class InvocationPrefixTests(unittest.TestCase):
         self.assertNotEqual(normalize(call, before, None, request_size=3570),
                             normalize(call, after.replace("E10:E60", "E11:E60"), None, request_size=3572))
 
+    def test_codex_ignores_only_order_of_two_missing_process_inspection_commands(self):
+        call = {"name": "exec_command", "arguments": json.dumps({"cmd": "ps -ef | rg python | head"})}
+        header = "Process exited with code 0\nOriginal token count: 23\nOutput:\n"
+        missing_ps = "/usr/bin/bash: line 1: ps: command not found\n"
+        missing_rg = "/usr/bin/bash: line 1: rg: command not found\n"
+        normalize = CodexResponseArchive._normalize_command_output
+        self.assertEqual(normalize(call, header + missing_rg + missing_ps, None), header + missing_ps + missing_rg)
+        changed = header + missing_rg + "Unexpected process output\n"
+        self.assertEqual(normalize(call, changed, None), changed)
+        other = {**call, "arguments": json.dumps({"cmd": "different command"})}
+        self.assertEqual(normalize(other, header + missing_rg + missing_ps, None), header + missing_rg + missing_ps)
+
     def test_codex_only_reorders_the_counters_of_parallel_workbook_reads(self):
         read = {"name": "exec_command", "arguments": json.dumps({
             "cmd": "python /workspace/environment/tool.py workbook_read '{}'",
