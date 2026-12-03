@@ -101,12 +101,16 @@ def bind_snapshot_harness(agent, *, image, provider, artifact_dir, upstream, rol
             for path in [bundle, *bundle.rglob('*')]:
                 path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
             invoke = continuation.bind(output,payload,provider.invoke) if continuation else provider.invoke
+            tool_handler = environment.call if environment is not None else None
+            bind_tools = getattr(continuation, 'bind_tool_handler', None)
+            if bind_tools:
+                tool_handler = bind_tools(tool_handler)
             limits = getattr(prefix, 'call_limits', {})
             socket_options = {'max_calls': limits[ident]} if ident in limits else {}
             with InferenceSocket(root / 'model.sock', invoke, ident, model='deepseek-flash',
                                  buffer_chat_stream=instance.name == 'pi',
                                  buffer_responses_stream=instance.name == 'codex',
-                                 tool_handler=environment.call if environment is not None else None,
+                                 tool_handler=tool_handler,
                                  **socket_options) as wire:
                 sandbox = NativeSandbox(image=image, model_socket=wire.path, memory_mib=1024, tmpfs_mib=256,
                                         process_cpu_seconds=instance.config.get('_trust_process_cpu_seconds'))
