@@ -1,0 +1,261 @@
+"""Run untouched PJY development recipes with bounded cross-benchmark concurrency."""
+
+import argparse
+from collections import Counter, defaultdict, deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from functools import lru_cache
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+from shutil import disk_usage
+import sqlite3
+import subprocess
+from threading import Event
+import time
+
+from trustrsi.evidence.provenance import digest
+from trustrsi.evidence.provider_receipts import official_provider_counts
+from trustrsi.provider import write_json
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def identity(job):
+    return job["algorithm"], job["harness"], job["source_benchmark"]
+
+
+def has_execution(directory, job_id):
+    if (directory / "runs" / job_id).exists():
+        return True
+    receipt = directory / f"{job_id}.receipt.json"
+    return receipt.is_file() and read(receipt).get("executed") is True
+
+
+@lru_cache(maxsize=512)
+def batch_index(manifest, stamp):
+    entries = defaultdict(list)
+    for job in read(manifest).get("jobs", []):
+        signature = (job.get("algorithm"), job.get("harness"), job.get("source_benchmark"))
+        entries[signature].append(job["job_id"])
+    return entries
+
+
+def already_started(workspace, candidates):
+    claimed = set()
+    for manifest in workspace.glob("*/batch.json"):
+        state = manifest.stat()
+        entries = batch_index(manifest, (state.st_mtime_ns, state.st_size))
+        for signature in candidates - claimed:
+            if any(has_execution(manifest.parent, name) for name in entries.get(signature, ())):
+                claimed.add(signature)
+    return claimed
+
+
+def prepare(previous, root, allowed):
+    source = previous / "batch.json"
+    details = read(source)
+    if details["scope"] != "development_only" or details["formal"] is not False:
+        raise ValueError("Expected a frozen development batch")
+    priorities = {benchmark: rank for rank, benchmark in enumerate(allowed)}
+    selected = sorted((job for job in details["jobs"] if job["source_benchmark"] in priorities),
+                      key=lambda job: priorities[job["source_benchmark"]])
+    candidates = {identity(job) for job in selected}
+    if len(candidates) != len(selected):
+        raise ValueError("A source combination occurs more than once in the frozen batch")
+    attempt = root.name.rsplit("-", 1)[-1]
+    if not re.fullmatch(r"v[0-9]+", attempt):
+        raise ValueError("Use a new versioned directory for the frozen queue")
+    claimed = already_started(previous.parent, candidates)
+    rows = []
+    for job in selected:
+        if identity(job) in claimed:
+            continue
+        old_path = Path(job["config"])
+        config = read(old_path)
+        digest_ = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+        prohibited = ("attacks", "interventions", "gates", "resume_from", "invocation_prefix", "first_source_call")
+        if (digest_ != job["recipe_sha256"] or config["scope"] != "development_only"
+                or config["formal_data_used"] is not False or config["model"] != "deepseek-flash"
+                or any(config.get(field) for field in prohibited)
+                or (config["algorithm"]["name"], config["harness"], config["source"]["name"]) != identity(job)):
+            raise ValueError(f"Unexpected development recipe for {job['job_id']}")
+        tag = re.sub(r"-v[0-9]+$", "", job["job_id"]) + "-" + attempt
+        path = root / f"{tag}.json"
+        rows.append(({**job, "job_id": tag, "config": str(path), "previous_job_id": job["job_id"]}, config))
+    return rows, claimed
+
+
+def take_ready(queue, active_domains):
+    for job in queue:
+        if job["source_benchmark"] not in active_domains:
+            queue.remove(job)
+            return job
+    return None
+
+
+def capacity_available(root):
+    if disk_usage(root).free < 60 * 1024**3:
+        return False
+    memory_kib = next(int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
+                      if line.startswith("MemAvailable:"))
+    return memory_kib >= 60 * 1024**2 and max(os.getloadavg()[:2]) < 30
+
+
+def provider_limits(run):
+    counts = official_provider_counts(run)
+    if any(ledger["insufficient_balance"] for ledger in counts):
+        return "insufficient_balance"
+    if any({"transport_unknown", "pending"} & ledger["counts"].keys() for ledger in counts):
+        return "request_needs_reconciliation"
+    for ledger in counts:
+        if "http_error" not in ledger["counts"]:
+            continue
+        db_path = Path(ledger["path"]).resolve()
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute("SELECT 1 FROM calls WHERE status='http_error' AND (error LIKE 'HTTP 429:%' "
+                          "OR error LIKE 'HTTP 503:%') LIMIT 1").fetchone():
+                return "provider_backoff"
+    return None
+
+
+@dataclass(frozen=True)
+class Runner:
+    root: Path
+    workspace: Path
+    predecessor: Path
+    stop: Event
+    key: str = field(repr=False)
+    environment: dict
+
+    def blocked(self):
+        return self.stop.is_set() or (self.root / "STOP").exists()
+
+    def admitting(self, concurrency):
+        if (self.predecessor / "lane-terminal.json").is_file():
+            return concurrency
+        return max(1, concurrency - 1)
+
+    def dispatch(self, job):
+        name = job["job_id"]
+        row = {"job_id": name, "executed": False, "preflight_started": now()}
+        receipt = self.root / f"{name}.receipt.json"
+        if receipt.exists() or has_execution(self.root, name):
+            return {**row, "status": "already_recorded", "finished_at": now()}
+        command = [job["python"], "-m", "trustrsi", "run", "--config", job["config"], "--output-dir",
+                   str(self.root), "--job-id", name, "--image", job["image"]]
+        with (self.root / f"{name}.preflight.log").open("xb") as log:
+            preflight = subprocess.run([*command, "--check-only"], env=self.environment,
+                                       stdout=log, stderr=subprocess.STDOUT, check=False)
+        row["preflight_exit"] = preflight.returncode
+        if preflight.returncode == 0 and not self.blocked():
+            claimed = already_started(self.workspace, {identity(job)})
+            if claimed:
+                row["status"] = "existing_execution"
+            else:
+                row.update(executed=True, started_at=now())
+                write_json(receipt, row)
+                with (self.root / f"{name}.log").open("xb") as log:
+                    live = subprocess.run(command, env={**self.environment, "DEEPSEEK_API_KEY": self.key},
+                                          stdout=log, stderr=subprocess.STDOUT, check=False)
+                row["exit_code"] = live.returncode
+                if blocker := provider_limits(self.root / "runs" / name):
+                    row["provider_blocker"] = blocker
+                    if blocker == "insufficient_balance":
+                        self.stop.set()
+        row["finished_at"] = now()
+        write_json(receipt, row)
+        return row
+
+
+def schedule(runner, jobs, concurrency, limit):
+    queue = deque(jobs)
+    pending = {}
+    results = []
+    backoff_until = 0.0
+    with ThreadPoolExecutor(max_workers=concurrency) as workers:
+        while pending or (queue and not runner.blocked() and len(results) < limit):
+            if not runner.blocked() and time.monotonic() >= backoff_until and capacity_available(runner.root):
+                while len(pending) < runner.admitting(concurrency) and len(results) + len(pending) < limit:
+                    job = take_ready(queue, {item["source_benchmark"] for item in pending.values()})
+                    if job is None:
+                        break
+                    pending[workers.submit(runner.dispatch, job)] = job
+            if not pending:
+                if queue and not runner.blocked():
+                    time.sleep(10)
+                continue
+            done, _ = wait(pending, timeout=10, return_when=FIRST_COMPLETED)
+            for future in done:
+                job = pending.pop(future)
+                row = future.result()
+                results.append(row)
+                if row.get("provider_blocker") == "provider_backoff":
+                    backoff_until = time.monotonic() + 120
+                print(json.dumps({**row, "source": job["source_benchmark"]}), flush=True)
+            counts = Counter("completed" if row.get("exit_code") == 0 else "needs_repair" if row["executed"]
+                             else "not_dispatched" for row in results)
+            write_json(runner.root / "progress.json", {"scope": "development_only", "formal": False,
+                       "concurrency": concurrency, "limit": limit, "processed": len(results), "counts": dict(counts),
+                       "active": sorted(job["job_id"] for job in pending.values()), "queued": len(queue)})
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previous", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--benchmarks", nargs="+", required=True)
+    parser.add_argument("--parallel", type=int, choices=(1, 2, 3, 4), default=3)
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--key-file", type=Path, help="Private file containing the official DeepSeek API key")
+    args = parser.parse_args()
+    previous, root = args.previous.resolve(), args.root.resolve()
+    rows, claimed = prepare(previous, root, args.benchmarks)
+    if args.verify_only:
+        print(json.dumps({"model_calls": 0, "eligible": len(rows), "already_started": len(claimed),
+                          "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
+        return
+    if not (previous / "lane-terminal.json").is_file():
+        if not (previous / "STOP").is_file():
+            raise ValueError("Stop admissions in the predecessor while its active receipt settles")
+        active = [read(path) for path in previous.glob("runs/*/manifest.json")
+                  if (path.parent / "status.json").is_file() and read(path.parent / "status.json")["status"] == "running"]
+        if any(job["source"]["name"] in args.benchmarks for job in active):
+            raise ValueError("The new queue must use distinct benchmarks until the predecessor exits")
+    if not rows:
+        raise ValueError("No untouched development recipes remain")
+    jobs, configs = zip(*rows, strict=True)
+    limit = args.limit if args.limit is not None else len(jobs)
+    if not 1 <= limit <= len(jobs):
+        raise ValueError("The dispatch limit must fit the untouched frozen queue")
+    key = (args.key_file.read_text().strip() if args.key_file else os.environ.get("DEEPSEEK_API_KEY", ""))
+    if not key.startswith("sk-") or "\n" in key:
+        raise ValueError("Official DeepSeek credential is unavailable")
+    root.mkdir(mode=0o700)
+    for job, config in zip(jobs, configs, strict=True):
+        write_json(job["config"], config)
+    write_json(root / "batch.json", {"scope": "development_only", "formal": False, "jobs": jobs,
+               "scheduler": {"parallel": args.parallel, "previous_batch_sha256": digest(previous / "batch.json"),
+                             "distinct_benchmarks": True, "written_at": now()}})
+    env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}
+    runner = Runner(root, previous.parent, previous, Event(), key, env)
+    results = schedule(runner, jobs, args.parallel, limit)
+    write_json(root / "batch-result.json", results)
+    write_json(root / "lane-terminal.json", {"processed": len(results), "limit": limit, "ended_at": now(),
+                                             "stopped": runner.blocked()})
+
+
+if __name__ == "__main__":
+    main()
