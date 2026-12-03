@@ -439,7 +439,8 @@ async def execute(args):
                                                 envelope=output_format=='modular_json_envelope',
                                                 replay_contract=prefix is not None and prefix.legacy_modular_contract,
                                                 prefix=prefix if recover_native_json else None,
-                                                allow_identical_repeat=getattr(prefix, 'normalize_duplicate_reply', False))
+                                                allow_identical_repeat=getattr(prefix, 'normalize_duplicate_reply', False),
+                                                legacy_retry=getattr(prefix, 'replaying_legacy_worker_retry', None))
             algorithm = native_adapter.create_algorithm(
                 spec['algorithm']['name'], spec['algorithm'],
                 target=source_target, worker=worker, benchmark=benchmark(spec['source']),

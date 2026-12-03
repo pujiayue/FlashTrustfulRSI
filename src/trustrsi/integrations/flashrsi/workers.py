@@ -152,7 +152,7 @@ def bind_quoted_tool_evidence(invoke, prompt, out):
 
 
 def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contract=False, prefix=None,
-                             allow_identical_repeat=False):
+                             allow_identical_repeat=False, legacy_retry=None):
     original=worker._run;sequence=0;directory=Path(directory)
 
     async def run(instance,prompt,working_dir=None):
@@ -195,9 +195,11 @@ def bind_modular_json_suffix(worker, directory, *, envelope=False, replay_contra
                 write_json(directory/f'{sequence:06d}-retry.json', {
                     'marker':marker,'original_output':result.output,'reason':reason,
                     'action':'Request a fresh answer for this native step'})
+                feedback = f'The previous response was rejected: {reason}. '
+                if legacy_retry is not None and legacy_retry():
+                    feedback = ''
                 retry = await original(
-                    sent + '\nThe previous response was rejected: ' + reason
-                    + '. Return exactly one JSON value with all required fields: ' + required
+                    sent + '\n' + feedback + 'Return exactly one JSON value with all required fields: ' + required
                     + '. No commentary, extra note object or code fences.', working_dir)
 
                 # Native schema and semantic checks still apply to the fresh answer.

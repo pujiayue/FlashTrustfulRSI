@@ -42,6 +42,16 @@ class InvocationPrefix:
             raise ValueError("Source manifest changed")
         old = json.loads(manifest.read_bytes())
         state = json.loads((self.source / "status.json").read_bytes())
+        correction = binding.get("worker_reply_repair")
+        archived_triviaqa_analysis = bool(
+            isinstance(correction, dict) and correction.get("rule") == "prefaced_json_analysis"
+            and archived_source is None
+            and set(binding) == {"directory", "manifest_sha256", "worker_reply_repair"}
+            and old["scope"] == "development_only" and old["formal_data_used"] is False
+            and (old["source"]["name"], old["algorithm"]["name"], old["harness"])
+            == ("triviaqa", "modular_rsi", "opencode")
+        )
+        inherited_binding = old.get("invocation_prefix")
         if (
             state["status"] != "failed"
             or old["model"] != "deepseek-flash"
@@ -50,12 +60,25 @@ class InvocationPrefix:
             or old["image"] != image
             or bool(old.get("environments")) != (archived_source is not None)
             or old.get("resume_from")
-            or old.get("invocation_prefix") != getattr(archived_source, "verified_parent", None)
+            or (inherited_binding != getattr(archived_source, "verified_parent", None)
+                and not archived_triviaqa_analysis)
             or (self.source / "trust/selection.json").exists()
         ):
             raise ValueError(
                 "Expected a terminal stateless development run interrupted before selection"
             )
+        inherited = None
+        if archived_triviaqa_analysis and inherited_binding:
+            if set(inherited_binding) != {"directory", "manifest_sha256"}:
+                raise ValueError("Expected the original stateless TriviaQA replay")
+            predecessor = Path(inherited_binding["directory"]).resolve()
+            if predecessor == self.source:
+                raise ValueError("TriviaQA replay cannot inherit itself")
+            inherited = InvocationPrefix(inherited_binding, recipe, image, upstream)
+            verified_usage = {**inherited.usage, "accounted_units": inherited.spent}
+            if old.get("replayed_usage", verified_usage) != verified_usage:
+                raise ValueError("TriviaQA inherited provider usage differs from the original ledger")
+        self._legacy_worker_retry_without_reason = inherited is not None
         extension = binding.get("extension", {})
         source_budget = extension.get("preceding", {}) if extension.get("integration_finalizer") is True else extension
         if source_budget.get("unbilled_source_budget_stop") is True:
@@ -118,7 +141,6 @@ class InvocationPrefix:
             if set(binding) != {"directory", "manifest_sha256", "witnessed_candidate_failure"}:
                 raise ValueError("Select only the witnessed candidate error")
             self.failed_candidate = verify_candidate_failure(self.source, old, failed_candidate)
-        correction = binding.get("worker_reply_repair")
         if correction is not None and (
             not isinstance(correction, dict) or correction.keys() != {"invocation", "rule"}
                 or correction["rule"] not in ("identical_json_repeat", "modular_analysis_envelope", "extra_review_assessment",
@@ -268,6 +290,9 @@ class InvocationPrefix:
                           input_tokens=ledger['accounted_input']+sum(row[3] for row in auxiliary),
                           output_tokens=ledger['accounted_output']+sum(row[4] for row in auxiliary))
         self.spent = settled_spend(self.source,self.usage['requests'])
+        if inherited:
+            self.usage = {name: count + inherited.usage[name] for name, count in self.usage.items()}
+            self.spent += inherited.spent
         if skill_path:
             from .worker_path import SkillPathFeedback
             from trustrsi.integrations.flashrsi import native_adapter
@@ -280,6 +305,7 @@ class InvocationPrefix:
                 raise ValueError('Missing settled text worker calls')
         self.original_error = state.get("error", "")
         self.pending = {}
+        inherited_locations = {}
         self.used = set()
         grouped = Counter()
         confirmed_source = False
@@ -289,6 +315,19 @@ class InvocationPrefix:
             grouped[role] += 1
             if role not in ("source", "worker") or number != f"{grouped[role]:06d}":
                 raise ValueError("Unexpected or incomplete invocation sequence")
+            if inherited and path.name in inherited.pending:
+                hashes = inherited.pending[path.name]
+                origin, location = inherited.original_location(path.name)
+                witness = json.loads((path / "reused.json").read_bytes())
+                result = json.loads((path / "result.json").read_bytes())
+                original_result = json.loads((location / "result.json").read_bytes())
+                if (calls.get(path.name) or witness != {"source": str(location), "hashes": hashes, "new_model_calls": 0}
+                        or any(digest(location / name) != checksum for name, checksum in hashes.items())
+                        or result["document"] != original_result["document"]):
+                    raise ValueError("TriviaQA reused execution differs from the original receipt")
+                self.pending[path.name] = hashes
+                inherited_locations[path.name] = origin
+                continue
             proc = json.loads((path / "process.json").read_bytes())
             confirm_paid = getattr(archived_source, 'confirm_paid_invocation', None)
             if role == "source" and confirm_paid is not None:
@@ -311,6 +350,8 @@ class InvocationPrefix:
             }
         if calls or not (self.pending or (skill_path and confirmed_source)):
             raise ValueError("Unmatched original call receipts")
+        if inherited and set(inherited_locations) != set(inherited.pending):
+            raise ValueError("TriviaQA omitted an inherited execution")
 
         self.original_names = frozenset(self.pending)
         self.legacy_modular_contract = True
@@ -328,7 +369,8 @@ class InvocationPrefix:
                 old["algorithm"]["name"] != expected_algorithm or old["worker"]["type"] != "miniagent"
                 or (archived_source is not None and not (
                     office_review or archived_workbook_analysis or archived_environment_analysis))
-                or (rule in ("missing_analysis_list_opening", "prefaced_json_analysis") and not archived_environment_analysis)
+                or (rule in ("missing_analysis_list_opening", "prefaced_json_analysis")
+                    and not (archived_environment_analysis or archived_triviaqa_analysis))
                 or (binding.get("extension") and not (
                     (self.archived_claude_source and binding["extension"].get("claude_background_notice"))
                     or binding["extension"].get("unbilled_editor_budget_stop") is True))
@@ -344,7 +386,7 @@ class InvocationPrefix:
 
             self.worker_reply = SealedWorkerReply.load(self.source, invocation, rule, self.original_error)
 
-        self.extra, self.tails = {}, {}
+        self.extra, self.tails = inherited_locations, {}
         self.restored_turns = set()
         self.history = self.source
         self.image, self.upstream = image, upstream
@@ -429,6 +471,9 @@ class InvocationPrefix:
     @property
     def replaying_original(self):
         return not self.original_names.isdisjoint(self.pending)
+
+    def replaying_legacy_worker_retry(self):
+        return getattr(self, '_legacy_worker_retry_without_reason', False) and self.replaying_original
 
     def original_editor_instruction(self, name):
         if name not in self.pending:
