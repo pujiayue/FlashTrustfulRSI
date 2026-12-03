@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from trustrsi.core.applicability import source_score_incompatibility
-from trustrsi.evidence.provider_receipts import official_provider_counts as unfinished_provider_counts
+from trustrsi.evidence.provider_receipts import official_provider_counts, verified_output_limits
 from .task_outcomes import representative_attempt, task_outcome_label
 
 
@@ -156,12 +156,14 @@ def collect_batch(root):
                     row['infrastructure_issues']=errors
                     row['state']={'status':'incomplete','reason':'Native shell dependency failures; final text is not environment acceptance'}
         elif run.is_dir():
-            ledgers=unfinished_provider_counts(run)
+            ledgers=official_provider_counts(run)
             if ledgers:
                 row['provider_state_counts']=ledgers
                 if any(ledger['insufficient_balance'] for ledger in ledgers):
                     row['provider_blocker']='official_deepseek_insufficient_balance'
                 row['online_calls']=sum(ledger['counts'].get('success',0) for ledger in ledgers)
+                if state['status']=='failed' and (limits := list(verified_output_limits(ledgers))):
+                    row['provider_output_limits']=limits
         if run.is_dir() and state['status']=='failed':
             row['source_task_outcomes']=[]
             for path in sorted((run/'trust/native/trajectories').glob('*.json')):

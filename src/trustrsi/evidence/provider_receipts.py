@@ -3,6 +3,7 @@
 from contextlib import closing
 from hashlib import sha256
 import json
+from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -152,6 +153,51 @@ def verified_invalid_chat_reply(db, name):
             or not isinstance(choices[0].get("message"), dict)):
         return None
     return error, question, choices[0]
+
+
+def verified_output_limits(ledgers):
+    """Identify output limits in existing official ledgers without retrying them."""
+    chat = 'https://api.deepseek.com/chat/completions'
+    responses = 'https://api.deepseek.com/v1/responses'
+    errors = {
+        chat: 'ValueError: Empty or truncated completion',
+        responses: 'ValueError: Incomplete or unexpected official Responses receipt',
+    }
+    for ledger in ledgers:
+        endpoint = ledger['endpoint']
+        if endpoint not in errors or not ledger['counts'].get('invalid_response'):
+            continue
+        path = Path(ledger['path'])
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            columns = {row[1] for row in db.execute('PRAGMA table_info(calls)')}
+            if not {'status', 'error', 'call_id', 'request', 'response', 'request_hash'} <= columns:
+                continue
+            records = db.execute(
+                'SELECT call_id,request,request_hash FROM calls '
+                'WHERE status=? AND error=? ORDER BY call_id', ('invalid_response', errors[endpoint]),
+            ).fetchall()
+        for call, raw, checksum in records:
+            try:
+                if endpoint == chat:
+                    original = verified_invalid_chat_reply(path, call)
+                    if not original:
+                        continue
+                    error, request, choice = original
+                    cap = request.get('max_tokens')
+                    if (error != errors[endpoint] or choice['finish_reason'] != 'length'
+                            or choice['message'].get('tool_calls') or type(cap) is not int or cap < 1):
+                        continue
+                else:
+                    cap = json.loads(raw).get('max_output_tokens')
+                    if type(cap) is not int or cap < 1:
+                        continue
+                    proof = verified_responses_output_limit(path, call, endpoint, cap)
+                    if proof['request_sha256'] != checksum:
+                        continue
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+            yield {'provider': path.parent.name, 'call_id': call, 'max_output_tokens': cap,
+                   'request_sha256': checksum}
 
 
 def text_worker_transport(provider, replies, original_ids):

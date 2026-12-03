@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import Mock
 
 from trustrsi.evidence.provider_receipts import (
+    official_provider_counts,
     settled,
     verified_http_interruption,
+    verified_output_limits,
     verified_responses_output_limit,
 )
 from trustrsi.integrations.flashrsi.balance_source import ChatBalanceTail
@@ -173,3 +175,29 @@ class ProviderReceiptTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 verified_responses_output_limit(database, "one", endpoint, 16384)
+
+    def test_output_limit_diagnostics_ignore_other_terminal_replies(self):
+        endpoint = "https://api.deepseek.com/chat/completions"
+        request = json.dumps({"model": "deepseek-flash", "max_tokens": 16384})
+        checksum = sha256((endpoint + "\0" + request).encode()).hexdigest()
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            database = root / "provider-chat" / "deepseek-debug.sqlite3"
+            database.parent.mkdir()
+            with sqlite3.connect(database) as db:
+                db.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)")
+                db.execute("INSERT INTO settings VALUES (1,?)", (
+                    json.dumps({"endpoint": endpoint, "model": "deepseek-flash"}),))
+                db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, error TEXT, request TEXT, "
+                           "response TEXT, request_hash TEXT)")
+                for name, finish, seal in (("truncated", "length", checksum), ("complete", "stop", checksum),
+                                           ("tampered", "length", "wrong")):
+                    answer = {"model": "deepseek-flash", "choices": [
+                        {"finish_reason": finish, "message": {"content": ""}}]}
+                    db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)",
+                               (name, "invalid_response", "ValueError: Empty or truncated completion",
+                                request, json.dumps(answer), seal))
+            self.assertEqual(list(verified_output_limits(official_provider_counts(root))), [
+                {"provider": "provider-chat", "call_id": "truncated", "max_output_tokens": 16384,
+                 "request_sha256": checksum},
+            ])
