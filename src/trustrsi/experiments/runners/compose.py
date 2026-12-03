@@ -34,6 +34,8 @@ def _composition_digest():
                package / 'integrations/flashrsi/library_checkout.py',
                package / 'integrations/flashrsi/library_audit.py',
                package / 'integrations/flashrsi/library_tool_audit.py',
+               package / 'integrations/flashrsi/swe_bench_pro.py',
+               package / 'integrations/flashrsi/swepro_compiler_audit.py',
                package / 'integrations/flashrsi/web_editor.py',
                package / 'integrations/flashrsi/web_review.py',
                package / 'integrations/flashrsi/web_worker_reply.py',
