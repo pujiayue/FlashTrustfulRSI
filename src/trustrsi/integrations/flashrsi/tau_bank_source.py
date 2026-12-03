@@ -42,8 +42,9 @@ class BankingSourcePrefix:
         manifest = source / "manifest.json"
         old = _read(manifest)
         codex_repair = binding.get("banking_rejected_codex_tool_tail") is True
-        first_pi = binding.get("banking_rejected_first_tool_tail") is True
+        first_tool = binding.get("banking_rejected_first_tool_tail") is True
         first_balance = binding.get("banking_first_balance_tail") is True
+        first_episode = first_tool or first_balance
         profile = old["algorithm"]["name"], old["harness"]
         gepa_openclaw = profile == ("gepa", "openclaw")
         if codex_repair and (
@@ -52,22 +53,18 @@ class BankingSourcePrefix:
             or old["scope"] != "development_only" or old["formal_data_used"]
         ):
             raise ValueError("Expected the sealed ACE Codex Banking tool rejection")
-        if first_pi and (
-            set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_rejected_first_tool_tail"}
-            or profile != ("adas", "pi") or old.get("invocation_prefix")
-            or old["scope"] != "development_only" or old["formal_data_used"]
-            or any(source.glob("invocations/worker-*"))
-        ):
-            raise ValueError("Expected the sealed first ADAS Pi Banking episode before any editor")
-        if first_balance and (
-            set(binding) != {"directory", "manifest_sha256", "banking_source_prefix", "banking_first_balance_tail"}
-            or profile != ("modular_rsi", "hermes") or old.get("invocation_prefix")
-            or old["scope"] != "development_only" or old["formal_data_used"]
-            or any(source.glob("invocations/worker-*"))
-        ):
-            raise ValueError("Expected the sealed first ModularRSI Hermes Banking balance interruption")
+        if first_episode:
+            field = "banking_first_balance_tail" if first_balance else "banking_rejected_first_tool_tail"
+            supported = {("modular_rsi", "hermes")} if first_balance else {("adas", "pi"), ("adas", "hermes")}
+            _require(
+                set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", field}
+                and profile in supported and not old.get("invocation_prefix")
+                and old["scope"] == "development_only" and not old["formal_data_used"]
+                and not any(source.glob("invocations/worker-*")),
+                "Expected the sealed first Banking episode before any editor using a supported profile",
+            )
         self.target_route = ("responses", DeepSeekResponsesProvider.endpoint) if codex_repair else ("chat", _CHAT)
-        self.replay_worker_invocations = not (first_pi or first_balance)
+        self.replay_worker_invocations = not first_episode
         _require(
             digest(manifest) == binding["manifest_sha256"]
             and old["image"] == image
@@ -75,8 +72,8 @@ class BankingSourcePrefix:
             and old["model"] == "deepseek-flash"
             and old["runs_formal_eval"] is False
             and old["source"]["name"] == "tau3_banking"
-            and old["worker"]["type"] == ("miniagent" if first_pi or first_balance else "llm")
-            and (first_pi or first_balance or codex_repair or gepa_openclaw or profile in {
+            and old["worker"]["type"] == ("miniagent" if first_episode else "llm")
+            and (first_episode or codex_repair or gepa_openclaw or profile in {
                 ("ace", "openclaw"), ("opro", "opencode"), ("opro", "hermes"), ("gepa", "pi"),
                 ("evoprompt", "hermes"), ("evoprompt", "opencode"),
             })
@@ -107,7 +104,7 @@ class BankingSourcePrefix:
         *complete, interrupted = receipts
         failure = _read(interrupted)
         _require(
-            (not complete if first_pi or first_balance else bool(complete))
+            (not complete if first_episode else bool(complete))
             and [p.name for p in receipts]
             == [f"{i:06d}.json" for i in range(1, len(receipts) + 1)]
             and failure["status"] == "failed"
@@ -118,7 +115,7 @@ class BankingSourcePrefix:
         target_role, _ = self.target_route
         ledgers = {role: ledger_status(source / f"provider-{role}") for role in {*_ROLES, target_role}}
         unindexed = binding.get("banking_recover_completed_episode") is True
-        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed or codex_repair or first_pi or first_balance
+        repair_tail = binding.get('banking_rejected_tool_tail') is True or unindexed or codex_repair or first_episode
         if unindexed:
             _require(
                 set(binding) == {"directory", "manifest_sha256", "banking_source_prefix", "banking_recover_completed_episode"}
@@ -135,7 +132,7 @@ class BankingSourcePrefix:
                 and not failure["inference_failures"],
                 "Expected the sealed GEPA Banking episodes preceding the rejected OpenClaw tool",
             )
-        elif repair_tail and not (codex_repair or first_pi or first_balance):
+        elif repair_tail and not (codex_repair or first_episode):
             _require(self.prior is not None and (old['algorithm']['name'], old['harness']) == ('evoprompt', 'hermes')
                      and failure['native_error'] == 'Tau Target turn failed (RuntimeError)'
                      and not failure['inference_failures'],
@@ -153,6 +150,14 @@ class BankingSourcePrefix:
                      "Expected the native target rejection in the first Banking run")
             receipt = self._rejection(failure)
             identifier, state, *_ = receipt
+            if first_tool and profile == ("adas", "hermes"):
+                reply = json.loads(receipt[4])
+                proposed = [call["function"]["name"] for call in reply["choices"][0]["message"]["tool_calls"]]
+                _require(
+                    identifier == "source-000015-0001" and proposed == ["grep"]
+                    and failure["role_calls"] == {"simulator": 5},
+                    "Expected the witnessed first ADAS Hermes Banking rejection after fourteen target turns",
+                )
             if gepa_openclaw:
                 reply = json.loads(receipt[4])
                 tools = [call["function"]["name"] for call in reply["choices"][0]["message"]["tool_calls"]]
