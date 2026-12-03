@@ -2,7 +2,7 @@
 
 ## v1886 并行验收进展
 
-**2,491/3,367** 个去重开发组合通过，其中原生 **2,018/2,730**。328 个待修、460 个待首次验收、5 个运行中、83 个结构性不适用。并行首批约 37 分钟通过六组。新增 GDPval 子集 × DarwinX × OpenClaw，一道冻结留出，五轮原生分为 0、0.8、0.6、0.9、0.85，194 条官方 `deepseek-flash` 成功回执。完整证据在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1886/public/`。全量工作簿仍为 v1872 封存版。
+**2,491/3,367** 个去重开发组合通过，其中原生 **2,018/2,730**。328 个待修、460 个待首次验收、5 个运行中、83 个结构性不适用。并行首批约 37 分钟通过六组。新增 GDPval 子集 × DarwinX × OpenClaw，一道冻结留出，五轮原生分为 0、0.8、0.6、0.9、0.85，194 条官方 `deepseek-flash` 成功回执。完整证据在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1886/public/`。同级 `workbook/` 含得分矩阵、16,253 条逐题记录和 44,313 行逐组件检查，组件通过 27,381 行，比 v1872 增加 23 行。
 
 同一 v1880 封存输入生成的增量与完整结果拥有相同的组合、运行回执、组件证据及得分，增量导出少写约 242 MB。原 Banking Codex 冻结配方的镜像、任务和判分环境已通过零模型调用预检。WideSearch × EvoPrompt × Codex 已在原留出缺失边界继续，历史 19 条回复保持复用。Terminal-Bench × DarwinX × OpenClaw 在首个源任务遇到容器超时，62 条已结算回复和原失败回执照实保留，同一队列的其他组合继续。
 
