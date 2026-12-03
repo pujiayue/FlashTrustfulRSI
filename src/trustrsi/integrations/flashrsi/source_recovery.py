@@ -262,6 +262,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         from .workbench_source import WorkBenchSourcePrefix
 
         return WorkBenchSourcePrefix(binding, recipe, image, upstream)
+    if binding.get("workbench_miniagent_tool_prefix") is True:
+        from .workbench_mini_recovery import WorkBenchMiniAgentToolPrefix
+
+        return WorkBenchMiniAgentToolPrefix(binding, recipe, image, upstream)
     if binding.get("workbench_tool_limit_prefix") is True:
         from .workbench_source import WorkBenchToolLimitPrefix
 
