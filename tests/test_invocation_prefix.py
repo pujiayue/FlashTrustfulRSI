@@ -270,6 +270,42 @@ class InvocationPrefixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identical empty"):
             _repeated_empty_analysis(f'[]\n\n{note}\n\n[{{"target":"other"}}]', rejection)
 
+    def test_codex_banking_clock_recovery_requires_the_expected_undeclared_tool(self):
+        endpoint = "https://api.deepseek.com/v1/responses"
+        key = "heldout-selected-rep2-000002-0001"
+        request = {"model": "deepseek-flash", "max_output_tokens": 8192, "stream": False,
+                   "tools": [{"type": "function", "name": "lookup"}],
+                   "input": [{"role": "user", "content": [{"type": "input_text",
+                   "text": "<environment_context>\n<current_date>2026-11-30</current_date>"
+                           "<cwd>/tmp/flashrsi-codex-abcd1234/task</cwd>"}]}]}
+        response = {"object": "response", "model": "deepseek-flash", "status": "completed", "id": "original",
+                    "output": [{"type": "function_call", "name": "get_current_time"}]}
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            ledger = run / "provider-responses" / "deepseek-debug.sqlite3"
+            ledger.parent.mkdir()
+            with sqlite3.connect(ledger) as db:
+                db.execute("CREATE TABLE settings (value TEXT)")
+                db.execute("INSERT INTO settings VALUES (?)", (json.dumps({"endpoint": endpoint, "model": "deepseek-flash"}),))
+                db.execute("CREATE TABLE calls (call_id TEXT, status TEXT, request_hash TEXT, request TEXT, response TEXT, error TEXT)")
+
+            def at_stop(stored_request, stored_response):
+                raw = json.dumps(stored_request)
+                with sqlite3.connect(ledger) as db:
+                    db.execute("DELETE FROM calls")
+                    db.execute("INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?)", (
+                        key, "invalid_response", sha256((endpoint + "\0" + raw).encode()).hexdigest(), raw,
+                        json.dumps(stored_response), "ValueError: Returned tool was not declared by native Codex",
+                    ))
+                return CodexResponseArchive(run, key.rsplit("-", 1)[0], 8192, rejected_call=key,
+                                            rejection="undeclared_banking_clock")
+
+            self.assertIsNone(at_stop(request, response).entries[0][1])
+            with self.assertRaisesRegex(ValueError, "sealed response"):
+                at_stop(request, {**response, "output": [{"type": "function_call", "name": "other_tool"}]})
+            with self.assertRaisesRegex(ValueError, "sealed response"):
+                at_stop({**request, "tools": [{"type": "function", "name": "get_current_time"}]}, response)
+
     def test_codex_archive_distinguishes_truncation_and_an_unbilled_request(self):
         endpoint = "https://api.deepseek.com/v1/responses"
         key = "source-000001-0001"

@@ -60,6 +60,12 @@ def pin_codex_date(bundle, date):
     adapter.write_text(code.replace(model, model + f'\n            settings["_current_date"] = {date!r}', 1))
 
 
+_UNDECLARED_RESPONSES_TOOLS = {
+    "undeclared_apply_patch": "apply_patch",
+    "undeclared_banking_clock": "get_current_time",
+}
+
+
 class CodexResponseArchive:
     """Match every Responses request to the official ledger, in call order."""
 
@@ -77,7 +83,7 @@ class CodexResponseArchive:
         self.witnesses = []
         self.sessions = {}
         self.invocation = invocation
-        if rejection not in ("balance", "max_output_tokens", "undeclared_apply_patch") or (
+        if rejection not in {"balance", "max_output_tokens", *_UNDECLARED_RESPONSES_TOOLS} or (
             rejection != "balance" and not rejected_call
         ):
             raise ValueError("Unknown Codex recovery boundary")
@@ -124,9 +130,11 @@ class CodexResponseArchive:
                             item["name"] for item in original["output"]
                             if item["type"] in ("function_call", "custom_tool_call")
                         }
+                        expected = {_UNDECLARED_RESPONSES_TOOLS[rejection]}
                         if (state != "invalid_response" or error != "ValueError: Returned tool was not declared by native Codex"
-                                or proposed - offered != {"apply_patch"}):
-                            raise ValueError("Expected a sealed, undeclared apply_patch response")
+                                or proposed - offered != expected
+                                or (rejection == "undeclared_banking_clock" and proposed != expected)):
+                            raise ValueError("Expected the sealed response with its undeclared tool")
                     reply = None
                 else:
                     if state != "success":

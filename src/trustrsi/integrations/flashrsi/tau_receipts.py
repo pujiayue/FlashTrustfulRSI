@@ -102,6 +102,10 @@ def reconcile_tau_audit(run):
                      and manifest['algorithm']['name'] == 'ace'
                      and manifest.get('invocation_prefix', {}).get('banking_rejected_codex_tool_tail') is True
                      and manifest['scope'] == 'development_only' and not manifest['formal_data_used'])
+    codex_clock_stop = (benchmark == 'tau3_banking' and manifest['harness'] == 'codex'
+                        and manifest['algorithm']['name'] == 'darwinx'
+                        and manifest['scope'] == 'development_only' and manifest['formal_data_used'] is False
+                        and not manifest.get('resume_from'))
     later_banking_arm = (benchmark == 'tau3_banking'
                          and (manifest['algorithm']['name'], manifest['harness']) in {
                              ('ahe', 'openclaw'), ('arbor', 'pi'), ('rrsi', 'hermes'), ('evoprompt', 'pi'),
@@ -116,7 +120,8 @@ def reconcile_tau_audit(run):
         and banking_audit_condition.get('frozen_audit_max_steps') == config.get('max_steps')
         and manifest['scope'] == 'development_only' and not manifest['formal_data_used']
     )
-    banking_tail = hermes_retry or first_banking_arm or codex_banking or later_banking_arm or frozen_banking_tail
+    banking_tail = (hermes_retry or first_banking_arm or codex_banking or codex_clock_stop
+                    or later_banking_arm or frozen_banking_tail)
     _require(
         environment is not None
         and (manifest["harness"] in ("miniagent", "pi")
@@ -445,9 +450,12 @@ def load_banking_audit_tail(run, index):
     if rejected['provider'] == 'provider-responses':
         from .runtime.responses import DeepSeekResponsesProvider
 
+        target_route = ('responses', DeepSeekResponsesProvider.endpoint)
+        if spec.get('target_rejection') == 'undeclared_banking_clock':
+            return BankingRejectedToolTail(run, _load(episode), spec['episode'], 1, rejected, target_route=target_route)
         return BankingRejectedToolTail(
             run, _load(episode), spec['episode'], 1, rejected,
-            target_route=('responses', DeepSeekResponsesProvider.endpoint),
+            target_route=target_route,
             retry_note=("\n\nThe previous response was truncated. Continue from the observed dialogue. "
                         "Keep reasoning concise, use only the declared tools, and finish the current turn."),
         )
@@ -555,21 +563,27 @@ def _reconcile_banking_audit(run, manifest, name, environment):
              'Only the next missing Banking execution can be resumed')
     _, process, document = snapshot_turn(run, call.rsplit('-', 1)[0], snapshot,
                                          expected_errors=({'error_type':'TransportError','calls':1},))
+    archive_rejection = None
     if codex:
         from .runtime.codex_archive import CodexResponseArchive
 
+        archive_rejection = ('undeclared_banking_clock' if manifest['algorithm']['name'] == 'darwinx'
+                             else 'max_output_tokens')
         archive = CodexResponseArchive(run, call.rsplit('-', 1)[0], manifest['budget']['per_call_output'],
-                                       rejected_call=call, rejection='max_output_tokens')
+                                       rejected_call=call, rejection=archive_rejection)
         _require(len(archive.entries) == process['inference_calls'] == 1 and document['status'] == 'error',
-                 'Expected a first-request Codex output limit in the interrupted turn')
+                 'Expected the Codex rejection on the first request of the interrupted turn')
     else:
         verify_rejected_snapshot_turn(rejected, process, document, 1)
+    boundary = {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)}
+    if archive_rejection == 'undeclared_banking_clock':
+        boundary['target_rejection'] = archive_rejection
     return {
         'schema': 'trustrsi.reconciled-executions.v1', 'reconciler': 'tau-text', 'source': str(run),
         'manifest_sha256': digest(run/'manifest.json'),
         'audits': {name: {'task_ids': [task_id], 'executions': entries}} if entries else {},
         'discarded': {'provider': provider, 'call_id': call, 'state': state},
-        'banking_audit_tail': {'role': stem, 'episode': int(path.stem), 'sha256': digest(path)},
+        'banking_audit_tail': boundary,
         'model_calls': 0,
     }
 
