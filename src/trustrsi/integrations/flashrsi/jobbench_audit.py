@@ -17,7 +17,9 @@ from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_r
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
 
 from .jobbench import judge_submission, unpack_submission
-from .jobbench_source import JobBenchTargetTail, _JobBenchCodexArchive, _chat_payload, _jobbench_request
+from .jobbench_source import (
+    JobBenchTargetTail, _JobBenchCodexArchive, _chat_payload, _jobbench_request, rejected_hermes_tool,
+)
 
 _CHAT = "https://api.deepseek.com/chat/completions"
 
@@ -244,30 +246,91 @@ _LISTING_COMMAND = re.compile(r"(?:^|[;&\n] *)ls -la(?=$|[ &;\n])")
 _LISTING_ROW = re.compile(
     r"^([d-][rwx-]{9} +[0-9]+ +root +root) +([0-9]+) +[A-Z][a-z]{2} +[0-9]{1,2} +[0-9:]+ (.+)$"
 )
+_HERMES_PATH_PEEK = "ls /workspace 2>&1; ls / 2>&1; ls /tmp 2>&1 | head"
+_HERMES_REQUEST_PEEK = "ls -la /workspace; ls -la /workspace/environment; cat /workspace/request.json 2>&1 | head -50"
+_TASK_SHELL_PREFIX = "cd /workspace && python environment/tool.py task_shell "
 
 
-def _hermes_listing_request(request, transport_size):
+def _normalized_task_shell_receipt(command, receipt):
+    if not command or not command.startswith(_TASK_SHELL_PREFIX):
+        return None
+    try:
+        argument, = shlex.split(command.removeprefix(_TASK_SHELL_PREFIX))
+        instructions = json.loads(argument)
+        outer = json.loads(receipt)
+        inner = json.loads(outer["output"])
+    except (ValueError, TypeError, KeyError, IndexError):
+        return None
+    if (not isinstance(instructions, dict) or set(instructions) != {"command"}
+            or not isinstance(instructions["command"], str) or not isinstance(inner, dict)
+            or not isinstance(inner.get("output"), str)):
+        return None
+    commands = instructions["command"].splitlines()
+    image_listing = bool(commands and commands[-1] == "ls -la /tmp/*.png")
+    prints_clock = commands.count("import datetime; print(datetime.datetime.now())") == 1
+    if not (image_listing or prints_clock):
+        return None
+    lines = []
+    for line in inner["output"].splitlines(keepends=True):
+        row = _LISTING_ROW.match(line) if image_listing else None
+        if row and re.fullmatch(r"/tmp/[A-Za-z0-9_.-]+\.png", row[3]):
+            line = f"{row[1]} {row[2]} <sandbox mtime> {row[3]}" + ("\n" if line.endswith("\n") else "")
+        elif prints_clock and re.fullmatch(r"20\d\d-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}\n", line):
+            line = "<sandbox clock>\n"
+        lines.append(line)
+    return {**outer, "output": {**inner, "output": "".join(lines)}}
+
+
+def _hermes_listing_request(request, transport_size, source_dir=None):
     """Ignore native container listing times and the witnessed transport manifest size."""
+    system = request["messages"][0]["content"]
+    temporary = {}
+    for prefix in ("checkout", "flashrsi-hermes", "flashrsi-hermes-shell"):
+        names = re.findall(rf"/tmp/({prefix}-[a-z0-9_]{{8}})/", system)
+        if len(set(names)) == 1:
+            temporary[names[0]] = f"<native {prefix}>"
     request = hermes_request(request)
-    listings, messages = set(), []
+    listings, peeks, transport_reads, commands, messages = set(), set(), set(), {}, []
     for message in request["messages"]:
         for call in message.get("tool_calls") or ():
             fn = call["function"]
-            if fn["name"] == "terminal" and _LISTING_COMMAND.search(json.loads(fn["arguments"])["command"]):
-                listings.add(call["id"])
-        if message.get("role") == "tool" and message.get("tool_call_id") in listings:
+            if fn["name"] == "terminal":
+                command = json.loads(fn["arguments"])["command"]
+                commands[call["id"]] = command
+                if _LISTING_COMMAND.search(command):
+                    listings.add(call["id"])
+                if command == _HERMES_PATH_PEEK:
+                    peeks.add(call["id"])
+                if command == _HERMES_REQUEST_PEEK:
+                    transport_reads.add(call["id"])
+        call_id = message.get("tool_call_id")
+        if message.get("role") == "tool" and (task_observation := _normalized_task_shell_receipt(
+                commands.get(call_id), message["content"])) is not None:
+            message = {**message, "content": task_observation}
+        elif message.get("role") == "tool" and call_id in listings | peeks:
             body = json.loads(message["content"])
             lines = body.get("output", "").splitlines(keepends=True)
-            in_listing = False
-            for i, line in enumerate(lines):
-                row = _LISTING_ROW.match(line) if in_listing else None
-                if row:
-                    metadata, size, name = row.groups()
-                    if name == "request.json" and int(size) == transport_size:
-                        size = "<transport manifest>"
-                    lines[i] = f"{metadata} {size} <sandbox mtime> {name}" + ("\n" if line.endswith("\n") else "")
-                else:
-                    in_listing = bool(re.fullmatch(r"total [0-9]+\n", line))
+            if call_id in peeks:
+                indices = [i for i, line in enumerate(lines) if line.rstrip("\n") in temporary]
+                if (len(indices) == len(temporary) == 3 and indices == list(range(indices[0], indices[0] + 3))
+                        and {lines[i].rstrip("\n") for i in indices} == temporary.keys()):
+                    lines[indices[0]:indices[-1] + 1] = sorted(
+                        temporary[lines[i].rstrip("\n")] + "\n" for i in indices)
+            else:
+                in_listing = False
+                for i, line in enumerate(lines):
+                    if source_dir and call_id in transport_reads:
+                        observed = f'    "source_dir": {json.dumps(source_dir, ensure_ascii=False)},\n'
+                        if line == observed:
+                            lines[i] = '    "source_dir": "<verified transport source>",\n'
+                    row = _LISTING_ROW.match(line) if in_listing else None
+                    if row:
+                        metadata, size, name = row.groups()
+                        if name == "request.json" and int(size) == transport_size:
+                            size = "<transport manifest>"
+                        lines[i] = f"{metadata} {size} <sandbox mtime> {name}" + ("\n" if line.endswith("\n") else "")
+                    else:
+                        in_listing = bool(re.fullmatch(r"total [0-9]+\n", line))
             message = {**message, "content": {**body, "output": "".join(lines)}}
         messages.append(message)
     return {**request, "messages": messages}
@@ -276,7 +339,7 @@ def _hermes_listing_request(request, transport_size):
 def _same_hermes_jobbench_request(actual, expected, payload, original):
     def normalize(request, inputs):
         size = len(json.dumps(inputs, ensure_ascii=False, indent=2, default=dict).encode())
-        return _hermes_listing_request(request, size)
+        return _hermes_listing_request(request, size, inputs["config"]["source_dir"])
 
     return normalize(actual, payload) == normalize(expected, original)
 
@@ -313,12 +376,12 @@ class JobBenchAuditTail(JobBenchTargetTail):
 
 
 class JobBenchToolContractTail(JobBenchAuditTail):
-    """Replay the source prefix and replace only its rejected tool-name reply."""
+    """Replay the settled prefix and replace only its rejected tool-name reply."""
 
     rejected_tool_contract = True
 
-    def __init__(self, inputs, requests, rejected_request):
-        super().__init__("source", inputs, requests)
+    def __init__(self, inputs, requests, rejected_request, *, role="source"):
+        super().__init__(role, inputs, requests)
         self.rejected_request = rejected_request
 
     def same_request(self, actual, expected, payload):
@@ -410,7 +473,7 @@ def _normalize_jobbench_output_listing(content):
 
 
 def reconcile_jobbench_budget_audit(source):
-    """Regrade the three finished arms and reopen only the unbilled boundary."""
+    """Regrade the three finished arms and reopen only the witnessed missing response."""
     source = Path(source).resolve()
     trust = source / "trust"
     manifest = _read(source / "manifest.json")
@@ -418,11 +481,20 @@ def reconcile_jobbench_budget_audit(source):
     audit, = manifest["audits"]
     schedule = manifest["audit_schedule"]
     method_harness = manifest["algorithm"]["name"], manifest["harness"]
-    tails = {("gepa", "hermes"): JobBenchAuditTail, ("evoprompt", "opencode"): JobBenchOpenCodeAuditTail}
+    tails = {
+        ("gepa", "hermes"): JobBenchAuditTail,
+        ("evoprompt", "opencode"): JobBenchOpenCodeAuditTail,
+        ("rrsi", "hermes"): JobBenchToolContractTail,
+    }
     tail_type = tails.get(method_harness)
+    tool_rejected = tail_type is JobBenchToolContractTail
     error = state.get("error", "")
-    stopped = ("BudgetExceeded" in error if method_harness == ("gepa", "hermes")
-               else error.startswith("Native trajectory failed: Client error '400 Bad Request'"))
+    if tool_rejected:
+        stopped = error.startswith("Native trajectory failed:") and "TransportError" in error
+    elif method_harness == ("gepa", "hermes"):
+        stopped = "BudgetExceeded" in error
+    else:
+        stopped = error.startswith("Native trajectory failed: Client error '400 Bad Request'")
     _require(
         manifest["source"]["name"] == audit["benchmark"]["name"] == "jobbench" and tail_type is not None
         and manifest["scope"] == "development_only" and manifest["model"] == "deepseek-flash"
@@ -438,7 +510,17 @@ def reconcile_jobbench_budget_audit(source):
              and not any(task.task_id in ids for ids in manifest["input_membership"]["source"].values()),
              "JobBench holdout membership changed")
     snapshots = _read(trust / "selection.json")["snapshots"]
-    ledger = tuple(settled(source, "chat", _CHAT))
+    missing_role = f"{name}-selected-rep2"
+    invocation = f"{missing_role}-000001"
+    folder = source / "invocations" / invocation
+    inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
+    rejection = None
+    rejected_call = f"{invocation}-{process['inference_calls']:04d}" if tool_rejected else None
+    if rejected_call:
+        reply = verified_invalid_chat_reply(source / "provider-chat/deepseek-debug.sqlite3", rejected_call)
+        rejection = rejected_hermes_tool(reply, expected_name="build_csv_placeholder")
+        _require(rejection is not None, "Expected the sealed non-executed JobBench tool-name reply")
+    ledger = tuple(settled(source, "chat", _CHAT, witnessed_rejection=rejected_call))
     roles = (("initial", 1), ("initial", 2), ("selected", 1))
     entries = []
     for role, repeat in roles:
@@ -460,29 +542,30 @@ def reconcile_jobbench_budget_audit(source):
         })
     _require({p.name for p in trust.glob(f"{name}-*.json")} == {r["evidence"] for r in entries},
              "Expected exactly the three complete JobBench holdout arms")
-    role = f"{name}-selected-rep2"
-    invocation = f"{role}-000001"
-    folder = source / "invocations" / invocation
     requests = [r for r in ledger if r[0].startswith(invocation + "-")]
-    inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
     count = len(requests)
+    stop_type = "TransportError" if tool_rejected else "BudgetExceeded"
     _require(
         {p.name for p in (source / "invocations").glob(f"{name}-*")} ==
         {f'{r["evidence"].removesuffix(".json")}-000001' for r in entries} | {invocation}
         and count > 0 and not process["returncode"] and result["document"]["status"] == "error"
         and process["inference_calls"] == count + 1
-        and process["wire_errors"] == [{"error_type": "BudgetExceeded", "calls": count + 1}]
+        and process["wire_errors"] == [{"error_type": stop_type, "calls": count + 1}]
         and signature(inputs) == result["input_sha256"] and inputs["snapshot_id"] == snapshots["selected"]["id"]
         and inputs["original_prompt"] == task.question and inputs["environment"]["task_id"] == task.task_id
         and [r[0] for r in requests] == [f"{invocation}-{i:04d}" for i in range(1, count + 1)]
         and all(r[2]["choices"][0]["finish_reason"] == "tool_calls" for r in requests),
-        "JobBench archive does not end at an unbilled holdout turn",
+        "JobBench archive does not end at the witnessed missing holdout response",
     )
-    tail = tail_type(role, inputs, requests)
-    return {
+    tail = (JobBenchToolContractTail(inputs, requests, rejection, role=missing_role) if tool_rejected
+            else tail_type(missing_role, inputs, requests))
+    index = {
         "schema": "trustrsi.reconciled-executions.v1", "reconciler": "jobbench-audit-budget",
         "source": str(source), "manifest_sha256": digest(source / "manifest.json"), "model_calls": 0,
         "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
         "interruption": {"next_request": tail.next_request, "settled_requests": count,
                          "invocation_sha256": digest(folder / "input.json"), "stop_sha256": digest(folder / "process.json")},
-    }, tail
+    }
+    if rejected_call:
+        index["discarded"] = {"provider": "provider-chat", "call_id": rejected_call, "state": "invalid_response"}
+    return index, tail

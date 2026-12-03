@@ -2,7 +2,10 @@ import json
 import shlex
 import unittest
 
-from trustrsi.integrations.flashrsi.jobbench_audit import JobBenchToolContractTail
+from trustrsi.integrations.flashrsi.jobbench_audit import (
+    JobBenchToolContractTail, _HERMES_PATH_PEEK, _HERMES_REQUEST_PEEK, _hermes_listing_request,
+    _normalized_task_shell_receipt,
+)
 from trustrsi.integrations.flashrsi.jobbench_source import JobBenchTargetTail, _jobbench_request, rejected_hermes_tool
 
 
@@ -29,6 +32,53 @@ def request(checkout, *, time="19:01", command=None, submission="No files submit
 
 
 class JobBenchTargetRecoveryTests(unittest.TestCase):
+    def test_task_shell_receipt_keeps_png_size_and_does_not_hide_csv_changes(self):
+        prefix = "cd /workspace && python environment/tool.py task_shell "
+        def normalize(command, output):
+            receipt = json.dumps({"output": json.dumps({"output": output, "exit_code": 0}), "exit_code": 0})
+            return _normalized_task_shell_receipt(prefix + shlex.quote(json.dumps({"command": command})), receipt)
+
+        command = "ls -la /tmp/*.png"
+        older = "-rw-r--r-- 1 root root 1201 Nov 30 19:44 /tmp/attachment.png\n"
+        newer = "-rw-r--r-- 1 root root 1201 Dec 3 21:00 /tmp/attachment.png\n"
+        self.assertEqual(normalize(command, older), normalize(command, newer))
+        self.assertNotEqual(normalize(command, older), normalize(command, newer.replace("1201", "1202")))
+        self.assertIsNone(normalize("cat /workspace/output/deliverable.csv", "2026-12-03 21:02:04.005540\n"))
+        clock = "import datetime; print(datetime.datetime.now())"
+        stamp = "2026-12-03 21:02:04.005540\n"
+        self.assertEqual(normalize(clock, stamp + "rows: 10\n"),
+                         normalize(clock, stamp.replace("04.", "05.") + "rows: 10\n"))
+        self.assertNotEqual(normalize(clock, stamp + "rows: 10\n"), normalize(clock, stamp + "rows: 11\n"))
+
+    def test_hermes_comparison_keeps_task_output_and_only_rebases_verified_runtime_paths(self):
+        def request(suffix, *, reorder=False, observed_dir=None, added=""):
+            temporary = [f"checkout-{suffix}", f"flashrsi-hermes-{suffix}", f"flashrsi-hermes-shell-{suffix}"]
+            if reorder:
+                temporary[1], temporary[2] = temporary[2], temporary[1]
+            source = f"/checkout/{suffix}"
+            system = "\n".join((
+                f"Active Hermes profile: default. Other profiles (if any) live under /tmp/checkout-{suffix}/profiles/<name>/",
+                f"Current working directory: /tmp/flashrsi-hermes-{suffix}/work",
+                f"Scratch directory: /tmp/flashrsi-hermes-shell-{suffix}/scratch",
+            ))
+            messages = [{"role": "system", "content": system}]
+            for ident, command, output in (
+                ("list", _HERMES_PATH_PEEK, "\n".join((*temporary, "submission.csv")) + "\n" + added),
+                ("read", _HERMES_REQUEST_PEEK, f'    "source_dir": {json.dumps(observed_dir or source)},\n'),
+            ):
+                messages.extend((
+                    {"role": "assistant", "tool_calls": [{"id": ident, "function": {
+                        "name": "terminal", "arguments": json.dumps({"command": command}),
+                    }}]},
+                    {"role": "tool", "tool_call_id": ident, "content": json.dumps({"output": output, "exit_code": 0})},
+                ))
+            return _hermes_listing_request({"messages": messages}, 1, source)
+
+        archived = request("aaaaaaaa")
+        self.assertEqual(archived, request("bbbbbbbb", reorder=True))
+        self.assertNotEqual(archived, request("bbbbbbbb", added="submission-changed.csv\n"))
+        self.assertNotEqual(archived, request("bbbbbbbb", observed_dir="/other/source"))
+
     def test_only_unsubmitted_output_directory_timestamp_can_change(self):
         old = _jobbench_request(request("aaaaaaaa"))
         self.assertEqual(old, _jobbench_request(request("bbbbbbbb", time="19:02")))
@@ -137,3 +187,20 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Cannot repeat"):
             runner("chat", rebuilt, request_id=f"{invocation}-0002")
         self.assertEqual(len(paid), 1)
+
+        rejected = {"finish_reason": "tool_calls", "message": {
+            "tool_calls": [{"function": {"name": "build_csv_placeholder"}}],
+        }}
+        self.assertIsNone(rejected_hermes_tool((failure, original, rejected)))
+        self.assertIs(rejected_hermes_tool(
+            (failure, original, rejected), expected_name="build_csv_placeholder",
+        ), original)
+        role = "heldout-selected-rep2"
+        holdout = JobBenchToolContractTail(payload, requests, original, role=role)
+        invoke = holdout.bind(None, payload, provider)
+        self.assertEqual(invoke("chat", rebuilt, request_id=f"{role}-000001-0001"), {"id": "archived"})
+        with self.assertRaisesRegex(ValueError, "Unexpected first"):
+            invoke("chat", rebuilt, request_id=f"{role}-000001-0003")
+        self.assertFalse(holdout.dispatched)
+        self.assertEqual(invoke("chat", rebuilt, request_id=f"{role}-000001-0002"), {"id": "fresh"})
+        self.assertEqual(paid[-1][2], holdout.next_request)

@@ -211,6 +211,7 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
             expected, jobbench_tail = reconcile_jobbench_budget_audit(source)
             if index != expected:
                 raise ValueError('Unverified JobBench audit receipt')
+            discarded = expected.get('discarded')
         if index.get('reconciler') == 'native-final-control':
             from trustrsi.integrations.flashrsi.final_control import reconcile_final_control
 

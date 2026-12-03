@@ -41,7 +41,7 @@ def _chat_payload(body):
     return request
 
 
-def rejected_hermes_tool(receipt):
+def rejected_hermes_tool(receipt, *, expected_name="bash"):
     """Recognize a settled tool-name rejection without exposing its arguments."""
     if receipt is None:
         return None
@@ -49,8 +49,8 @@ def rejected_hermes_tool(receipt):
     available = {item["function"]["name"] for item in request.get("tools", ())}
     names = tuple(item["function"]["name"] for item in choice["message"].get("tool_calls") or ())
     if (error == "ValueError: Provider returned a tool outside the declared call contract"
-            and choice.get("finish_reason") == "tool_calls" and names == ("bash",)
-            and "terminal" in available and "bash" not in available):
+            and choice.get("finish_reason") == "tool_calls" and names == (expected_name,)
+            and "terminal" in available and expected_name not in available):
         return request
     return None
 
