@@ -48,6 +48,18 @@ def initial_codex_request_hash(request):
     return sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def pin_codex_date(bundle, date):
+    """Restore a witnessed date in a disposable Codex runtime copy."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise ValueError("Expected a native Codex date")
+    adapter = bundle / "flashrsi/agents/codex/_python.py"
+    code = adapter.read_text()
+    model = '            settings["model"] = config["llm"]["model_name"]'
+    if code.count(model) != 1:
+        raise ValueError("Codex temporary runtime date binding changed")
+    adapter.write_text(code.replace(model, model + f'\n            settings["_current_date"] = {date!r}', 1))
+
+
 class CodexResponseArchive:
     """Match every Responses request to the official ledger, in call order."""
 
@@ -158,12 +170,7 @@ class CodexResponseArchive:
 
     def pin_clock(self, bundle):
         """Restore the recorded date in this disposable runtime copy."""
-        adapter = bundle / "flashrsi/agents/codex/_python.py"
-        code = adapter.read_text()
-        model = '            settings["model"] = config["llm"]["model_name"]'
-        if code.count(model) != 1:
-            raise ValueError("Codex temporary runtime date binding changed")
-        adapter.write_text(code.replace(model, model + f'\n            settings["_current_date"] = {self.original_date!r}', 1))
+        pin_codex_date(bundle, self.original_date)
 
     def bind_transport(self, directory, send, *, source=None, resume_request=None, native_input_sizes=None,
                        runtime_invocation=None):

@@ -57,6 +57,23 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             signatures = {("opro", "codex", name) for name in ("one", "two", "three")}
             self.assertEqual(already_started(root, signatures), {("opro", "codex", "one"), ("opro", "codex", "two")})
 
+    def test_preflight_creates_ready_receipt_without_claiming_or_sending_a_job(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            root = workspace / "offline"
+            candidate = {**job("a", "one"), "python": "python", "config": "recipe.json", "image": "image"}
+            write_json(root / "batch.json", {"jobs": [candidate]})
+            runner = Runner(root, workspace, workspace / "old", Event(), "", {}, preflight_only=True)
+            with (patch("scripts.pjy_frozen_queue.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run,
+                  patch.object(Runner, "claim", side_effect=AssertionError("Offline preflight must not claim a job"))):
+                row = runner.dispatch(candidate)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][-1], "--check-only")
+            self.assertEqual(run.call_args.kwargs["env"], {})
+            self.assertEqual(row["preflight_exit"], 0)
+            self.assertFalse(row["executed"])
+            self.assertFalse(already_started(workspace, {("opro", "codex", "one")}))
+
     def test_parallel_dispatch_keeps_benchmarks_separate_and_continues_past_one_ambiguous_job(self):
         jobs = [job("a", "one"), job("b", "one"), job("c", "two"), job("d", "three")]
         block = Barrier(3, timeout=3)

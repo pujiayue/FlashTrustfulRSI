@@ -148,6 +148,7 @@ class Runner:
     key: str = field(repr=False)
     environment: dict
     reserved_receipts: tuple[Path, ...] = ()
+    preflight_only: bool = False
 
     def blocked(self):
         return self.stop.is_set() or (self.root / "STOP").exists()
@@ -182,7 +183,7 @@ class Runner:
             preflight = subprocess.run([*command, "--check-only"], env=self.environment,
                                        stdout=log, stderr=subprocess.STDOUT, check=False)
         row["preflight_exit"] = preflight.returncode
-        if preflight.returncode == 0 and self.claim(job, receipt, row):
+        if preflight.returncode == 0 and not self.preflight_only and self.claim(job, receipt, row):
             with (self.root / f"{name}.log").open("xb") as log:
                 live = subprocess.run(command, env={**self.environment, "DEEPSEEK_API_KEY": self.key},
                                       stdout=log, stderr=subprocess.STDOUT, check=False)
@@ -222,7 +223,9 @@ def schedule(runner, jobs, concurrency, limit):
                     backoff_until = time.monotonic() + 120
                 print(json.dumps({**row, "source": job["source_benchmark"]}), flush=True)
             counts = Counter("completed" if row.get("exit_code") == 0 else "needs_repair" if row["executed"]
-                             else "not_dispatched" for row in results)
+                             else "preflight_failed" if row.get("preflight_exit")
+                             else "preflight_ready" if row.get("preflight_exit") == 0 else "not_dispatched"
+                             for row in results)
             write_json(runner.root / "progress.json", {"scope": "development_only", "formal": False,
                        "concurrency": concurrency, "limit": limit, "processed": len(results), "counts": dict(counts),
                        "active": sorted(job["job_id"] for job in pending.values()), "queued": len(queue)})
@@ -238,7 +241,10 @@ def main():
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--verify-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--verify-only", action="store_true", help="Check frozen recipes and existing receipts")
+    modes.add_argument("--preflight-only", action="store_true",
+                       help="Check native dependencies and data without a credential or any model call")
     parser.add_argument("--key-file", type=Path, help="Private file containing the official DeepSeek API key")
     args = parser.parse_args()
     previous, root = args.previous.resolve(), args.root.resolve()
@@ -253,7 +259,7 @@ def main():
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
         return
-    if not (previous / "lane-terminal.json").is_file():
+    if not args.preflight_only and not (previous / "lane-terminal.json").is_file():
         if not (previous / "STOP").is_file():
             raise ValueError("Stop admissions in the predecessor while its active receipt settles")
         active = [read(path) for path in previous.glob("runs/*/manifest.json")
@@ -266,18 +272,21 @@ def main():
     limit = args.limit if args.limit is not None else len(jobs)
     if not 1 <= limit <= len(jobs):
         raise ValueError("The dispatch limit must fit the untouched frozen queue")
-    key = (args.key_file.read_text().strip() if args.key_file else os.environ.get("DEEPSEEK_API_KEY", ""))
-    if not key.startswith("sk-") or "\n" in key:
-        raise ValueError("Official DeepSeek credential is unavailable")
+    key = ""
+    if not args.preflight_only:
+        key = args.key_file.read_text().strip() if args.key_file else os.environ.get("DEEPSEEK_API_KEY", "")
+        if not key.startswith("sk-") or "\n" in key:
+            raise ValueError("Official DeepSeek credential is unavailable")
     root.mkdir(mode=0o700)
     for job, config in zip(jobs, configs, strict=True):
         write_json(job["config"], config)
     write_json(root / "batch.json", {"scope": "development_only", "formal": False, "jobs": jobs,
                "scheduler": {"parallel": args.parallel, "reserved_receipts": [str(path) for path in reserved],
                              "previous_batch_sha256": digest(previous / "batch.json"),
+                             "preflight_only": args.preflight_only,
                              "distinct_benchmarks": True, "written_at": now()}})
     env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}
-    runner = Runner(root, previous.parent, previous, Event(), key, env, reserved)
+    runner = Runner(root, previous.parent, previous, Event(), key, env, reserved, args.preflight_only)
     results = schedule(runner, jobs, args.parallel, limit)
     write_json(root / "batch-result.json", results)
     write_json(root / "lane-terminal.json", {"processed": len(results), "limit": limit, "ended_at": now(),

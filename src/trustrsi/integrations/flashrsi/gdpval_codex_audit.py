@@ -114,13 +114,15 @@ def reconcile_gdpval_codex_audit(run):
     expected = {f"{name}-initial", f"{name}-initial-rep2"}
     if continuation:
         expected.add(f"{name}-selected")
+        if skillopt:
+            expected.add(f"{name}-selected-rep2")
     if (
         (manifest["source"]["name"], manifest["algorithm"]["name"], manifest["harness"])
         not in {("evoagentbench-gdpval-subset", "opro", "codex"), ("evoagentbench-gdpval-subset", "skillopt", "codex")}
         or audit["benchmark"]["name"] != manifest["source"]["name"] or config["name"] != "gdpval-word-rubric"
         or manifest["model"] != "deepseek-flash" or manifest["scope"] != "development_only"
         or manifest["formal_data_used"] or manifest["runs_formal_eval"] or cap != 32768
-        or (skillopt and (continuation or not source_binding.get("gdpval_skillopt_codex_output_limit")))
+        or (skillopt and not continuation and not source_binding.get("gdpval_skillopt_codex_output_limit"))
         or (not skillopt and not continuation and not source_binding.get("after_undeclared_apply_patch"))
         or state["status"] != "failed" or {path.stem for path in trust.glob(f"{name}-*.json")} != expected
     ):
@@ -159,16 +161,45 @@ def reconcile_gdpval_codex_audit(run):
                     or ack["reused_model_reply"] != (i < len(prior.archive.entries))
                     or ack["expected_normalized_sha256"] != ack["observed_normalized_sha256"]):
                 raise ValueError("GDPVal restored tool observations changed")
-        role, length = f"{name}-selected-rep2", 4
-        paid = [row for row in settled(run, "responses", DeepSeekResponsesProvider.endpoint,
-                                       witnessed_rejection=f"{role}-000001-{length:04d}")
-                if row[0].startswith(replay.name + "-")]
+        frozen_tail = None
+        if skillopt:
+            from .gdpval_codex_frozen import reconcile_frozen_balance_tail
+
+            if _read(parent / "manifest.json")["algorithm"]["name"] != "skillopt":
+                raise ValueError("GDPVal frozen continuation changed its native algorithm")
+            frozen_tail, actor = reconcile_frozen_balance_tail(
+                run, f"{name}-frozen", snapshots["initial"]["id"], env.submission_prompt(task),
+            )
+        else:
+            role, length = f"{name}-selected-rep2", 4
+            actor = tuple(settled(run, "responses", DeepSeekResponsesProvider.endpoint,
+                                  witnessed_rejection=f"{role}-000001-{length:04d}"))
+        paid = [row for row in actor if row[0].startswith(replay.name + "-")]
         if len(paid) != 1 or paid[0][0] != prior.proof["first_missing_call"] or paid[0][1]["tool_choice"] != "none":
             raise ValueError("GDPVal first selected score lacks the official text-only answer")
         entries.append(verified_word_execution(
             run, prior_placement, "selected", 1, snapshots["selected"]["id"], task=task, environment=env,
             judges=judges, actor_count=len(prior.archive.entries),
         ))
+        if frozen_tail:
+            role = f"{name}-selected-rep2"
+            turns = [row[0] for row in actor if row[0].startswith(f"{role}-000001-")]
+            if turns != [f"{role}-000001-{i:04d}" for i in range(1, len(turns) + 1)]:
+                raise ValueError("The second selected Word score lost its native receipts")
+            entries.append(verified_word_execution(
+                run, role, "selected", 2, snapshots["selected"]["id"], task=task, environment=env,
+                judges=judges, actor_count=len(turns),
+            ))
+            if judges:
+                raise ValueError("Unexpected extra judge call before the frozen answer")
+            return {
+                "schema": "trustrsi.reconciled-executions.v1", "reconciler": "gdpval-codex-tool-stop",
+                "source": str(run), "manifest_sha256": digest(run / "manifest.json"), "model_calls": 0,
+                "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
+                "discarded": {"provider": "provider-responses", "call_id": frozen_tail.proof["first_missing_call"],
+                              "state": "http_error"},
+                "verified_timeout": None,
+            }, frozen_tail
         timeout = None
     else:
         entries = []
