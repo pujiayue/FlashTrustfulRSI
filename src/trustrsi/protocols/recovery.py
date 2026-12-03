@@ -4,7 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
-from trustrsi.evidence.audit import load_audit_context, load_reconciled_manifests, verified_executions
+from trustrsi.evidence.audit import independent_first_round, load_audit_context, load_reconciled_manifests, verified_executions
 from trustrsi.core.types import AuditSchedule
 from .frozen import execution_plan
 from trustrsi.evidence.provenance import digest
@@ -397,12 +397,16 @@ def inspect_sealed_run(binding, spec, *, ancestors=frozenset()):
                 raise ValueError('Partial audit unit needs explicit receipt reconciliation: '+name)
             continue
 
-        _, _, verified, unfinished = verified_executions(
-            trust, name, create_benchmark(audit['benchmark']), manifest=restored_manifest
-        )
+        benchmark = create_benchmark(audit['benchmark'])
+        if extended_repeats:
+            first_round = independent_first_round(source, manifest, binding, name, benchmark, verify_parent=False)
+            verified = first_round.executions
+            unfinished = set()
+        else:
+            _, _, verified, unfinished = verified_executions(trust, name, benchmark, manifest=restored_manifest)
         observed = {(e.role, e.repetition) for e in verified} | unfinished
         if extended_repeats:
-            if unfinished or observed != existing_roles or any(e.reused for e in verified):
+            if observed != existing_roles:
                 raise ValueError('The original independent audit must be complete before extending')
         elif restored_manifest is not None:
             if unfinished or not observed <= expected:

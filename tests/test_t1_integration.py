@@ -261,6 +261,15 @@ class NativeT1IntegrationTests(unittest.IsolatedAsyncioTestCase):
             inspect_sealed_run(binding, spec)
             with self.assertRaisesRegex(ValueError, 'append one independent repeat'):
                 inspect_sealed_run(binding, {**spec, 'audit_schedule': {'repeats': 3, 'frozen_repeats': 1}})
+            executions = trust / f'{self.audits[0].name}-executions.json'
+            sealed = executions.read_bytes()
+            altered = json.loads(sealed)
+            altered['executions'][0]['reused'] = True
+            altered['witnessed_recovered_executions'] = [altered['executions'][0]['evidence']]
+            executions.write_text(json.dumps(altered))
+            with self.assertRaisesRegex(ValueError, 'independent first-round'):
+                inspect_sealed_run(binding, spec)
+            executions.write_bytes(sealed)
         ancestor = self.root / 'pre-audit-source'
         copytree(source, ancestor)
         (ancestor / 'status.json').write_text('{"status":"failed"}')

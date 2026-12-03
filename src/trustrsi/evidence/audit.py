@@ -81,7 +81,9 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
             raise ValueError("Recovery source manifest changed")
         source_plan = json.loads((source / "manifest.json").read_bytes())
         if recovery_binding.get("extend_audit_repeats") is True:
-            original = _independent_extension_receipts(source, source_plan, recovery_binding, audit, benchmark)
+            previous = independent_first_round(source, source_plan, recovery_binding, audit, benchmark)
+            original = {run['evidence']: {key: run[key] for key in ('role', 'repetition', 'snapshot_id', 'sha256')}
+                        for run in previous.provenance['executions']}
         else:
             recovered = load_reconciled_manifests(recovery_binding, source, [a["name"] for a in source_plan["audits"]])
             original = {r["evidence"]: r for r in recovered.get(audit, {}).get("executions", ())}
@@ -105,7 +107,8 @@ def load_audit_context(directory, audit, benchmark, *, recovery_binding=None):
                         controls, tuple(executions), manifest)
 
 
-def _independent_extension_receipts(source, plan, binding, audit, benchmark):
+def independent_first_round(source, plan, binding, audit, benchmark, *, verify_parent=True):
+    """Recover first-round attempts only when their individual independence is witnessed."""
     trust = source / 'trust'
     if (
         plan.get('scope') != 'development_only' or plan.get('model') != 'deepseek-flash'
@@ -116,15 +119,18 @@ def _independent_extension_receipts(source, plan, binding, audit, benchmark):
         or any(digest(trust / f'{name}.json') != binding[f'{name}_sha256'] for name in ('selection', 'events'))
     ):
         raise ValueError('Extended repetitions require the sealed completed development run')
-    manifest, _, executions, unfinished = verified_executions(trust, audit, benchmark)
-    if (unfinished or not manifest.get('source_split_checked')
-            or any(run.reused or run.repetition != 1 for run in executions)):
-        raise ValueError('Extended repetitions require independent first-round native grades')
-    if previous := plan.get('resume_from'):
+    previous = plan.get('resume_from')
+    if previous and verify_parent:
         from trustrsi.protocols.recovery import inspect_sealed_run
 
         inspect_sealed_run(previous, plan, ancestors=frozenset({source}))
-    return {row['evidence']: row for row in manifest['executions']}
+    context = load_audit_context(trust, audit, benchmark, recovery_binding=previous)
+    witnessed = frozenset(context.provenance.get('witnessed_recovered_executions', ()))
+    if (not context.provenance.get('source_split_checked')
+            or any(run.repetition != 1 or (run.reused and run.evidence not in witnessed)
+                   for run in context.executions)):
+        raise ValueError('Extended repetitions require independent first-round native grades')
+    return context
 
 
 def load_reconciled_manifests(binding, source, audits, *, ancestors=frozenset()):
