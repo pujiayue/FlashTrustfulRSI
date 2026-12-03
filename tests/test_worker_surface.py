@@ -15,6 +15,26 @@ from trustrsi.integrations.flashrsi.workers import (
 
 
 class WorkerSurfaceTests(unittest.TestCase):
+    def test_banking_analysis_revision_requires_one_grounded_incomplete_finding(self):
+        from trustrsi.integrations.flashrsi.tau_bank_source import _PrefacedBankingFinding
+
+        prompt = ('[ModularRSI: analyze]\nEditable module files: ["guide.py"]\n'
+                  'Contrastive task evidence: [{"task_id":"dev-1"}]\nSchema: native')
+        reason = "finding must cite an editable file and supplied tasks"
+        finding = {"target": "guide.py", "task_ids": ["dev-1"], "rationale": "Observed missed step"}
+        original = "One candidate finding follows.\n" + json.dumps([finding])
+        feedback, witness = _PrefacedBankingFinding.revision(original, prompt, reason)
+        self.assertIn("change field", feedback)
+        self.assertEqual(witness, {"missing_field": "change"})
+        for bad in (
+            original + "\n[]",
+            original.replace("dev-1", "out-of-split"),
+            original.replace("guide.py", "outside.py"),
+            "Finding.\n" + json.dumps([{**finding, "change": "Already complete"}]),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _PrefacedBankingFinding.revision(bad, prompt, reason)
+
     def test_missing_list_opening_preserves_one_sealed_finding(self):
         from trustrsi.evidence.worker_reply import _missing_list_opening
 

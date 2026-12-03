@@ -1,6 +1,6 @@
 """Resume native Banking evolution from fully witnessed source episodes."""
 
-from collections import deque
+from collections import Counter, deque
 from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
@@ -10,7 +10,8 @@ import re
 import sqlite3
 
 from trustrsi.deepseek_debug import ledger_status
-from trustrsi.evidence.invocation_prefix import settled_spend
+from trustrsi.evidence.final_answer import ModularFindingFinalAnswer
+from trustrsi.evidence.invocation_prefix import InvocationPrefix, settled_spend
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, text_worker_transport, verified_http_interruption
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
@@ -292,9 +293,10 @@ class BankingSourcePrefix:
     def _recover_episodes(self, old, receipt_paths, rejected, failure, *, all_completed):
         source = self.source
         def provider_rows(role):
-            witness = {"witnessed_rejection": rejected["call_id"], "rejected_state": rejected["state"]}
+            witness = ({"witnessed_rejection": rejected["call_id"], "rejected_state": rejected["state"]}
+                       if rejected and role == rejected["role"] else {})
             endpoint = self.target_route[1] if role == self.target_route[0] else _CHAT
-            return tuple(settled(source, role, endpoint, **(witness if role == rejected["role"] else {})))
+            return tuple(settled(source, role, endpoint, **witness))
 
         requests = provider_rows("chat")
         self.worker_rows = {
@@ -305,9 +307,13 @@ class BankingSourcePrefix:
         self.worker_calls = frozenset(self.worker_rows)
         target_requests = requests if self.target_route[0] == "chat" else provider_rows(self.target_route[0])
         target = {call for call, *_ in target_requests if call.startswith("source-")}
+        agent_workers = {call for call, *_ in requests if call.startswith("worker-")}
         _require(
             len(requests) + (len(target_requests) if self.target_route[0] != "chat" else 0)
-            == len(target) + len(self.worker_rows),
+            == len(target) + len(self.worker_rows) + len(agent_workers)
+            and (not agent_workers or (
+                failure is None and old["worker"]["type"] == "miniagent" and not self.worker_rows
+            )),
             "Unexpected Banking role requests",
         )
         roles = {role: provider_rows(role) for role in ("simulator", "judge")}
@@ -336,10 +342,11 @@ class BankingSourcePrefix:
                      "Banking continuation rewrote previously verified worker replies")
             workers = workers[n:]
         _require(
-            len(workers) == len(self.worker_rows),
+            len(workers) == (len({name.rsplit("-", 1)[0] for name in agent_workers})
+                             if agent_workers else len(self.worker_rows)),
             "Some native Banking worker replies are missing",
         )
-        for (request, response), raw in zip(self.worker_rows.values(), workers, strict=True):
+        for (request, response), raw in zip(self.worker_rows.values(), workers, strict=not agent_workers):
             _require(
                 request["messages"][-1]["content"] == raw["prompt"]
                 and response["choices"][0]["message"]["content"]
@@ -357,10 +364,12 @@ class BankingSourcePrefix:
         }
         proof = []
         turn_number = 0
-        all_episodes = [_read(path) for path in all_completed] + [failure]
+        all_episodes = [_read(path) for path in all_completed]
+        if failure is not None:
+            all_episodes.append(failure)
         inherited_simulator = ()
         inherited_target = ()
-        if self.prior and old["algorithm"]["name"] == "gepa":
+        if self.prior and (old["algorithm"]["name"] == "gepa" or failure is None):
             # The first episode in the continuation used simulator replies from its earlier run.
             before, current = self.prior.tail.receipt, all_episodes[0]
             inherited_simulator = tuple(self.prior.tail.simulator_rows)
@@ -368,7 +377,8 @@ class BankingSourcePrefix:
             _require(
                 inherited_simulator and all(before[key] == current[key] for key in
                                             ("task_id", "task_checksum", "scenario_sha256", "snapshot_id"))
-                and len(inherited_simulator) == current["role_calls"]["simulator"],
+                and len(inherited_simulator) <= current["role_calls"]["simulator"]
+                and (failure is None or len(inherited_simulator) == current["role_calls"]["simulator"]),
                 "The resumed Banking episode differs from its inherited simulator receipts",
             )
         for role, records in roles.items():
@@ -458,7 +468,7 @@ class BankingSourcePrefix:
                 proof[-1]["inherited_target_requests"] = self.prior.tail.proof["target"]
                 proof[-1]["native_target_turns"] = len(turns) - len(prior_turns)
         _require(
-            all(int(call.split("-")[1]) > turn_number for call in target),
+            (not target if failure is None else all(int(call.split("-")[1]) > turn_number for call in target)),
             "Unmatched successful request inside a retained Banking episode",
         )
         return proof
@@ -516,3 +526,82 @@ class BankingSourcePrefix:
         if self.prior:
             return [*self.prior._source_lineage(), current]
         return [current]
+
+
+class _PrefacedBankingFinding(ModularFindingFinalAnswer):
+    @staticmethod
+    def revision(answer, prompt, reason):
+        from .workers import unique_json_suffix
+
+        suffix = unique_json_suffix(answer, list)
+        _require(suffix != answer, "Expected one prefaced Banking finding")
+        return ModularFindingFinalAnswer.revision(suffix, prompt, reason)
+
+
+class _BankingContrastArchive(BankingSourcePrefix):
+    """Verify complete scored contrasts and preserve the previous simulator lineage."""
+
+    def __init__(self, source, old, image, upstream):
+        self.source = source
+        self.verified_parent = parent = old["invocation_prefix"]
+        _require(parent.get("banking_first_balance_tail") is True,
+                 "Expected Banking contrasts with their witnessed first episode continuation")
+        original = _read(Path(parent["directory"]) / "manifest.json")
+        fields = ("algorithm", "harness", "worker", "target", "source", "audits", "data_sha256",
+                  "environments", "budget", "audit_schedule", "evaluators")
+        _require(all(original.get(key) == old.get(key) for key in fields),
+                 "The Banking continuation changed the original development configuration")
+        self.prior = BankingSourcePrefix(parent, original, image, upstream, ancestors={source})
+        self.target_route = ("chat", _CHAT)
+        self.episodes, self.used = deque(), []
+        self.unindexed = self.tail = None
+        receipts = sorted((source / "environment-tau3-banking").glob("*.json"))
+        _require([p.name for p in receipts] == [f"{i:06d}.json" for i in range(1, 5)],
+                 "Expected the four sealed Banking contrasts")
+        self.proof = self._recover_episodes(old, receipts, None, None, all_completed=receipts)
+        self.auxiliary = tuple(row for role in ("simulator", "judge") for row in settled(source, role, _CHAT))
+        self.counts = Counter(name.rsplit("-", 1)[0] for name, *_ in settled(source, "chat", _CHAT)
+                              if name.startswith("source-"))
+
+    def confirm_paid_invocation(self, folder, process, count):
+        _require(count == self.counts.pop(folder.name, None) == process["inference_calls"] > 0
+                 and process["returncode"] == 0 and not process.get("wire_errors"),
+                 "Sealed Banking source invocation has unmatched provider calls")
+
+
+class BankingAnalysisContinuation(InvocationPrefix):
+    """Reuse the scored contrasts and ask only for the rejected analysis field."""
+
+    def __init__(self, binding, recipe, image, upstream):
+        source = Path(binding["directory"]).resolve()
+        old = _read(source / "manifest.json")
+        _require(set(binding) == {"directory", "manifest_sha256", "banking_analysis_continuation"}
+                 and digest(source / "manifest.json") == binding["manifest_sha256"]
+                 and old["scope"] == "development_only" and old["formal_data_used"] is False
+                 and (old["source"]["name"], old["algorithm"]["name"], old["harness"], old["worker"]["type"])
+                 == ("tau3_banking", "modular_rsi", "hermes", "miniagent"),
+                 "Expected the original development Banking ModularRSI analysis")
+        name = "worker-000003"
+        revision = _PrefacedBankingFinding(source, name, _read(source / "status.json")["error"])
+        self.archive = _BankingContrastArchive(source, old, image, upstream)
+        super().__init__(binding, recipe, image, upstream, archived_source=self.archive,
+                         terminal_worker=(name, revision))
+        _require(not self.archive.counts and self.original_names == {"worker-000001", "worker-000002", name},
+                 "Some recorded Banking source or worker commands were not accounted")
+        self.usage = {key: value + self.archive.prior.usage[key] for key, value in self.usage.items()}
+        self.spent += self.archive.prior.spent
+        self.legacy_modular_contract = False
+
+    def bind(self, runtime):
+        return self.archive.bind(runtime)
+
+    def worker_transport(self, provider):
+        return provider
+
+    def verify_history(self, directory):
+        _require(not self.archive.episodes, "Not all sealed Banking contrasts were used")
+        super().verify_history(directory)
+        write_json(directory / "continued-banking-analysis.json", {
+            "original_source": str(self.archive.prior.source),
+            "source": str(self.source), "episodes": self.archive.proof, "model_calls_in_replay": 0,
+        })

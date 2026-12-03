@@ -50,7 +50,7 @@ class InvocationPrefix:
             or old["image"] != image
             or bool(old.get("environments")) != (archived_source is not None)
             or old.get("resume_from")
-            or old.get("invocation_prefix")
+            or old.get("invocation_prefix") != getattr(archived_source, "verified_parent", None)
             or (self.source / "trust/selection.json").exists()
         ):
             raise ValueError(
