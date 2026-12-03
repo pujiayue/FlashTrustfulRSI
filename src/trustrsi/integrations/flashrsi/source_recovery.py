@@ -248,6 +248,10 @@ async def prepare_environment_prefix(binding, recipe, image, upstream):
         prefix = WebResearchSourcePrefix(binding, recipe, image, upstream)
         await prefix.recover()
         return prefix
+    if binding.get("widesearch_claude_source_prefix") is True:
+        from .web_claude_source import WebClaudeSourcePrefix
+
+        return await WebClaudeSourcePrefix().prepare(binding, recipe, image, upstream)
     if binding.get("reasoning_gepa_miniagent_prefix") is True:
         from .reasoning_miniagent import ReasoningGepaMiniAgentPrefix
 

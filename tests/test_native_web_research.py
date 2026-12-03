@@ -1,3 +1,4 @@
+from collections import deque
 import json
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ from trustrsi.integrations.flashrsi.deepsearch_audit import _sealed_operations
 from trustrsi.integrations.flashrsi.runtime import target_config
 from trustrsi.integrations.flashrsi.runtime.public_search import PublicSearchTools
 from trustrsi.integrations.flashrsi.web_codex_search_replay import _tool_name
+from trustrsi.integrations.flashrsi.web_claude_source import WebClaudeSourcePrefix
 from trustrsi.integrations.flashrsi.web_research import WebResearchEnvironment
 from trustrsi.integrations.flashrsi.web_research_codex_source import _public_operations
 from trustrsi.integrations.flashrsi.web_research_completion import _openclaw_public_operations
@@ -20,6 +22,34 @@ from trustrsi.integrations.flashrsi.widesearch_receipts import _codex_audit_pref
 
 
 class WebResearchReceiptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_claude_source_consumes_cached_grades_before_restarting_native_calls(self):
+        prefix = WebClaudeSourcePrefix()
+        prefix.episodes = deque([("original", "earlier", "sealed grade")])
+        events = []
+
+        async def live(_agent, task):
+            events.append(("live", task))
+            return "new grade"
+
+        def bind_resume(runtime):
+            async def resume(agent, task):
+                events.append(("replayed tools", task))
+                prefix.tail.resumed = True
+                return await runtime(agent, task)
+            return resume
+
+        prefix.tail = SimpleNamespace(resumed=False, bind_environment=bind_resume)
+        run = prefix.bind(live)
+        agent = SimpleNamespace(snapshot=SimpleNamespace(id="original"))
+        with self.assertRaisesRegex(ValueError, "order or snapshot changed"):
+            await prefix.bind(live)(agent, "wrong task")
+        prefix.episodes.append(("original", "earlier", "sealed grade"))
+        self.assertEqual(await run(agent, "earlier"), "sealed grade")
+        self.assertEqual(events, [])
+        self.assertEqual(await run(agent, "interrupted"), "new grade")
+        self.assertEqual(await run(agent, "remaining"), "new grade")
+        self.assertEqual(events, [("replayed tools", "interrupted"), ("live", "interrupted"), ("live", "remaining")])
+
     def test_widesearch_codex_replay_requires_a_witness_for_rejected_json(self):
         lookup = "python /workspace/environment/tool.py public_search '{\"query\":\"museum\"}'"
         failed = lookup + "}"
