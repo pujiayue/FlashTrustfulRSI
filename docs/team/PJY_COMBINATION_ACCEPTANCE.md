@@ -4,7 +4,7 @@
 
 开发验收累计 **2,497/3,367** 个去重组合。v1898 完整工作簿记录 2,496 个通过组合、16,278 条逐题记录和 27,416 行通过的组件检查，比 v1886 增加 35 行。完整版在 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v1898/workbook/`，v1904 新增 GDPval 子集 × EvoPrompt × Claude Code 的真实轨迹位于同级 `report-pjy-progress-v1904/public/`。
 
-τ³ Banking × ModularRSI × OpenClaw 的原运行已完成两组对照，审查器在唯一合法 JSON 前多输出了说明。恢复时复用原生评分与已结算回执，使用既有的末尾 JSON 校验，保留审查的 `accept` 和 `reason`。147 上零调用验证抵达 `tau2-1-simulator-1`，66 条历史回执得到核对。在线续跑已按资源条件排队，尚未计为通过。AIME × ModularRSI × Codex 也已验证 491 条归档请求并排入恢复队列。
+τ³ Banking × ModularRSI 在 OpenClaw 和 OpenCode 上均已完成两组原始对照，审查器在唯一合法 JSON 前多输出了说明。恢复时复用原生评分与已结算回执，使用既有的末尾 JSON 校验，保留审查的 `accept` 和 `reason`。两组在 147 上均以零模型调用抵达下一条缺失请求，分别核对了 66 和 74 条历史回执。在线续跑尚未计为通过。AIME × ModularRSI × Codex 也已验证 491 条归档请求并排入恢复队列。
 
 ## v1886 并行验收进展
 

@@ -585,10 +585,10 @@ class BankingReviewContinuation(InvocationPrefix):
         _require(set(binding) == {"directory", "manifest_sha256", "banking_review_continuation", "worker_reply_repair"}
                  and digest(source / "manifest.json") == binding["manifest_sha256"]
                  and old["scope"] == "development_only" and old["formal_data_used"] is False
-                 and (old["source"]["name"], old["algorithm"]["name"], old["harness"], old["worker"]["type"])
-                 == ("tau3_banking", "modular_rsi", "openclaw", "miniagent")
+                 and (old["source"]["name"], old["algorithm"]["name"], old["worker"]["type"])
+                 == ("tau3_banking", "modular_rsi", "miniagent") and old["harness"] in {"openclaw", "opencode"}
                  and not old.get("invocation_prefix") and binding["worker_reply_repair"] == review,
-                 "Expected the sealed OpenClaw Banking review interruption")
+                 "Expected a sealed Banking review interruption on OpenClaw or OpenCode")
         self.archive = _CompletedBankingContrasts(source, old, contrast_count=2)
         self.archive.worker_reply_rule = review["rule"]
         super().__init__(binding, recipe, image, upstream, archived_source=self.archive)
