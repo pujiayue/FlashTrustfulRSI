@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from trustrsi.deepseek_debug import ledger_status
 from trustrsi.evidence.invocation_prefix import signature
-from trustrsi.evidence.first_source_call import hermes_request
+from trustrsi.evidence.first_source_call import _pin_hermes_start, hermes_request
 from trustrsi.evidence.provenance import digest
 from trustrsi.evidence.provider_receipts import settled, verified_invalid_chat_reply
 from trustrsi.integrations.flashrsi import create_benchmark, native_adapter
@@ -319,6 +319,16 @@ class JobBenchToolContractTail(JobBenchAuditTail):
     def __init__(self, inputs, requests, rejected_request):
         super().__init__("source", inputs, requests)
         self.rejected_request = rejected_request
+
+    def same_request(self, actual, expected, payload):
+        return super().same_request(_pin_hermes_start(actual, expected), expected, payload)
+
+    def bind(self, directory, payload, invoke):
+        def with_archived_start(protocol, body, request_id=None):
+            _require(protocol == "chat", "Expected the original Hermes chat transport")
+            return invoke(protocol, _pin_hermes_start(body, self.rejected_request), request_id=request_id)
+
+        return super().bind(directory, payload, with_archived_start)
 
     def prepare_boundary(self, protocol, body, payload):
         _require(protocol == "chat" and self.same_request(

@@ -92,12 +92,13 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
     def test_hermes_retries_only_the_same_rejected_tool_boundary(self):
         invocation = "source-000001"
 
-        def body(checkout, task):
+        def body(checkout, task, *, start="Wednesday, December 02, 2026"):
             messages = [
                 {"role": "system", "content": "\n".join((
                     f"Active Hermes profile: default. Other profiles (if any) live under /tmp/checkout-{checkout}/profiles/<name>/",
                     f"Current working directory: /tmp/flashrsi-hermes-{checkout}/work",
                     f"Scratch directory: /tmp/flashrsi-hermes-shell-{checkout}/scratch",
+                    f"Conversation started: {start} (UTC, UTC+00:00)",
                 ))},
                 {"role": "user", "content": task},
             ]
@@ -122,14 +123,15 @@ class JobBenchTargetRecoveryTests(unittest.TestCase):
             return {"id": "fresh"}
 
         runner = tail.bind(None, {**payload, "config": {"source_dir": "/next"}}, provider)
-        rebuilt = body("bbbbbbbb", "Prepare a memo.")
+        rebuilt = body("bbbbbbbb", "Prepare a memo.", start="Thursday, December 03, 2026")
         self.assertEqual(runner("chat", rebuilt, request_id=f"{invocation}-0001"), {"id": "archived"})
         with self.assertRaisesRegex(ValueError, "differs at the rejected tool boundary"):
             runner("chat", body("bbbbbbbb", "A different assignment."), request_id=f"{invocation}-0002")
         self.assertEqual(paid, [])
         self.assertFalse(tail.dispatched)
         self.assertEqual(runner("chat", rebuilt, request_id=f"{invocation}-0002"), {"id": "fresh"})
-        self.assertEqual(paid[0][1]["messages"][:-1], rebuilt["messages"])
+        self.assertIn("Wednesday, December 02, 2026", paid[0][1]["messages"][0]["content"])
+        self.assertEqual(paid[0][1]["messages"][1:-1], rebuilt["messages"][1:])
         self.assertIn("declared tools", paid[0][1]["messages"][-1]["content"])
         self.assertEqual(paid[0][1]["tools"], rebuilt["tools"])
         with self.assertRaisesRegex(ValueError, "Cannot repeat"):
