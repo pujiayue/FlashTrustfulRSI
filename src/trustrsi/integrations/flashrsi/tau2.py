@@ -234,6 +234,7 @@ class TauRetailEnvironment(TauTextEnvironment):
 
 class TauBankingEnvironment(TauTextEnvironment):
     benchmark_name = 'tau3_banking'
+    benchmark = benchmark_name
     environment_name = 'tau3-banking'
     row = staticmethod(_banking_row)
     turn_type = TauBankingTurn
@@ -248,6 +249,19 @@ class TauBankingEnvironment(TauTextEnvironment):
 
     def accepts(self, task):
         return bool(task.metadata.get('variant'))
+
+    @classmethod
+    def verify_submission(cls, record, execution, _run, _config):
+        """Require the independent verdict while retaining the native episode score."""
+        verdict = next((message for message in reversed(record.get('messages', ()))
+                        if message.get('type') == 'Tau2Simulator'), None)
+        if verdict is None or type(verdict.get('needs_judge')) is not bool:
+            raise ValueError('Missing native Banking simulator verdict')
+        if verdict['needs_judge'] and verdict.get('judge_status') != 'evaluated':
+            raise ValueError(
+                f"Banking judge did not score {execution['role']}.{execution['repetition']} "
+                f"task {record['task']['task_id']} ({verdict.get('termination_reason', 'unknown termination')})"
+            )
 
     def prepare(self, tasks):
         variants = {task.metadata['variant'] for task in tasks}

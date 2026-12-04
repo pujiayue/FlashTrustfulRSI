@@ -194,6 +194,58 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue(result['online_verified'])
             self.assertEqual(result['infrastructure_issues'][0]['issues'][0]['code'],'native_shell_dependency_missing')
 
+    def test_banking_preserves_native_zero_without_certifying_a_skipped_judge(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from trustrsi.experiments.reports.coverage import collect_batch, file_receipt
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = root / 'runs' / 'banking'
+            trust = run / 'trust'
+            trust.mkdir(parents=True)
+
+            def write(path, data):
+                path.write_text(json.dumps(data))
+
+            write(root / 'batch.json', {'jobs': [
+                {'job_id': 'banking', 'algorithm': 'ace', 'harness': 'pi',
+                 'source_benchmark': 'tau3_banking'},
+            ]})
+            write(run / 'status.json', {'status': 'completed'})
+            write(run / 'manifest.json', {
+                'audits': [{'name': 'heldout', 'benchmark': {'name': 'tau3_banking'}}],
+                'environments': [{'name': 'tau3-banking-native-runtime'}],
+            })
+            write(run / 'result.json', {
+                'runs_formal_eval': False, 'result': {'audits': {'heldout': {}}, 'snapshots': {}},
+                'ledgers': {'chat': {'endpoint': 'https://api.deepseek.com/chat/completions',
+                                     'model': 'deepseek-flash', 'calls': [{'state': 'success'}]}},
+            })
+            trajectory = trust / 'heldout.json'
+            for judge_status, termination, state in (
+                ('skipped_native_termination', 'TerminationReason.MAX_STEPS', 'incomplete'),
+                ('evaluated', 'TerminationReason.AGENT_STOP', 'completed'),
+            ):
+                with self.subTest(judge_status=judge_status):
+                    write(trajectory, [{
+                        'task': {'task_id': 'one'}, 'metrics': {'reward': 0}, 'status': 'success',
+                        'messages': [{'type': 'Tau2Simulator', 'needs_judge': True,
+                                      'judge_status': judge_status, 'termination_reason': termination}],
+                    }])
+                    write(trust / 'heldout-executions.json', {'executions': [
+                        {'evidence': trajectory.name, 'sha256': file_receipt(trajectory)['sha256'],
+                         'role': 'frozen', 'repetition': 1},
+                    ]})
+                    row, = collect_batch(root)
+                    self.assertEqual(row['pipeline_status'], state)
+                    self.assertEqual(row['task_outcomes']['heldout'][0]['metrics']['reward'], 0)
+                    self.assertTrue(row['online_verified'])
+                    if state == 'incomplete':
+                        self.assertIn('frozen.1 task one', row['submission_errors'][0]['reason'])
+
     def test_transfer_is_not_source_or_all_component_coverage(self):
         inventory={'algorithms':{'opro':None},'benchmarks':{'hotpotqa':None,'musique':None},'harnesses':{'miniagent':None,'codex':None}}
         attempt={'algorithm':'opro','harness':'miniagent','source_benchmark':'hotpotqa','audit_benchmarks':['musique'],

@@ -1,5 +1,15 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2278 额度恢复后复核 16 份真实终态
+
+12 月 4 日 10:13（北京时间），147 确认 DeepSeek 官方额度恢复。10:37 封存前 16 份终态，去重后新增 **11 组**完整开发验收，其中 4 组为 FlashRSI 原生基准。累计 **2,529 组**，另有 **339 组待修、416 组待首验、83 组不适用**。所有结果来自冻结开发题。原生任务失败和零分继续保留。
+
+这批有 4 个 τ³ Banking 组合返回原生分数，其中部分场景到达原版步数上限，依原版规则记 0，独立裁判没有运行。Banking 适配器在验收阶段检查封存的裁判回执，缺裁判的组合保持待修。DeepSWE 的 ACE × Pi 在匹配旧工具轨迹时失败，本次没有发出新的官方请求。
+
+可在 147 的 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/report-pjy-progress-v2278/` 查看 `terminal-jobs.json`、`coverage.json` 和 `scores.csv`。逐题轨迹路径及 SHA-256 位于终态清单的 `rows[].evidence`。两版 FlashRSI 的离线测试各通过 614 项，12 项按环境跳过。
+
+另有 7 份断点配方通过零调用预检。后继批次等待前一轮终态后再查重领取，保持最多并行 4 个不同基准。开发队列仅使用 DeepSeek 官方 `deepseek-flash`，五篇门控只算指标。尚未启动正式实验。
+
 ## v2268 Harvey LAB 离线依赖已就绪
 
 147 在项目私有目录安装了官方 `lab-core 1.2.0`、`anthropic 0.88.0` 和 Pandoc 3.8.3。两版 FlashRSI 均通过官方评分包完整性检查、三道公开开发题的加载和留出隔离，以及原版的 14 份 DOCX 解析。三道题使用项目开发分组，角色各为一道训练题、验证题和独立留出题。19 个源文件逐一核对了固定提交的 Git 对象校验值。 [Harvey LAB v1.2.0](https://github.com/harveyai/harvey-labs/releases/tag/v1.2.0) · [Pandoc 3.8.3](https://github.com/jgm/pandoc/releases/tag/3.8.3)
