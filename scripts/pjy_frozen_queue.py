@@ -85,7 +85,7 @@ def already_started(workspace, candidates, *, ignored=None):
     return claimed
 
 
-def prepare(previous, root, allowed, output_caps=None, benchmark_pythons=None):
+def prepare(previous, root, allowed, output_caps=None, benchmark_pythons=None, retry_missing_httpx=()):
     source = previous / "batch.json"
     details = read(source)
     if details["scope"] != "development_only" or details["formal"] is not False:
@@ -93,13 +93,41 @@ def prepare(previous, root, allowed, output_caps=None, benchmark_pythons=None):
     priorities = {benchmark: rank for rank, benchmark in enumerate(allowed)}
     selected = sorted((job for job in details["jobs"] if job["source_benchmark"] in priorities),
                       key=lambda job: priorities[job["source_benchmark"]])
+    retry_ids = set(retry_missing_httpx)
+    if len(retry_ids) != len(retry_missing_httpx) or retry_ids - {job["job_id"] for job in selected}:
+        raise ValueError("Missing-httpx retries must name distinct jobs in the predecessor")
     candidates = {identity(job) for job in selected}
     if len(candidates) != len(selected):
         raise ValueError("A source combination occurs more than once in the frozen batch")
     attempt = root.name.rsplit("-", 1)[-1]
     if not re.fullmatch(r"v[0-9]+", attempt):
         raise ValueError("Use a new versioned directory for the frozen queue")
-    claimed = already_started(previous.parent, candidates)
+    retry_history = {}
+    for job in selected:
+        if job["job_id"] in retry_ids:
+            source = previous / "runs" / job["job_id"]
+            status = source / "status.json"
+            receipt = previous / f'{job["job_id"]}.receipt.json'
+            replacement = (benchmark_pythons or {}).get(job["source_benchmark"])
+            original = read(source / "manifest.json") if status.is_file() else {}
+            ledgers = official_provider_counts(source) if status.is_file() else []
+            if (not replacement or replacement == job["python"] or not status.is_file()
+                    or not receipt_finished(receipt)
+                    or read(status) != {"status": "failed", "error_type": "ModuleNotFoundError",
+                                        "error": "No module named 'httpx'"}
+                    or original.get("image") != job["image"] or original.get("model") != "deepseek-flash"
+                    or original.get("source", {}).get("name") != job["source_benchmark"]
+                    or original.get("algorithm", {}).get("name") != job["algorithm"]
+                    or original.get("harness") != job["harness"]
+                    or len(ledgers) != 1 or ledgers[0]["counts"]
+                    or len(list(source.glob("provider*/deepseek-debug.sqlite3"))) != 1
+                    or any((source / "invocations").glob("*"))
+                    or any((source / "trust").rglob("*.json"))
+                    or subprocess.run([replacement, "-I", "-c", "import httpx"],
+                                      capture_output=True, timeout=20).returncode):
+                raise ValueError("A missing-httpx retry requires a sealed zero-call failure and a repaired private interpreter")
+            retry_history[identity(job)] = {str(source.resolve()): digest(status)}
+    claimed = already_started(previous.parent, candidates, ignored=retry_history)
     rows = []
     for job in selected:
         if identity(job) in claimed:
@@ -120,6 +148,9 @@ def prepare(previous, root, allowed, output_caps=None, benchmark_pythons=None):
         if replacement and replacement != job["python"]:
             queued["python"] = replacement
             queued["python_change"] = {"before": job["python"], "after": replacement}
+        if job["job_id"] in retry_ids:
+            queued["closed_runs"] = retry_history[identity(job)]
+            queued["retry_before_inference"] = "missing_httpx"
         cap = (output_caps or {}).get(job["source_benchmark"])
         if cap is not None:
             before = config["budget"]["per_call_output"]
@@ -409,6 +440,8 @@ def main():
                         help="Append an optional dependency directory for one benchmark's preflight and run")
     parser.add_argument("--benchmark-python", action="append", default=[], metavar="BENCHMARK=VENV_PYTHON",
                         help="Use an isolated private interpreter for one benchmark's preflight and run")
+    parser.add_argument("--retry-missing-httpx", action="append", default=[], metavar="PRIOR_JOB_ID",
+                        help="Retry one sealed zero-call dependency failure under a repaired private interpreter")
     parser.add_argument("--benchmark-output-cap", action="append", default=[], metavar="BENCHMARK=TOKEN_CAP",
                         help="Widen an untouched benchmark's per-call ceiling with a new frozen recipe hash")
     parser.add_argument("--priority-continuations", type=Path,
@@ -433,7 +466,7 @@ def main():
         pythonpaths = benchmark_pythonpaths(args.benchmark_pythonpath, args.benchmarks)
         pythons = benchmark_python_overrides(args.benchmark_python, args.benchmarks, previous.parent)
         output_caps = benchmark_output_caps(args.benchmark_output_cap, args.benchmarks)
-        rows, claimed = prepare(previous, root, args.benchmarks, output_caps, pythons)
+        rows, claimed = prepare(previous, root, args.benchmarks, output_caps, pythons, args.retry_missing_httpx)
         priority = []
         if args.priority_continuations:
             priority, occupied = priority_continuations(args.priority_continuations, root, previous.parent,
@@ -454,6 +487,7 @@ def main():
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
                           "benchmark_pythonpaths": pythonpaths,
                           "benchmark_pythons": pythons,
+                          "missing_httpx_retries": args.retry_missing_httpx,
                           "benchmark_output_caps": output_caps,
                           "priority_continuations": len(priority),
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
@@ -484,6 +518,7 @@ def main():
                              "previous_batch_sha256": digest(previous / "batch.json"),
                              "benchmark_pythonpaths": pythonpaths,
                              "benchmark_pythons": pythons,
+                             "missing_httpx_retries": args.retry_missing_httpx,
                              "benchmark_output_caps": output_caps,
                              "priority_continuations": len(priority),
                              "preflight_only": args.preflight_only,

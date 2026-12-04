@@ -252,6 +252,53 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
                 with self.subTest(candidate=candidate), self.assertRaises(ValueError):
                     benchmark_python_overrides(entries, ["software"], workspace)
 
+    def test_missing_transport_retry_requires_a_sealed_zero_call_failure(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve()
+            previous = workspace / "previous-v1"
+            root = workspace / "next-v2"
+            private = workspace / "fixed-venv"
+            (private / "bin").mkdir(parents=True)
+            (private / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            (private / "bin/python").symlink_to(sys.executable)
+            overrides = {"software": str(private / "bin/python")}
+            name = "old"
+            config = {"scope": "development_only", "formal_data_used": False,
+                      "model": "deepseek-flash", "algorithm": {"name": "opro"},
+                      "harness": "codex", "source": {"name": "software"}}
+            write_json(previous / "old.json", config)
+            write_json(previous / "batch.json", {"scope": "development_only", "formal": False,
+                "jobs": [{**job(name, "software"), "config": str(previous / "old.json"),
+                          "python": "/old/python", "image": "pinned", "recipe_sha256": recipe_hash(config)}]})
+            run = previous / "runs" / name
+            write_json(run / "manifest.json", {**config, "image": "pinned"})
+            write_json(run / "status.json", {"status": "failed", "error_type": "ModuleNotFoundError",
+                                             "error": "No module named 'httpx'"})
+            write_json(previous / "old.receipt.json", {"executed": True, "exit_code": 1,
+                                                          "finished_at": "2026-12-04T00:00:00Z"})
+            (run / "provider-chat").mkdir()
+            (run / "provider-chat/deepseek-debug.sqlite3").touch()
+            with (patch("scripts.pjy_frozen_queue.official_provider_counts",
+                        return_value=[{"counts": {}}]),
+                  patch("scripts.pjy_frozen_queue.subprocess.run",
+                        return_value=SimpleNamespace(returncode=0))):
+                (queued, unchanged), = prepare(previous, root, ["software"],
+                    benchmark_pythons=overrides, retry_missing_httpx=(name,))[0]
+                self.assertEqual(unchanged, config)
+                self.assertEqual(queued["retry_before_inference"], "missing_httpx")
+                self.assertEqual(queued["closed_runs"], {
+                    str(run): sha256((run / "status.json").read_bytes()).hexdigest()})
+                write_json(run / "trust" / "selection.json", {"selected": "candidate"})
+                with self.assertRaisesRegex(ValueError, "sealed zero-call"):
+                    prepare(previous, root, ["software"], benchmark_pythons=overrides,
+                            retry_missing_httpx=(name,))
+                (run / "trust" / "selection.json").unlink()
+                with patch("scripts.pjy_frozen_queue.official_provider_counts",
+                           return_value=[{"counts": {"success": 1}}]):
+                    with self.assertRaisesRegex(ValueError, "sealed zero-call"):
+                        prepare(previous, root, ["software"], benchmark_pythons=overrides,
+                                retry_missing_httpx=(name,))
+
     def test_widening_only_changes_the_untouched_recipe_and_its_hash(self):
         def recipe_hash(recipe):
             return sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
