@@ -297,6 +297,23 @@ class _FinalPiControl:
         require(directory.name == self.invocation and config["max_turns"] == self.cap + 8
                 and {**payload, "config": original} == self.inputs, "The frozen Pi control changed its task or snapshot")
 
+        def match(request_id, expected_id, current, archived, reason, *, boundary=False):
+            matches_id = request_id == expected_id
+            if matches_id and boundary:
+                current = _terminal_tool_arguments(current)
+                archived = _terminal_tool_arguments(archived)
+            observed = self.compare(current) if matches_id else None
+            expected = self.compare(archived) if matches_id else None
+            if not matches_id or observed != expected:
+                write_json(directory / "frozen-pi-replay-mismatch.json", {
+                    "expected_request_id": expected_id,
+                    "matched_archive_requests": len(self.replayed),
+                    "failure": "normalized_request_mismatch" if matches_id else "request_id_mismatch",
+                    "expected_normalized_sha256": signature(expected) if matches_id else None,
+                    "observed_normalized_sha256": signature(observed) if matches_id else None,
+                })
+                raise ValueError(reason)
+
         def resume(protocol, body, request_id=None):
             position = len(self.replayed)
             number = position + 1
@@ -305,8 +322,7 @@ class _FinalPiControl:
                     "Unexpected transport during the sealed Pi control")
             if position < self.cap:
                 call, request, answer, _, _, checksum = self.calls[position]
-                require(request_id == call and self.compare(current) == self.compare(request),
-                        f"Pi request diverged from the frozen archive at {call}")
+                match(request_id, call, current, request, f"Pi request diverged from the frozen archive at {call}")
                 self.replayed.append({"call": call, "request_sha256": checksum})
                 reply = replay_pi_reply(answer, request, current)
                 choice, = reply["choices"]
@@ -317,9 +333,8 @@ class _FinalPiControl:
                 return reply
             boundary = f"{self.invocation}-{number:04d}"
             if not self.dispatched:
-                require(request_id == boundary and self.compare(_terminal_tool_arguments(current))
-                        == self.compare(_terminal_tool_arguments(self.boundary)),
-                        "Pi did not recreate the tool observations at its original turn limit")
+                match(request_id, boundary, current, self.boundary,
+                      "Pi did not recreate the tool observations at its original turn limit", boundary=True)
                 self.dispatched = True
                 write_json(directory / "continued-frozen-pi.json",
                            {"first_new_request": boundary, "reused": self.replayed})

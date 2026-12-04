@@ -1,10 +1,13 @@
 """Verify that parallel historical reads spend the original tool allowance."""
 
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
 from trustrsi.evidence.invocation_prefix import signature
-from trustrsi.integrations.flashrsi.final_control import _ordered_reads, _terminal_tool_arguments
+from trustrsi.integrations.flashrsi.final_control import _FinalPiControl, _ordered_reads, _terminal_tool_arguments
 
 
 class FinalControlReplayTests(unittest.TestCase):
@@ -36,3 +39,30 @@ class FinalControlReplayTests(unittest.TestCase):
         changed = request('{"offset":1,"path":"source.js"}')
         self.assertEqual(_terminal_tool_arguments(first), _terminal_tool_arguments(same))
         self.assertNotEqual(_terminal_tool_arguments(first), _terminal_tool_arguments(changed))
+
+    def test_pi_replay_reports_hashes_and_blocks_new_calls_on_a_mismatch(self):
+        control = _FinalPiControl.__new__(_FinalPiControl)
+        config = {"source_dir": "/sealed", "max_turns": 1}
+        control.inputs = {"config": config}
+        control.cap = 1
+        control.replayed = []
+        original = {"model": "deepseek-flash", "messages": [{"role": "user", "content": "sealed task"}]}
+        altered = {**original, "messages": [{"role": "user", "content": "altered task"}]}
+        request = control.invocation + "-0001"
+        control.calls = [(request, original, {}, 0, 0, signature(original))]
+        control.compare = lambda body: body
+        provider = Mock()
+        with TemporaryDirectory() as temp:
+            directory = Path(temp) / control.invocation
+            directory.mkdir()
+            replay = control.bind(directory, {"config": {**config, "max_turns": 9}}, provider)
+            with self.assertRaisesRegex(ValueError, "diverged"):
+                replay("chat", altered, request_id=request)
+            raw = (directory / "frozen-pi-replay-mismatch.json").read_text()
+            witness = json.loads(raw)
+            self.assertEqual(witness["failure"], "normalized_request_mismatch")
+            self.assertNotEqual(witness["expected_normalized_sha256"], witness["observed_normalized_sha256"])
+            self.assertNotIn("altered task", raw)
+            self.assertNotIn("sealed task", raw)
+            self.assertEqual(witness["matched_archive_requests"], 0)
+            provider.assert_not_called()
