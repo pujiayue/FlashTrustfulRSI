@@ -1,5 +1,28 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2268 Harvey LAB 离线依赖已就绪
+
+147 在项目私有目录安装了官方 `lab-core 1.2.0`、`anthropic 0.88.0` 和 Pandoc 3.8.3。两版 FlashRSI 均通过官方评分包完整性检查、三道公开开发题的加载和留出隔离，以及原版的 14 份 DOCX 解析。三道题使用项目开发分组，角色各为一道训练题、验证题和独立留出题。19 个源文件逐一核对了固定提交的 Git 对象校验值。 [Harvey LAB v1.2.0](https://github.com/harveyai/harvey-labs/releases/tag/v1.2.0) · [Pandoc 3.8.3](https://github.com/jgm/pandoc/releases/tag/3.8.3)
+
+断网的确定性夹具验证了原版评分器能分别保存两份评分明细并汇总。两版原生运行入口都拦截了缺裁判凭证的配置，原生判分也拒绝缺最终裁判回执的轨迹。Harvey LAB 的 91 个组合仍等待原版的 `claude-sonnet-4-6` 与 `gpt-5.5` 双裁判。新增模型调用和在线验收通过均为零。 [固定版本评分方法](https://github.com/harveyai/harvey-labs/blob/f93ae2ac2831e65892fea83094cfb50149bc2e59/docs/eval-strategies.md)
+
+环境和离线核验结果位于 `/new_disk1/jiayue_pu/TrustRSI_team_dev/shared/pjy-matrix.wWJfRm/pjy-harvey-lab-offline-v2262/`。两版核验结果分别是 `preflight-v2268-final-8567c65/verification.json` 和 `preflight-v2268-final-560f02d/verification.json`。私有环境优先使用已安装的评分依赖，并以现有项目环境补充 FlashRSI 的基础依赖。在 147 上复验 `8567c65` 时，可运行以下命令。
+
+```bash
+shared=/new_disk1/jiayue_pu/TrustRSI_team_dev/shared
+probe="$shared/pjy-matrix.wWJfRm/pjy-harvey-lab-offline-v2262"
+team="$shared/worktrees/pjy-combination-coverage"
+native="$shared/FlashTrustfulRSI/vendor/FlashRSI"
+run=$(mktemp -d "$probe/recheck.XXXXXX")
+env -u DEEPSEEK_API_KEY -u OPENAI_API_KEY -u ANTHROPIC_API_KEY \
+  PATH="$probe/bin:$PATH" PYTHONPATH="$team/src:$native" \
+  "$probe/env/bin/python" "$team/scripts/check_harvey_lab_dependencies.py" \
+  --assets "$probe" --output "$run" \
+  --flashrsi-commit 8567c658f52b73ddcc75cb842d9e8f7f88bd1e6f
+```
+
+HLE 官方数据卡和先前封存的固定发布清单均只提供 `test` 分片。目前仍缺可独立用于开发的划分，91 个首验组合保持外部阻塞。 [HLE 官方数据卡](https://huggingface.co/datasets/cais/hle)
+
 ## v2260 修复 JobBench 回执校验，新增八组优先续跑
 
 JobBench 的留出收尾曾用已完成轮次的执行文件计算中断回执校验值。修正后，EvoPrompt × OpenCode 的原封存回执通过预检，RRSI × Hermes 使用重新核验的中断回执。原先三轮判分、原选版快照、配方预算和前缀请求保持一致。用旧的错误回执复验时，预检仍会拦截。
