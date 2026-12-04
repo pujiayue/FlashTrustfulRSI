@@ -1,5 +1,13 @@
 # PJY 全组合扩展：开发验收记录
 
+## v2244 续跑优先队列
+
+147 复验了五份只差独立无更新对照的开发配方。SWE-bench Pro 的 ModularRSI × MiniAgent 原有两轮得分均为 1。τ³ Banking 的 RRSI × Hermes、EvoPrompt × Pi 以及 SpreadsheetBench2 的 DarwinX × Claude Code 原有四轮奖励均为 0。EvoAgentBench GDPval 的 SkillOpt × Codex 原有四轮原生奖励为 0、0、0.9、0。各组原始判分、模型回执与唯一剩余轮次均已复核。
+
+`pjy-account-gated-priority-v2244` 保留原 234 份首次验收配方，并将上述五份续跑配方排到前面。首批上限为 24 次作业启动，最多同时运行四个不同基准。调度只接受明确列出且终态哈希未改变的历史失败；新领取、运行中和已完成的同组合都会拦截重复启动。切换前旧队列领取了零个作业并已退出。校验时官方余额仍不可用，新增模型调用与新增真实组合验收均为零。
+
+默认新组合走原入口。启用优先续跑需提供 `--priority-continuations` 开发清单，先通过 `--verify-only` 和 `--preflight-only`。147 的清单、预检和在线账本分别在 `pjy-verified-final-control-seed-v2240.json`、`pjy-priority-preflight-v2242/`、`pjy-account-gated-priority-v2244/`。
+
 ## v2238 SWE-bench Pro 的 ModularRSI × MiniAgent 冻结对照
 
 147 复算了初始版和选中版的封存判分。冻结 Ansible 开发题两版都通过原生 **31/31 项测试**，原生分均为 **1**。恢复后的两份逐题轨迹哈希和原始回执一致。
