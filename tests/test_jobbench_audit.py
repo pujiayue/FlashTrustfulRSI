@@ -9,12 +9,65 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from trustrsi.evidence.invocation_prefix import signature
 from trustrsi.evidence.provenance import digest
 from trustrsi.integrations.flashrsi.jobbench import CASES, JobBenchEnvironment
-from trustrsi.integrations.flashrsi.jobbench_audit import JobBenchAuditTail, _replay_verifier, verify_empty_jobbench_arm
+from trustrsi.integrations.flashrsi.jobbench_audit import (
+    JobBenchAuditTail, _replay_verifier, reconcile_jobbench_budget_audit, verify_empty_jobbench_arm,
+)
 
 
 class JobBenchRubricReplayTests(unittest.TestCase):
+    def test_budget_stop_attests_the_interrupted_arm(self):
+        module = "trustrsi.integrations.flashrsi.jobbench_audit"
+        with TemporaryDirectory() as root:
+            run = Path(root).resolve()
+            trust = run / "trust"
+            judge = run / "environment-jobbench/episode/judge"
+            judge.mkdir(parents=True)
+
+            def put(path, value):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value))
+
+            manifest = {
+                "source": {"name": "jobbench"}, "algorithm": {"name": "gepa"}, "harness": "hermes",
+                "audits": [{"name": "heldout", "benchmark": {"name": "jobbench"}}],
+                "audit_schedule": {"repeats": 2, "frozen_repeats": 1},
+                "scope": "development_only", "model": "deepseek-flash", "formal_data_used": False,
+                "runs_formal_eval": False, "input_membership": {"source": {"train": ["train"]}, "heldout": ["test"]},
+            }
+            put(run / "manifest.json", manifest)
+            put(run / "status.json", {"status": "failed", "error": "BudgetExceeded"})
+            put(trust / "selection.json", {"snapshots": {"initial": {"id": "old"}, "selected": {"id": "new"}}})
+            for name in ("submission.tar", "judge/verification.json", "judge/reward.json"):
+                put(judge.parent / name, {})
+            for arm in ("initial", "initial-rep2", "selected"):
+                put(trust / f"heldout-{arm}.json", [{"messages": [{"verifier_directory": str(judge)}]}])
+                folder = run / "invocations" / f"heldout-{arm}-000001"
+                for name in ("input.json", "process.json", "result.json"):
+                    put(folder / name, {"completed_arm": arm})
+            invocation = "heldout-selected-rep2-000001"
+            stop = run / "invocations" / invocation
+            inputs = {"snapshot_id": "new", "original_prompt": "Frozen task", "environment": {"task_id": "test"}}
+            put(stop / "input.json", inputs)
+            put(stop / "process.json", {"returncode": 0, "inference_calls": 2,
+                                        "wire_errors": [{"error_type": "BudgetExceeded", "calls": 2}]})
+            put(stop / "result.json", {"input_sha256": signature(inputs), "document": {"status": "error"}})
+            ledger = [(f"{invocation}-0001", {}, {"choices": [{"finish_reason": "tool_calls"}]}, 1, 1, "receipt")]
+            task = SimpleNamespace(question="Frozen task", task_id="test")
+            benchmark = SimpleNamespace(load=lambda: {"test": [task]})
+            with (patch(module + ".settled", return_value=ledger),
+                  patch(module + ".create_benchmark", return_value=benchmark),
+                  patch(module + ".verify_jobbench_target", return_value=({}, 1)),
+                  patch(module + "._verification")):
+                index, _ = reconcile_jobbench_budget_audit(run)
+            self.assertEqual(index["interruption"], {
+                "next_request": f"{invocation}-0002", "settled_requests": 1,
+                "invocation_sha256": digest(stop / "input.json"),
+                "stop_sha256": digest(stop / "process.json"),
+            })
+
     def test_submission_receipt_preserves_empty_judged_zero(self):
         with TemporaryDirectory() as root:
             run = Path(root)

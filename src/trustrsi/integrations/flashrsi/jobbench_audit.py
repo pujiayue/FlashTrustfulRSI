@@ -512,8 +512,8 @@ def reconcile_jobbench_budget_audit(source):
     snapshots = _read(trust / "selection.json")["snapshots"]
     missing_role = f"{name}-selected-rep2"
     invocation = f"{missing_role}-000001"
-    folder = source / "invocations" / invocation
-    inputs, process, result = (_read(folder / file) for file in ("input.json", "process.json", "result.json"))
+    interrupted = source / "invocations" / invocation
+    inputs, process, result = (_read(interrupted / file) for file in ("input.json", "process.json", "result.json"))
     rejection = None
     rejected_call = f"{invocation}-{process['inference_calls']:04d}" if tool_rejected else None
     if rejected_call:
@@ -564,7 +564,8 @@ def reconcile_jobbench_budget_audit(source):
         "source": str(source), "manifest_sha256": digest(source / "manifest.json"), "model_calls": 0,
         "audits": {name: {"task_ids": [task.task_id], "executions": entries}},
         "interruption": {"next_request": tail.next_request, "settled_requests": count,
-                         "invocation_sha256": digest(folder / "input.json"), "stop_sha256": digest(folder / "process.json")},
+                         "invocation_sha256": digest(interrupted / "input.json"),
+                         "stop_sha256": digest(interrupted / "process.json")},
     }
     if rejected_call:
         index["discarded"] = {"provider": "provider-chat", "call_id": rejected_call, "state": "invalid_response"}
