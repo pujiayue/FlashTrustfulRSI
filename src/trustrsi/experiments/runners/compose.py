@@ -31,6 +31,7 @@ def _composition_digest():
                package / 'legacy/composition_recovery.py',
                package / 'integrations/flashrsi/workers.py', package / 'legacy/claude_container.py',
                package / 'integrations/flashrsi/source_recovery.py',
+               package / 'integrations/flashrsi/tau_retail_analysis.py',
                package / 'integrations/flashrsi/library_checkout.py',
                package / 'integrations/flashrsi/library_audit.py',
                package / 'integrations/flashrsi/library_budget_audit.py',
