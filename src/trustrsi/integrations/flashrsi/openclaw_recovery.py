@@ -26,6 +26,7 @@ _COMBINATIONS = {
     ("officeqa_pro", "evo_harness"): 48,
     ("evoagentbench-software-subset", "ace"): 24,
     ("evoagentbench-software-subset", "gepa"): 24,
+    ("evoagentbench-software-subset", "skillopt"): 64,
     ("evoagentbench-reasoning-subset", "adas"): 48,
     ("evoagentbench-reasoning-subset", "gepa"): 48,
     ("aime", "rrsi"): 32,
