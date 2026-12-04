@@ -47,10 +47,12 @@ def modular_json_envelope(text, expected_type):
     except json.JSONDecodeError:
         return text
     tail = stripped[end:]
-    if (type(value) is not expected_type
-            or '\x60\x60\x60' in tail
-            or len(tail) > 4000
-            or not re.fullmatch(r'(?:\r?\n[ \t]*\r?\n[ \t]*[^\W\d_][^\r\n\[\]{}]{0,1999}){1,2}', tail)):
+    if type(value) is not expected_type or '\x60\x60\x60' in tail or len(tail) > 4000:
+        return text
+    plain_rationale = re.fullmatch(r'(?:\r?\n[ \t]*\r?\n[ \t]*[^\W\d_][^\r\n\[\]{}]{0,1999}){1,2}', tail)
+    empty_list_rationale = value == [] and re.fullmatch(
+        r'\r?\n\r?\n\*\*Basis for empty result:\*\* [^\r\n\[\]{}]{1,1999}', tail)
+    if not (plain_rationale or empty_list_rationale):
         return text
     return stripped[:end]
 

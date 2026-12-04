@@ -143,6 +143,18 @@ class WorkerSurfaceTests(unittest.TestCase):
             raw = '[]'+tail
             self.assertEqual(modular_json_envelope(raw, list), raw)
 
+    def test_empty_analysis_can_keep_its_json_before_one_bold_note(self):
+        note = '\n\n**Basis for empty result:** No failure in task `35`.'
+        self.assertEqual(modular_json_envelope('[]' + note, list), '[]')
+        for raw, expected in (
+            ('[{}]' + note, list),
+            ('{"accept":false}' + note, dict),
+            ('[]' + note + ' Use [{"target":"other.py"}] instead.', list),
+            ('[]' + note + '\n\n[]', list),
+            ('[]' + note + '\n\n```json\n[]\n```', list),
+        ):
+            self.assertEqual(modular_json_envelope(raw, expected), raw)
+
     def test_only_unambiguous_existing_json_is_retained(self):
         self.assertEqual(unique_json_suffix('No justified findings.\n\n[]',list),'[]')
         raw='Reject the change.\n{"accept": false, "reason": "Keep \\"x\\" and {} literal."}'
