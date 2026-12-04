@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Lock
 from types import SimpleNamespace
@@ -12,7 +13,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.pjy_frozen_queue import (
-    Runner, account_readiness, already_started, benchmark_output_caps, benchmark_pythonpaths, prepare,
+    Runner, account_readiness, already_started, benchmark_output_caps, benchmark_python_overrides,
+    benchmark_pythonpaths, prepare,
     priority_continuations, read, recipe_hash, schedule, take_ready, wait_for_account,
 )
 from trustrsi.provider import write_json
@@ -219,6 +221,36 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             for paths in (["office"], ["office=relative"], [f"unused={temp}"], [valid, valid]):
                 with self.subTest(paths=paths), self.assertRaises(ValueError):
                     benchmark_pythonpaths(paths, ["office"])
+
+    def test_private_interpreter_override_preserves_original_recipe_and_duplicate_protection(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve()
+            private = workspace / "python-env"
+            (private / "bin").mkdir(parents=True)
+            (private / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            (private / "bin/python").symlink_to(sys.executable)
+            binding = f"software={private / 'bin/python'}"
+            overrides = benchmark_python_overrides([binding], ["software"], workspace)
+            previous, root = workspace / "prior-v1", workspace / "new-v2"
+            config = {"scope": "development_only", "formal_data_used": False,
+                      "model": "deepseek-flash", "algorithm": {"name": "opro"},
+                      "harness": "codex", "source": {"name": "software"}}
+            write_json(previous / "first.json", config)
+            write_json(previous / "batch.json", {"scope": "development_only", "formal": False,
+                "jobs": [{**job("first", "software"), "config": str(previous / "first.json"),
+                          "python": "/old/python", "recipe_sha256": recipe_hash(config)}]})
+            rows, claimed = prepare(previous, root, ["software"], benchmark_pythons=overrides)
+            self.assertFalse(claimed)
+            (queued, unchanged), = rows
+            self.assertEqual(unchanged, config)
+            self.assertEqual(queued["recipe_sha256"], recipe_hash(config))
+            self.assertEqual(queued["python_change"], {"before": "/old/python", "after": str(private / "bin/python")})
+            write_json(previous / "first.receipt.json", {"executed": True})
+            self.assertEqual(prepare(previous, root, ["software"], benchmark_pythons=overrides)[0], [])
+            for candidate in (f"software={sys.executable}", binding, "other=" + str(private / "bin/python")):
+                entries = [candidate, candidate] if candidate == binding else [candidate]
+                with self.subTest(candidate=candidate), self.assertRaises(ValueError):
+                    benchmark_python_overrides(entries, ["software"], workspace)
 
     def test_widening_only_changes_the_untouched_recipe_and_its_hash(self):
         def recipe_hash(recipe):

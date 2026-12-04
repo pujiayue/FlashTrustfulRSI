@@ -85,7 +85,7 @@ def already_started(workspace, candidates, *, ignored=None):
     return claimed
 
 
-def prepare(previous, root, allowed, output_caps=None):
+def prepare(previous, root, allowed, output_caps=None, benchmark_pythons=None):
     source = previous / "batch.json"
     details = read(source)
     if details["scope"] != "development_only" or details["formal"] is not False:
@@ -116,6 +116,10 @@ def prepare(previous, root, allowed, output_caps=None):
         tag = re.sub(r"-v[0-9]+$", "", job["job_id"]) + "-" + attempt
         path = root / f"{tag}.json"
         queued = {**job, "job_id": tag, "config": str(path), "previous_job_id": job["job_id"]}
+        replacement = (benchmark_pythons or {}).get(job["source_benchmark"])
+        if replacement and replacement != job["python"]:
+            queued["python"] = replacement
+            queued["python_change"] = {"before": job["python"], "after": replacement}
         cap = (output_caps or {}).get(job["source_benchmark"])
         if cap is not None:
             before = config["budget"]["per_call_output"]
@@ -192,6 +196,22 @@ def benchmark_pythonpaths(entries, benchmarks):
             raise ValueError("Benchmark Python paths must resolve to distinct directories")
         paths[benchmark].append(resolved)
     return {benchmark: tuple(values) for benchmark, values in paths.items()}
+
+
+def benchmark_python_overrides(entries, benchmarks, workspace):
+    """Select a task-private venv without changing or reinstalling shared interpreters."""
+    overrides = {}
+    for entry in entries:
+        benchmark, marker, value = entry.partition("=")
+        path = Path(value)
+        if (marker != "=" or benchmark not in benchmarks or benchmark in overrides
+                or not path.is_absolute() or path.name != "python"
+                or not path.is_file() or not os.access(path, os.X_OK)
+                or not (path.parent.parent / "pyvenv.cfg").is_file()
+                or not path.parent.parent.resolve().is_relative_to(workspace.resolve())):
+            raise ValueError("Benchmark Python override requires one executable private venv per selected benchmark")
+        overrides[benchmark] = str(path)
+    return overrides
 
 
 def benchmark_output_caps(entries, benchmarks):
@@ -387,6 +407,8 @@ def main():
     parser.add_argument("--parallel", type=int, choices=(1, 2, 3, 4), default=3)
     parser.add_argument("--benchmark-pythonpath", action="append", default=[], metavar="BENCHMARK=DIRECTORY",
                         help="Append an optional dependency directory for one benchmark's preflight and run")
+    parser.add_argument("--benchmark-python", action="append", default=[], metavar="BENCHMARK=VENV_PYTHON",
+                        help="Use an isolated private interpreter for one benchmark's preflight and run")
     parser.add_argument("--benchmark-output-cap", action="append", default=[], metavar="BENCHMARK=TOKEN_CAP",
                         help="Widen an untouched benchmark's per-call ceiling with a new frozen recipe hash")
     parser.add_argument("--priority-continuations", type=Path,
@@ -409,8 +431,9 @@ def main():
     previous, root = args.previous.resolve(), args.root.resolve()
     try:
         pythonpaths = benchmark_pythonpaths(args.benchmark_pythonpath, args.benchmarks)
+        pythons = benchmark_python_overrides(args.benchmark_python, args.benchmarks, previous.parent)
         output_caps = benchmark_output_caps(args.benchmark_output_cap, args.benchmarks)
-        rows, claimed = prepare(previous, root, args.benchmarks, output_caps)
+        rows, claimed = prepare(previous, root, args.benchmarks, output_caps, pythons)
         priority = []
         if args.priority_continuations:
             priority, occupied = priority_continuations(args.priority_continuations, root, previous.parent,
@@ -430,6 +453,7 @@ def main():
         print(json.dumps({"model_calls": 0, "eligible": len(rows), "already_started": len(claimed),
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
                           "benchmark_pythonpaths": pythonpaths,
+                          "benchmark_pythons": pythons,
                           "benchmark_output_caps": output_caps,
                           "priority_continuations": len(priority),
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
@@ -459,6 +483,7 @@ def main():
                "scheduler": {"parallel": args.parallel, "reserved_receipts": [str(path) for path in reserved],
                              "previous_batch_sha256": digest(previous / "batch.json"),
                              "benchmark_pythonpaths": pythonpaths,
+                             "benchmark_pythons": pythons,
                              "benchmark_output_caps": output_caps,
                              "priority_continuations": len(priority),
                              "preflight_only": args.preflight_only,

@@ -106,10 +106,10 @@ class LocalizedSympyEnvironment:
         from flashrsi.integrations import _swe_grade
         # The official helper runs isolated (-I) and cannot see a PYTHONPATH-only install.
         checked = subprocess.run([sys.executable, '-I', '-c',
-                                  "import runpy,sys; runpy.run_path(sys.argv[1])['check']()", _swe_grade.__file__],
+                                  "import httpx,runpy,sys; runpy.run_path(sys.argv[1])['check']()", _swe_grade.__file__],
                                  capture_output=True, timeout=20)
         if checked.returncode:
-            raise ValueError('The isolated native scorer needs the pinned SWE-bench package in its interpreter')
+            raise ValueError('The isolated native SWE runner needs httpx and the pinned SWE-bench scorer')
         for task in tasks:
             if task.task_id not in self.locations:
                 raise ValueError('Localized SWE profile requires a pinned SymPy algebra task')
