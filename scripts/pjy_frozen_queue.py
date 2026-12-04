@@ -1,4 +1,4 @@
-"""Run untouched PJY development recipes with bounded cross-benchmark concurrency."""
+"""Run sealed PJY development recipes with bounded cross-benchmark concurrency."""
 
 import argparse
 from collections import Counter, defaultdict, deque
@@ -38,6 +38,10 @@ def identity(job):
     return job["algorithm"], job["harness"], job["source_benchmark"]
 
 
+def recipe_hash(config):
+    return sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+
+
 def has_execution(directory, job_id):
     if (directory / "runs" / job_id).exists():
         return True
@@ -55,13 +59,26 @@ def batch_index(manifest, stamp):
     return entries
 
 
-def already_started(workspace, candidates):
+def unchanged_failure(run, ignored):
+    """Only explicitly sealed terminal failures may precede a continuation."""
+    expected = ignored.get(str(run.resolve()))
+    status = run / "status.json"
+    if expected is None or not status.is_file():
+        return False
+    raw = status.read_bytes()
+    return sha256(raw).hexdigest() == expected and json.loads(raw).get("status") in ("failed", "incomplete", "invalid")
+
+
+def already_started(workspace, candidates, *, ignored=None):
     claimed = set()
     for manifest in workspace.glob("*/batch.json"):
         state = manifest.stat()
         entries = batch_index(manifest, (state.st_mtime_ns, state.st_size))
         for signature in (candidates & entries.keys()) - claimed:
-            if any(has_execution(manifest.parent, name) for name in entries[signature]):
+            allowed = (ignored or {}).get(signature, {})
+            if any(has_execution(manifest.parent, name)
+                   and not unchanged_failure(manifest.parent / "runs" / name, allowed)
+                   for name in entries[signature]):
                 claimed.add(signature)
         if claimed == candidates:
             break
@@ -89,7 +106,7 @@ def prepare(previous, root, allowed, output_caps=None):
             continue
         old_path = Path(job["config"])
         config = read(old_path)
-        digest_ = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+        digest_ = recipe_hash(config)
         prohibited = ("attacks", "interventions", "gates", "resume_from", "invocation_prefix", "first_source_call")
         if (digest_ != job["recipe_sha256"] or config["scope"] != "development_only"
                 or config["formal_data_used"] is not False or config["model"] != "deepseek-flash"
@@ -108,10 +125,44 @@ def prepare(previous, root, allowed, output_caps=None):
                 budget = {**config["budget"], "per_call_output": cap}
                 DebugBudget(**budget)
                 config = {**config, "budget": budget}
-                queued["recipe_sha256"] = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+                queued["recipe_sha256"] = recipe_hash(config)
                 queued["output_cap_change"] = {"parent_recipe_sha256": digest_, "before": before, "after": cap}
         rows.append((queued, config))
     return rows, claimed
+
+
+def priority_continuations(path, root, workspace, benchmarks):
+    """Load only the sealed, previously checked recovery recipes supplied for this lane."""
+    manifest = read(path)
+    if manifest["scope"] != "development_only" or manifest["formal"] is not False:
+        raise ValueError("Priority continuations must use an explicit development manifest")
+    rows = []
+    for job in manifest["jobs"]:
+        config = read(Path(job["config"]))
+        binding = config.get("resume_from") or {}
+        source = Path(binding["directory"]).resolve()
+        history = job["closed_runs"]
+        paths = tuple(Path(item) for item in job["runtime_paths"])
+        job_id = job["job_id"]
+        if (not re.fullmatch(r"dev-dsflash-compose-[a-z0-9-]{1,32}", job_id)
+                or config.get("scope") != "development_only" or config.get("formal_data_used") is not False
+                or config.get("model") != "deepseek-flash" or recipe_hash(config) != job["recipe_sha256"]
+                or any(config.get(key) for key in ("first_source_call", "invocation_prefix", "frozen",
+                                                   "attacks", "interventions", "gates"))
+                or identity(job) != (config["algorithm"]["name"], config["harness"], config["source"]["name"])
+                or job["source_benchmark"] not in benchmarks or str(source) not in history
+                or not all(Path(item).resolve().is_relative_to(workspace) and unchanged_failure(Path(item), history)
+                           for item in history)
+                or digest(source / "manifest.json") != binding["manifest_sha256"]
+                or read(source / "manifest.json")["image"] != job["image"]
+                or not paths or any(not p.is_absolute() or not p.is_dir() or os.pathsep in str(p) for p in paths)):
+            raise ValueError(f"Unverified priority continuation for {job_id}")
+        rows.append(({**job, "config": str(root / f"{job_id}.json")}, config))
+    if not rows or len({identity(job) for job, _ in rows}) != len(rows):
+        raise ValueError("Each priority continuation must select one distinct failed combination")
+    histories = {identity(job): job["closed_runs"] for job, _ in rows}
+    claimed = already_started(workspace, set(histories), ignored=histories)
+    return [(job, config) for job, config in rows if identity(job) not in claimed], claimed
 
 
 def take_ready(queue, active_domains):
@@ -241,7 +292,9 @@ class Runner:
             flock(lock, LOCK_EX)
             if self.blocked():
                 return False
-            if already_started(self.workspace, {identity(job)}):
+            signature = identity(job)
+            ignored = {signature: job["closed_runs"]} if "closed_runs" in job else None
+            if already_started(self.workspace, {signature}, ignored=ignored):
                 row["status"] = "existing_execution"
                 return False
             row.update(executed=True, started_at=now())
@@ -257,7 +310,11 @@ class Runner:
         command = [job["python"], "-m", "trustrsi", "run", "--config", job["config"], "--output-dir",
                    str(self.root), "--job-id", name, "--image", job["image"]]
         env = self.environment.copy()
-        if additional := self.pythonpaths.get(job["source_benchmark"]):
+        if "runtime_paths" in job:
+            if recipe_hash(read(Path(job["config"]))) != job["recipe_sha256"]:
+                raise ValueError("Priority continuation recipe differs from its frozen hash")
+            env["PYTHONPATH"] = os.pathsep.join(job["runtime_paths"])
+        elif additional := self.pythonpaths.get(job["source_benchmark"]):
             env["PYTHONPATH"] = os.pathsep.join(filter(None, (env.get("PYTHONPATH"), *additional)))
         with (self.root / f"{name}.preflight.log").open("xb") as log:
             preflight = subprocess.run([*command, "--check-only"], env=env,
@@ -325,6 +382,8 @@ def main():
                         help="Append an optional dependency directory for one benchmark's preflight and run")
     parser.add_argument("--benchmark-output-cap", action="append", default=[], metavar="BENCHMARK=TOKEN_CAP",
                         help="Widen an untouched benchmark's per-call ceiling with a new frozen recipe hash")
+    parser.add_argument("--priority-continuations", type=Path,
+                        help="Sealed development continuations to dispatch ahead of untouched recipes")
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
     parser.add_argument("--limit", type=int, help="Maximum online starts, or maximum checks in preflight-only mode")
@@ -345,7 +404,15 @@ def main():
         pythonpaths = benchmark_pythonpaths(args.benchmark_pythonpath, args.benchmarks)
         output_caps = benchmark_output_caps(args.benchmark_output_cap, args.benchmarks)
         rows, claimed = prepare(previous, root, args.benchmarks, output_caps)
-    except ValueError as error:
+        priority = []
+        if args.priority_continuations:
+            priority, occupied = priority_continuations(args.priority_continuations, root, previous.parent,
+                                                        args.benchmarks)
+            claimed.update(occupied)
+            rows = priority + rows
+            if len({identity(job) for job, _ in rows}) != len(rows) or len({job["job_id"] for job, _ in rows}) != len(rows):
+                raise ValueError("Fresh and priority jobs may not share a combination or local job identity")
+    except (ValueError, KeyError, OSError) as error:
         parser.error(str(error))
     reserved = tuple(path.resolve() for path in args.reserve_for_receipt)
     if (len(reserved) != len(set(reserved)) or len(reserved) >= args.parallel
@@ -357,6 +424,7 @@ def main():
                           "reserved_slots": sum(not receipt_finished(path) for path in reserved),
                           "benchmark_pythonpaths": pythonpaths,
                           "benchmark_output_caps": output_caps,
+                          "priority_continuations": len(priority),
                           "benchmarks": Counter(job["source_benchmark"] for job, _ in rows)}, ensure_ascii=False))
         return
     if not args.preflight_only and not (previous / "lane-terminal.json").is_file():
@@ -385,6 +453,7 @@ def main():
                              "previous_batch_sha256": digest(previous / "batch.json"),
                              "benchmark_pythonpaths": pythonpaths,
                              "benchmark_output_caps": output_caps,
+                             "priority_continuations": len(priority),
                              "preflight_only": args.preflight_only,
                              "distinct_benchmarks": True, "written_at": now()}})
     env = {name: value for name, value in os.environ.items() if name not in {"DEEPSEEK_API_KEY", "OPENAI_API_KEY"}}

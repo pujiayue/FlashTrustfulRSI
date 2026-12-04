@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.pjy_frozen_queue import (
-    Runner, account_readiness, already_started, benchmark_output_caps, benchmark_pythonpaths, prepare, read,
-    schedule, take_ready, wait_for_account,
+    Runner, account_readiness, already_started, benchmark_output_caps, benchmark_pythonpaths, prepare,
+    priority_continuations, read, recipe_hash, schedule, take_ready, wait_for_account,
 )
 from trustrsi.provider import write_json
 
@@ -106,6 +106,42 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             write_json(prior / "c.receipt.json", {"executed": False})
             signatures = {("opro", "codex", name) for name in ("one", "two", "three")}
             self.assertEqual(already_started(root, signatures), {("opro", "codex", "one"), ("opro", "codex", "two")})
+
+    def test_priority_continuation_ignores_only_its_sealed_terminal_failures(self):
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve()
+            prior = workspace / "previous"
+            run = prior / "runs/old"
+            write_json(prior / "batch.json", {"jobs": [job("old", "one")]})
+            write_json(run / "status.json", {"status": "failed"})
+            write_json(run / "manifest.json", {"image": "pinned"})
+            def digest(path):
+                return sha256(path.read_bytes()).hexdigest()
+            config = {"scope": "development_only", "formal_data_used": False, "model": "deepseek-flash",
+                      "algorithm": {"name": "opro"}, "harness": "codex", "source": {"name": "one"},
+                      "resume_from": {"directory": str(run), "manifest_sha256": digest(run / "manifest.json")}}
+            path = workspace / "recipe.json"
+            write_json(path, config)
+            candidate = {**job("dev-dsflash-compose-sample-v2", "one"), "config": str(path), "image": "pinned",
+                         "runtime_paths": [str(workspace)], "recipe_sha256": recipe_hash(config),
+                         "closed_runs": {str(run): digest(run / "status.json")}}
+            manifest = workspace / "priority.json"
+            write_json(manifest, {"scope": "development_only", "formal": False, "jobs": [candidate]})
+            root = workspace / "next-v2"
+            rows, claimed = priority_continuations(manifest, root, workspace, ["one"])
+            self.assertFalse(claimed)
+            (queued, original), = rows
+            self.assertEqual(original, config)
+            write_json(root / "batch.json", {"jobs": [queued]})
+            runner = Runner(root, workspace, prior, Event(), "test-key", {})
+            row = {}
+            self.assertTrue(runner.claim(queued, root / f'{queued["job_id"]}.receipt.json', row))
+            self.assertFalse(runner.claim(queued, root / "duplicate.receipt.json", {}))
+            self.assertEqual(priority_continuations(manifest, root, workspace, ["one"]),
+                             ([], {("opro", "codex", "one")}))
+            write_json(run / "status.json", {"status": "completed"})
+            with self.assertRaisesRegex(ValueError, "Unverified priority continuation"):
+                priority_continuations(manifest, root, workspace, ["one"])
 
     def test_preflight_creates_ready_receipt_without_claiming_or_sending_a_job(self):
         with TemporaryDirectory() as temp:
