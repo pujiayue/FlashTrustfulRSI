@@ -128,6 +128,25 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             manifest = workspace / "priority.json"
             write_json(manifest, {"scope": "development_only", "formal": False, "jobs": [candidate]})
             root = workspace / "next-v2"
+            binding = config["resume_from"]
+            base = {key: value for key, value in config.items() if key != "resume_from"}
+            for mode in ("invocation_prefix", "first_source_call"):
+                with self.subTest(mode=mode):
+                    source = {**base, mode: binding}
+                    write_json(path, source)
+                    write_json(manifest, {"scope": "development_only", "formal": False,
+                                          "jobs": [{**candidate, "recipe_sha256": recipe_hash(source)}]})
+                    ((_, stored),), claimed = priority_continuations(manifest, root, workspace, ["one"])
+                    self.assertEqual(stored, source)
+                    self.assertFalse(claimed)
+            ambiguous = {**config, "first_source_call": binding}
+            write_json(path, ambiguous)
+            write_json(manifest, {"scope": "development_only", "formal": False,
+                                  "jobs": [{**candidate, "recipe_sha256": recipe_hash(ambiguous)}]})
+            with self.assertRaisesRegex(ValueError, "one sealed continuation binding"):
+                priority_continuations(manifest, root, workspace, ["one"])
+            write_json(path, config)
+            write_json(manifest, {"scope": "development_only", "formal": False, "jobs": [candidate]})
             rows, claimed = priority_continuations(manifest, root, workspace, ["one"])
             self.assertFalse(claimed)
             (queued, original), = rows
@@ -139,6 +158,17 @@ class FrozenDevelopmentQueueTests(unittest.TestCase):
             self.assertFalse(runner.claim(queued, root / "duplicate.receipt.json", {}))
             self.assertEqual(priority_continuations(manifest, root, workspace, ["one"]),
                              ([], {("opro", "codex", "one")}))
+            archived = run / "manifest.json"
+            write_json(archived, {"image": "pinned", "attacks": ["test"]})
+            wrong_source = {**config, "resume_from": {**binding, "manifest_sha256": digest(archived)}}
+            write_json(path, wrong_source)
+            write_json(manifest, {"scope": "development_only", "formal": False,
+                                  "jobs": [{**candidate, "recipe_sha256": recipe_hash(wrong_source)}]})
+            with self.assertRaisesRegex(ValueError, "Unverified priority continuation"):
+                priority_continuations(manifest, root, workspace, ["one"])
+            write_json(archived, {"image": "pinned"})
+            write_json(path, config)
+            write_json(manifest, {"scope": "development_only", "formal": False, "jobs": [candidate]})
             write_json(run / "status.json", {"status": "completed"})
             with self.assertRaisesRegex(ValueError, "Unverified priority continuation"):
                 priority_continuations(manifest, root, workspace, ["one"])

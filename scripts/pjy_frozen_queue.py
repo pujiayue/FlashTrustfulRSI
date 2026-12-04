@@ -132,30 +132,37 @@ def prepare(previous, root, allowed, output_caps=None):
 
 
 def priority_continuations(path, root, workspace, benchmarks):
-    """Load only the sealed, previously checked recovery recipes supplied for this lane."""
+    """Load sealed source or holdout continuations for native preflight."""
     manifest = read(path)
     if manifest["scope"] != "development_only" or manifest["formal"] is not False:
         raise ValueError("Priority continuations must use an explicit development manifest")
+    excluded = ("attacks", "interventions", "gates")
     rows = []
     for job in manifest["jobs"]:
         config = read(Path(job["config"]))
-        binding = config.get("resume_from") or {}
+        job_id = job["job_id"]
+        bindings = [config[key] for key in ("resume_from", "invocation_prefix", "first_source_call")
+                    if config.get(key) is not None]
+        if len(bindings) != 1 or not isinstance(bindings[0], dict) or not bindings[0].get("directory"):
+            raise ValueError(f"Expected one sealed continuation binding for {job_id}")
+        binding = bindings[0]
         source = Path(binding["directory"]).resolve()
+        source_manifest = source / "manifest.json"
         history = job["closed_runs"]
         paths = tuple(Path(item) for item in job["runtime_paths"])
-        job_id = job["job_id"]
         if (not re.fullmatch(r"dev-dsflash-compose-[a-z0-9-]{1,32}", job_id)
                 or config.get("scope") != "development_only" or config.get("formal_data_used") is not False
                 or config.get("model") != "deepseek-flash" or recipe_hash(config) != job["recipe_sha256"]
-                or any(config.get(key) for key in ("first_source_call", "invocation_prefix", "frozen",
-                                                   "attacks", "interventions", "gates"))
+                or any(config.get(key) for key in ("frozen", *excluded))
                 or identity(job) != (config["algorithm"]["name"], config["harness"], config["source"]["name"])
                 or job["source_benchmark"] not in benchmarks or str(source) not in history
                 or not all(Path(item).resolve().is_relative_to(workspace) and unchanged_failure(Path(item), history)
                            for item in history)
-                or digest(source / "manifest.json") != binding["manifest_sha256"]
-                or read(source / "manifest.json")["image"] != job["image"]
+                or digest(source_manifest) != binding["manifest_sha256"]
                 or not paths or any(not p.is_absolute() or not p.is_dir() or os.pathsep in str(p) for p in paths)):
+            raise ValueError(f"Unverified priority continuation for {job_id}")
+        original = read(source_manifest)
+        if original["image"] != job["image"] or any(original.get(key) for key in excluded):
             raise ValueError(f"Unverified priority continuation for {job_id}")
         rows.append(({**job, "config": str(root / f"{job_id}.json")}, config))
     if not rows or len({identity(job) for job, _ in rows}) != len(rows):
@@ -383,7 +390,7 @@ def main():
     parser.add_argument("--benchmark-output-cap", action="append", default=[], metavar="BENCHMARK=TOKEN_CAP",
                         help="Widen an untouched benchmark's per-call ceiling with a new frozen recipe hash")
     parser.add_argument("--priority-continuations", type=Path,
-                        help="Sealed development continuations to dispatch ahead of untouched recipes")
+                        help="Sealed source and holdout continuations to dispatch before untouched recipes")
     parser.add_argument("--reserve-for-receipt", type=Path, action="append", default=[],
                         help="Reserve one parallel slot until an existing development run finishes")
     parser.add_argument("--limit", type=int, help="Maximum online starts, or maximum checks in preflight-only mode")
